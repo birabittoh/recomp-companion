@@ -1,0 +1,196 @@
+# Game-side client (rcomp)
+
+`client/` is a C11 static library with no UI and no input. A worker thread does
+all network and disk I/O; every public call only updates in-memory state under
+a mutex. The wire format and limits are in `spec.md`.
+
+## Embedding
+
+```cmake
+add_subdirectory(recomp-companion/client)        # or FetchContent
+target_link_libraries(mygame PRIVATE rcomp::rcomp)
+```
+
+Options: `RCOMP_EXPORT_SYMBOLS` (OFF; exports every `rcomp_*` from the host
+executable for mods), `RCOMP_WITH_CURL` (AUTO; libcurl transport on POSIX, WinHTTP
+is always used on Windows), `RCOMP_BUILD_TESTS` (ON only at top level),
+`RCOMP_WERROR` (OFF). Without a built-in transport (for example Android without
+libcurl) `rcomp_init` returns `RCOMP_ERR_NO_TRANSPORT` unless the config carries
+a `transport`.
+
+```c
+#include <rcomp/rcomp.h>
+
+rcomp_config cfg = {0};
+cfg.struct_size  = sizeof cfg;
+cfg.server_url   = "https://companion.example.com";   // http:// works for local dev
+cfg.game_id      = "mygame";
+cfg.game_version = "1.0.0";
+cfg.platform     = "win-amd64";
+cfg.data_dir     = "/path/to/save/companion";          // token + spool; NULL: none
+rcomp_init(&cfg);
+
+rcomp_define_stat("play_time", "Play time", "seconds", "general", 0);
+rcomp_define_milestone("ch1_clear", "Chapter 1", "", "story", 0, 0, 10);
+...
+rcomp_set_stat_i64("play_time", seconds);   // cheap; only changes are sent
+rcomp_set_milestone("ch1_clear", 1, 0);
+rcomp_set_location("", 0, 0, "Forte Village");   // map_id "" or NULL: label only
+```
+
+Definitions are sent on full syncs only, so define everything before pairing or
+early after start; defining something new later triggers one more full sync.
+Setting a value equal to the current one is a no-op, so calling setters every
+frame is fine.
+
+### Per-frame loop
+
+Screenshots must be read on the thread that owns the renderer. The host polls:
+
+```c
+void on_frame(void) {
+  int kind; char trigger[96], caption[256];
+  if (rcomp_poll_capture_request(&kind, trigger, sizeof trigger, caption, sizeof caption)) {
+    // read back the frame into RGBA8 (alpha ignored); negative stride = bottom-up rows
+    rcomp_submit_screenshot_rgba(pixels, w, h, stride, kind, trigger, caption);
+  }
+}
+```
+
+Downscaling happens in `submit` (box filter, long edge <= 960); JPEG encoding,
+the 120 KiB ladder (q72 down to q40, then halving), the spool and the upload run
+on the worker. Limits: 1 auto shot per 30 s, 1 manual per 5 s (`RCOMP_ERR_RATE`),
+4 queued; shots need a paired device (`RCOMP_ERR_STATE` otherwise). The values in
+the sync reply may lower `max_bytes` and `max_dim`; `auto_left`/`manual_left` are
+informational (the server evicts the oldest instead of refusing).
+
+### Pairing UI
+
+The host draws it. `rcomp_pair_begin()`, then poll `rcomp_pair_get()`:
+`RCOMP_PAIR_PENDING` with an empty `code` means the server is still being asked;
+with a code, show `info.code` (`XXXX-XXXX`) and the QR of `info.url`:
+
+```c
+uint8_t mod[64 * 64]; int n;
+if (rcomp_qr_encode(info.url, mod, 64, &n) == RCOMP_OK)  // n*n bytes, 1 = dark
+  /* draw with a 4 module quiet zone */;
+```
+
+`rcomp_get_status()` feeds a status line (paired, online, last sync, queue).
+`rcomp_unpair()` also cancels a pending pairing.
+
+### Mods
+
+Build the host with `RCOMP_EXPORT_SYMBOLS=ON`; a mod without a link dependency does:
+
+```c
+#include <rcomp/rcomp_mod_api.h>
+rcomp_mod_api api;
+if (rcomp_mod_resolve(&api) == 0) api.set_stat_i64("kills", n);
+```
+
+`rcomp_mod_resolve` returns nonzero (and zeroes `api`) when a symbol is missing
+or `rcomp_abi_version()` differs from the header's `RCOMP_ABI_VERSION`.
+
+### Custom transports
+
+Fill `cfg.transport` with `post_json` (blocking, returns the HTTP status, 0 on
+transport failure, response body malloc-style, freed through `free_body`). It is
+called from the worker thread only. `rcomp_builtin_transport()` returns the
+built-in one so a host can wrap it.
+
+### Persistence and behaviour
+
+`<data_dir>/companion.json` holds the device token, install id and the last
+acknowledged state; `<data_dir>/spool/` holds at most 4 unsent shots (atomic
+temp + rename). The first sync after start is full (cached state is merged in, so
+an unset key is not wiped), then deltas every `next_sync_in` seconds only when
+something changed; failures back off to 5 minutes and force a full resync. A 401
+drops the token. `rcomp_shutdown()` flushes one delta within 2 s.
+
+## ReXGlue adapter (`adapters/rexglue/`)
+
+`rcomp_rexglue` is only configured when `rex::runtime` exists, so add it after
+the SDK is found:
+
+```cmake
+add_subdirectory(recomp-companion/adapters/rexglue)   # also pulls in client/
+if(TARGET rcomp_rexglue)
+  target_link_libraries(mygame PRIVATE rcomp::rexglue)
+endif()
+```
+
+It does items 1 to 3 of `spec.md` section 7: an ImGui pairing and status dialog
+(QR drawn with `ImDrawList`, code, status, Pair/Unpair, "Open link" on Android or
+when `open_url` is set), the `rex::net::HttpPostJson` transport (https; http URLs
+fall back to the built-in transport), achievement mirroring from
+`AchievementManager`, and frame capture through `Presenter::CaptureGuestOutput`.
+
+```cpp
+#include <rcomp/rexglue.h>
+
+rcomp::rexglue::Options o;
+o.server_url = "https://companion.example.com";
+o.game_id = "nocturne";
+o.game_version = "1.0";
+o.data_dir = (user_dir / "companion").string();
+companion = std::make_unique<rcomp::rexglue::Companion>(o);
+// drive it like rex::system::IModPlugin:
+//   OnCreateDialogs(drawer)      registers the binds and the dialog
+//   OnModuleLaunched(runtime)    mirrors achievements, hooks unlocks
+//   OnFrame()                    once per frame, on a thread that may capture
+//   OnShutdown()
+```
+
+Defaults: screenshot on `F12` and on gamepad `Back+RB` (View + right bumper),
+dialog on `F11`. The SDK's bind registry takes a single key per bind (no
+Shift+F12 chords), so the dialog has its own key; set a string empty to skip it.
+Binds are cvars, so players can rebind them in the settings overlay.
+
+Achievements: on launch every title achievement is defined and mirrored. An unlock
+sets the achievement and requests an auto screenshot (`achievement:<id>`,
+"Unlocked: <name>"). Because some hosts do not fire the unlock callback on every
+path, `poll_achievements` (default on, `achievement_poll_hz` 2) also diffs the
+unlocked set from `OnFrame`. The first poll after start is a baseline and never
+shoots; call `ResetAchievementBaseline()` after the guest loads a save so restored
+unlocks are not shot. The callback and the poll share one set, so an id is shot at
+most once.
+
+Hosts with their own renderer (Eternal Sonata's native renderer) set
+`Options::capture`, a function filling a `CapturedFrame` (RGBA8 pointer, size,
+stride) on the render thread; the Presenter path is then not used.
+
+Only a syntax and object compile against the SDK headers has been done; it has
+not been linked into a running game.
+
+## Integration sketches
+
+**(a) A ReXGlue title (NocturneRecomp).** Its `NocturnerecompApp` derives from
+`rex::ReXApp` and already forwards `OnCreateDialogs`. Own a `Companion` in the app,
+construct it with the title's user data dir, call `OnCreateDialogs(drawer)` from the
+override, `OnModuleLaunched(runtime_.get())` after the module launches, `OnFrame()`
+from a per-frame watcher (the title already registers pollers with the drawer in
+`OnCreateDialogs`) and `OnShutdown()` from teardown. Game state goes through the C
+API from existing hooks, for example `rcomp_set_milestone` in a chapter hook and
+`rcomp_set_stat_i64` from a periodic timer reading guest memory.
+
+**(b) An NDS recompilation (DQ9Recompiled).** Not ReXGlue: it has its own runner and
+frame presentation, so use `client/` directly.
+1. Link `rcomp::rcomp`; call `rcomp_init` at startup with `data_dir` next to the
+   settings file, `platform` from the build target, and on Android a transport
+   built on the runner's own HTTP (libcurl is usually absent there).
+2. In the runner's present path, after the two screens are composed into a host
+   buffer, call `on_frame()` as above with that buffer (or a stacked copy of both
+   screens). Use the host's pixel format conversion if the buffer is not RGBA8.
+3. Draw the pairing screen in the runner's menu (QR from `rcomp_qr_encode`), and
+   bind a key and a pad combo to `rcomp_request_screenshot(RCOMP_SHOT_MANUAL, ...)`.
+4. Feed progress from the recompiled game hooks (`src/hooks/*.cpp` style): read the
+   save structure on save, map flags to `rcomp_set_milestone`, quest counters to
+   `rcomp_set_stat_i64`, the map and position to `rcomp_set_location`. Call
+   `rcomp_shutdown` on exit.
+
+**(c) Any other engine.** Same four steps: `rcomp_init` once with a writable
+`data_dir`; define the catalogue and keep calling setters from wherever the game
+knows its progress; poll `rcomp_poll_capture_request` from the render thread and
+submit RGBA8; build a pairing screen from `rcomp_pair_get` and `rcomp_qr_encode`.
+Engines in C# or Rust can bind the flat C ABI directly.
