@@ -135,6 +135,8 @@ export function redact(cat: Catalogue, s: StateDoc): Catalogue {
     if (e.category !== undefined) stub.category = e.category;
     if (e.order !== undefined) stub.order = e.order;
     if (e.source !== undefined) stub.source = e.source;
+    // Kept so gamerscore totals add up; it does not reveal what the entry is.
+    if (e.gamerscore !== undefined) stub.gamerscore = e.gamerscore;
     return stub;
   };
   return {
