@@ -75,6 +75,9 @@ typedef struct rcomp_config {
 } rcomp_config;
 
 RCOMP_API int rcomp_abi_version(void);
+/* The built-in transport (WinHTTP / libcurl), or NULL when none was compiled in.
+   Lets a host wrap it, e.g. to use its own HTTPS client for https and this for http. */
+RCOMP_API const rcomp_transport* rcomp_builtin_transport(void);
 RCOMP_API int rcomp_init(const rcomp_config* cfg);
 RCOMP_API void rcomp_shutdown(void);   /* flushes one last delta sync (2 s budget) */
 

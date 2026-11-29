@@ -30,6 +30,7 @@ extern "C" {
 #endif
 
 typedef int (*rcomp_abi_version_fn)(void);
+typedef const rcomp_transport* (*rcomp_builtin_transport_fn)(void);
 typedef int (*rcomp_init_fn)(const rcomp_config* cfg);
 typedef void (*rcomp_shutdown_fn)(void);
 typedef int (*rcomp_pair_begin_fn)(void);
@@ -55,6 +56,7 @@ typedef int (*rcomp_get_status_fn)(rcomp_status* out);
 
 typedef struct rcomp_mod_api {
   rcomp_abi_version_fn abi_version;
+  rcomp_builtin_transport_fn builtin_transport;
   rcomp_init_fn init;
   rcomp_shutdown_fn shutdown;
   rcomp_pair_begin_fn pair_begin;
@@ -89,6 +91,7 @@ static inline int rcomp_mod_resolve(rcomp_mod_api* out) {
 #define RC_MOD_BIND(field, name) \
   do { sym = RC_MOD_SYM(name); if (sym) memcpy(&(field), &sym, sizeof(sym)); else missing++; } while (0)
   RC_MOD_BIND(out->abi_version, "rcomp_abi_version");
+  RC_MOD_BIND(out->builtin_transport, "rcomp_builtin_transport");
   RC_MOD_BIND(out->init, "rcomp_init");
   RC_MOD_BIND(out->shutdown, "rcomp_shutdown");
   RC_MOD_BIND(out->pair_begin, "rcomp_pair_begin");

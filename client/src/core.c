@@ -931,6 +931,7 @@ static void worker_main(void* arg) {
 /* ---- public API ---- */
 
 int rcomp_abi_version(void) { return RCOMP_ABI_VERSION; }
+const rcomp_transport* rcomp_builtin_transport(void) { return rc_builtin_transport(); }
 
 int rcomp_init(const rcomp_config* cfg) {
   rcomp_config c;
