@@ -91,6 +91,65 @@ Secret milestones and achievements keep their `id` (the PWA keys state by
 it) but lose title and description until done, so pick opaque ids for them in
 a pack.
 
+## Authoritative packs, breakdowns and history (spec section 8)
+
+* A pack with `"authoritative": true` ignores device `definitions` and drops
+  state keys it does not list (milestones, stats, achievements and breakdown
+  keys outside the stat's label table or groups). The sync reply carries
+  `ignored: {milestones, stats, achievements}` (dropped breakdown keys and a
+  stat sent in the wrong shape count under `stats`; all zero for other packs).
+  A malformed key is still a 400.
+* `catalogue_version` (first 16 hex of the SHA-256 of the `pack.json` bytes, `""`
+  without a pack) is in every sync and ping reply.
+* `POST /api/v1/device/catalogue {device_token}` returns `{ok, version,
+  categories, milestones, stats, achievements}`, unredacted (runtime entries
+  are merged in for non authoritative packs). `POST /api/v1/device/state
+  {device_token}` returns `{ok, state}`: the merged per user state in the
+  sync `state` shape.
+* Pack extras: `labels` (tables of `key: text`), stat `breakdown {labels,
+  groups}`, stat `tiers` (strictly ascending numbers), `play_time_stat`. All are
+  validated on load; a bad pack is skipped like any invalid one.
+* A breakdown stat is an object `{"<key>" | "<group>/<key>": number}` on the
+  wire and in `state.stats` of the games reply. Deltas merge per key, a `full`
+  sync replaces, the newest device wins per key. At most 1000 keys per stat
+  (413 `too_many`), values must be finite numbers (400). `GET /games/:id`
+  returns `catalogue.labels`: only the label tables entries the user's keys use.
+* `tz_offset_min` (integer, minutes east of UTC, -840 to 840, else 400) on a
+  sync is stored per device and defines the local day of that sync.
+* `GET /api/v1/games/:id/days?limit=90` (1 to 365) returns `{ok, days: [{date,
+  events, play_seconds}]}`, newest first, only days with an event or a stat
+  change. `GET /api/v1/games/:id/timeline?date=YYYY-MM-DD` (default: latest
+  active day; `?spoilers=1` as elsewhere) returns `{ok, date, updated_at,
+  events, stats}` per the spec. Event shots use the same url rule as the
+  screenshot list. A secret entry not currently done is shown as
+  `Secret` unless spoilers are on. Stats with a zero delta (and breakdown keys
+  with a zero delta) are omitted; `tier` is `{prev, next, value}` with `null` for
+  "none reached yet" / "past the last tier". A breakdown key that first
+  appears later in a day counts from zero.
+* `GET /api/v1/screenshots/:id/raw?download=1` adds `Content-Disposition:
+  attachment; filename="<game>-<yyyymmdd-hhmmss>-<kind>.jpg"` (UTC of `taken_at`;
+  `.webp` for WebP shots).
+
+History tables (created on startup, see Migration): `events` is one row per user,
+game, kind and id, written the first time a milestone is done or an achievement
+unlocked (device `at` when between 2000 and now + 1 day, else the server clock)
+and kept forever; its `shot_id` is the auto screenshot whose trigger is
+`milestone:<id>` or `achievement:<id>`, linked at upload or, if the shot came
+first, at event creation, and cleared if the shot is deleted. `days` is one JSON
+row per user, game and local day with the first and last value seen per stat and
+per breakdown key; rows older than 365 days are deleted when a new day row is created.
+
+### Migration
+
+`openDb` upgrades an existing database in place on every start, no manual step:
+`CREATE TABLE IF NOT EXISTS` adds `events` and `days`, and
+`ALTER TABLE devices ADD COLUMN tz_offset_min INTEGER NOT NULL DEFAULT 0` runs when the
+column is missing. Existing rows and tokens are untouched. History starts
+from the first sync after the upgrade (a full sync of already done milestones
+records them with their reported `at`). Old per device state documents have no
+breakdowns and keep working. Rolling back to the previous version is safe; the
+extra tables and column are ignored by it.
+
 ## Presence, requests and live data
 
 All traffic is initiated by the game, so nothing blocks the game thread: the
@@ -171,4 +230,7 @@ a restore.
 `/packs/<game_id>/...`. `pack.json` is `no-cache`, other files cache for an hour.
 Reload after editing with `docker compose kill -s HUP companion` (or
 `kill -HUP <pid>`). `packs/example` is a small fictional game to copy from;
-its `icon-512.png` comes from `server/scripts/gen-icon.mjs`.
+its `icon-512.png` comes from `server/scripts/gen-icon.mjs`. It is
+authoritative and shows labels, a breakdown stat, tiers and `play_time_stat`; the
+tests copy it twice, once as is and once without the flag as the non
+authoritative pack.

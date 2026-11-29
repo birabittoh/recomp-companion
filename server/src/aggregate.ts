@@ -19,6 +19,11 @@ export function parseSettings(c: Ctx, raw: string | undefined): { spoilers: bool
   return { spoilers: s.spoilers === true, share_stats: typeof s.share_stats === "boolean" ? s.share_stats : c.cfg.aggDefaultShare };
 }
 
+export function settingsFor(c: Ctx, userId: string): { spoilers: boolean; share_stats: boolean } {
+  const r = c.db.prepare("SELECT settings FROM users WHERE id = ?").get(userId) as { settings: string } | undefined;
+  return parseSettings(c, r?.settings);
+}
+
 const ACTIVE_WINDOW_S = 90 * 86400;
 const MAX_PLAYERS = 5000;
 const inflight = new Map<string, Promise<Aggregate>>();

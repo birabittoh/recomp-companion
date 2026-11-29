@@ -10,6 +10,8 @@ export interface StateDoc {
   milestones: Record<string, MS>;
   stats: Record<string, { v: number; t: number }>;
   achievements: Record<string, AS>;
+  /** Breakdown stats: per key values with their own timestamps. Absent in old documents. */
+  breakdowns?: Record<string, Record<string, { v: number; t: number }>>;
   location?: Loc;
   session?: Sess;
 }
@@ -44,6 +46,10 @@ export function mergeStates(docs: StateDoc[]): StateDoc {
       const o = out.stats[id];
       if (!o || s.t >= o.t) out.stats[id] = { ...s };
     }
+    for (const [id, keys] of Object.entries(d.breakdowns ?? {})) {
+      const o = ((out.breakdowns ??= {})[id] ??= {});
+      for (const [k, e] of Object.entries(keys)) if (!o[k] || e.t >= o[k].t) o[k] = { ...e };
+    }
     if (d.location && (!out.location || d.location.t >= out.location.t)) out.location = { ...d.location };
     if (d.session && (!out.session || d.session.t >= out.session.t)) out.session = { ...d.session };
   }
@@ -52,10 +58,16 @@ export function mergeStates(docs: StateDoc[]): StateDoc {
 
 export interface PublicState {
   milestones: Record<string, { done: boolean; progress: number; at: number }>;
-  stats: Record<string, number>;
+  stats: Record<string, number | Record<string, number>>;
   achievements: Record<string, { unlocked: boolean; at: number }>;
   location: { map_id: string; x: number; y: number; label?: string; updated_at: number } | null;
   session: { playing: boolean; label?: string; updated_at: number } | null;
+}
+
+export function breakdownValues(s: StateDoc): Record<string, Record<string, number>> {
+  return Object.fromEntries(
+    Object.entries(s.breakdowns ?? {}).map(([id, keys]) => [id, Object.fromEntries(Object.entries(keys).map(([k, e]) => [k, e.v]))]),
+  );
 }
 
 export function publicState(s: StateDoc): PublicState {
@@ -63,7 +75,7 @@ export function publicState(s: StateDoc): PublicState {
   const { t: st, ...sess } = s.session ?? ({} as Sess);
   return {
     milestones: s.milestones,
-    stats: Object.fromEntries(Object.entries(s.stats).map(([k, v]) => [k, v.v])),
+    stats: { ...Object.fromEntries(Object.entries(s.stats).map(([k, v]) => [k, v.v])), ...breakdownValues(s) },
     achievements: s.achievements,
     location: s.location ? { ...(loc as Omit<Loc, "t">), updated_at: lt } : null,
     session: s.session ? { ...(sess as Omit<Sess, "t">), updated_at: st } : null,
@@ -94,6 +106,29 @@ export interface Catalogue {
   milestones: Entry[];
   stats: Entry[];
   achievements: Entry[];
+  /** Label tables narrowed to the keys the user has (PWA display only). */
+  labels?: Record<string, Record<string, string>>;
+}
+
+/** Splits "<group>/<key>"; the group is null for a plain key. */
+export function splitKey(k: string): { group: string | null; key: string } {
+  const i = k.indexOf("/");
+  return i < 0 ? { group: null, key: k } : { group: k.slice(0, i), key: k.slice(i + 1) };
+}
+
+/** Only the labels the user's breakdown keys need, so the reply stays small. */
+export function usedLabels(pack: Pack | undefined, s: StateDoc): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  for (const st of pack?.stats ?? []) {
+    const table = st.breakdown?.labels;
+    const src = table ? pack?.labels?.[table] : undefined;
+    if (!table || !src) continue;
+    for (const k of Object.keys(s.breakdowns?.[st.id] ?? {})) {
+      const base = splitKey(k).key;
+      if (src[base] !== undefined) (out[table] ??= {})[base] = src[base];
+    }
+  }
+  return out;
 }
 
 export interface Summary {

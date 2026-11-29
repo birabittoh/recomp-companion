@@ -46,6 +46,7 @@ export interface DeviceRow {
   created_at: number;
   last_seen: number;
   last_sync: number;
+  tz_offset_min: number;
 }
 
 export function resolveSecret(cfg: Config): string {
@@ -158,6 +159,11 @@ export function loadBase(c: Ctx, userId: string, gameId: string): { state: State
     state: r ? (JSON.parse(r.state) as StateDoc) : emptyState(),
     defs: r ? { ...emptyDefs(), ...(JSON.parse(r.defs) as Defs) } : emptyDefs(),
   };
+}
+
+/** Runtime definitions are ignored for authoritative packs. */
+export function defsFor(c: Ctx, userId: string, gameId: string): Defs {
+  return c.packs.get(gameId)?.authoritative ? emptyDefs() : loadBase(c, userId, gameId).defs;
 }
 
 export function saveBase(c: Ctx, userId: string, gameId: string, state?: StateDoc, defs?: Defs): void {

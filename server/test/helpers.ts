@@ -8,6 +8,24 @@ import { loadConfig } from "../src/config.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const PACKS = path.resolve(here, "../../../packs");
 
+/**
+ * Temp packs dir: "example" is the shipped pack minus the authoritative flag (the
+ * non-authoritative test pack), "auth" is the shipped pack as is.
+ */
+function testPacks(dir: string): string {
+  const out = path.join(dir, "packs");
+  for (const [name, auth] of [["example", false], ["auth", true]] as const) {
+    fs.cpSync(path.join(PACKS, "example"), path.join(out, name), { recursive: true });
+    const f = path.join(out, name, "pack.json");
+    const pack = JSON.parse(fs.readFileSync(f, "utf8"));
+    pack.id = name;
+    if (auth) pack.authoritative = true;
+    else delete pack.authoritative;
+    fs.writeFileSync(f, JSON.stringify(pack));
+  }
+  return out;
+}
+
 export interface T extends Built {
   dir: string;
   clock: { t: number };
@@ -21,7 +39,7 @@ export function mk(env: Record<string, string> = {}, deps: AppDeps = {}): T {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rcomp-"));
   const cfg = loadConfig({
     RCOMP_DATA_DIR: path.join(dir, "data"),
-    RCOMP_PACKS_DIR: PACKS,
+    RCOMP_PACKS_DIR: testPacks(dir),
     RCOMP_DEV_LOGIN: "1",
     RCOMP_LOG_LEVEL: "silent",
     RCOMP_SESSION_SECRET: "test-secret",

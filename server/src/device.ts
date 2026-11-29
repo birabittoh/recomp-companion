@@ -1,13 +1,14 @@
 import type { Hono } from "hono";
 import { tx } from "./db.js";
 import {
-  type Ctx, type DeviceRow, authDevice, clientIp, readJson, loadBase, nowS, publicUser, removeDevice, saveBase, type UserRow,
+  type Ctx, type DeviceRow, authDevice, clientIp, defsFor, mergedState, readJson, loadBase, nowS, publicUser, removeDevice, saveBase, type UserRow,
 } from "./ctx.js";
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
-import { emptyState, type AS, type Defs, type MS, type StateDoc } from "./state.js";
+import { emptyState, mergeCatalogue, publicState, splitKey, type AS, type Defs, type MS, type StateDoc } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { pendingFor, storeResponses } from "./live.js";
-import type { Entry } from "./packs.js";
+import type { Entry, Pack } from "./packs.js";
+import { recordEvents, recordSnapshot } from "./history.js";
 
 const PAIR_TTL_S = 600;
 const MAX_PENDING_PAIRS = 5000;
@@ -85,10 +86,24 @@ function mergeDefs(base: Defs, add: Defs): Defs {
   };
 }
 
-function applyState(cur: StateDoc, v: unknown, full: boolean, t: number): StateDoc {
-  const out: StateDoc = full ? emptyState() : { ...cur, milestones: { ...cur.milestones }, stats: { ...cur.stats }, achievements: { ...cur.achievements } };
-  if (v === undefined || v === null) return out;
+const BKEY_RE = /^(?:[a-z0-9_.:-]{1,32}\/)?[a-z0-9_.:-]{1,64}$/;
+const MAX_BREAKDOWN_KEYS = 1000;
+
+export interface Ignored { milestones: number; stats: number; achievements: number }
+export interface Touched { milestones: string[]; achievements: string[] }
+
+/** Applies a state payload; with an authoritative pack anything it does not list is dropped and counted. */
+function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: Pack): { doc: StateDoc; ignored: Ignored; touched: Touched } {
+  const out: StateDoc = full
+    ? emptyState()
+    : { ...cur, milestones: { ...cur.milestones }, stats: { ...cur.stats }, achievements: { ...cur.achievements }, breakdowns: cloneBreakdowns(cur.breakdowns) };
+  const ignored: Ignored = { milestones: 0, stats: 0, achievements: 0 };
+  const touched: Touched = { milestones: [], achievements: [] };
+  if (v === undefined || v === null) return { doc: out, ignored, touched };
   if (!isObj(v)) throw new HttpError(400, "bad_request");
+  const auth = pack?.authoritative === true ? pack : undefined;
+  const ids = (list: Entry[]) => new Set(list.map((e) => e.id));
+  const known = auth && { milestones: ids(auth.milestones), stats: new Map(auth.stats.map((e) => [e.id, e])), achievements: ids(auth.achievements) };
   const section = (k: string, limit: number): [string, unknown][] => {
     const s = v[k];
     if (s === undefined) return [];
@@ -100,17 +115,45 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number): StateD
   };
   for (const [id, m] of section("milestones", LIM.milestones)) {
     if (!isObj(m)) throw new HttpError(400, "bad_request");
+    if (known && !known.milestones.has(id)) {
+      ignored.milestones++;
+      continue;
+    }
     const ms: MS = { done: m.done === true, progress: Math.max(0, Math.floor(num(m.progress))), at: Math.max(0, Math.floor(num(m.at))) };
     out.milestones[id] = ms;
+    touched.milestones.push(id);
   }
   for (const [id, s] of section("stats", LIM.stats)) {
+    const def = known?.stats.get(id);
+    if (known && !def) {
+      ignored.stats++;
+      continue;
+    }
+    if (isObj(s)) {
+      if (def && !def.breakdown) {
+        ignored.stats++;
+        continue;
+      }
+      applyBreakdown(out, id, s, t, auth, def, ignored);
+      continue;
+    }
     if (typeof s !== "number" || !Number.isFinite(s)) throw new HttpError(400, "bad_request");
+    if (def?.breakdown) {
+      ignored.stats++;
+      continue;
+    }
     out.stats[id] = { v: s, t };
+    if (out.breakdowns) delete out.breakdowns[id];
   }
   for (const [id, a] of section("achievements", LIM.achievements)) {
     if (!isObj(a)) throw new HttpError(400, "bad_request");
+    if (known && !known.achievements.has(id)) {
+      ignored.achievements++;
+      continue;
+    }
     const as: AS = { unlocked: a.unlocked === true, at: Math.max(0, Math.floor(num(a.at))) };
     out.achievements[id] = as;
+    touched.achievements.push(id);
   }
   if (v.location === null) delete out.location;
   else if (v.location !== undefined) {
@@ -127,7 +170,35 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number): StateD
     if (!isObj(s)) throw new HttpError(400, "bad_request");
     out.session = { playing: s.playing === true, t, ...(typeof s.label === "string" ? { label: s.label.slice(0, 128) } : {}) };
   }
-  return out;
+  return { doc: out, ignored, touched };
+}
+
+function cloneBreakdowns(b: StateDoc["breakdowns"]): StateDoc["breakdowns"] {
+  if (!b) return undefined;
+  return Object.fromEntries(Object.entries(b).map(([id, keys]) => [id, { ...keys }]));
+}
+
+/** Merges the changed keys of a breakdown stat; keys outside an authoritative label table or group list are dropped. */
+function applyBreakdown(out: StateDoc, id: string, raw: Record<string, unknown>, t: number, auth: Pack | undefined, def: Entry | undefined, ignored: Ignored): void {
+  const ent = Object.entries(raw);
+  if (ent.length > MAX_BREAKDOWN_KEYS) throw new HttpError(413, "too_many");
+  const table = def?.breakdown?.labels ? auth?.labels?.[def.breakdown.labels] : undefined;
+  const groups = def?.breakdown?.groups;
+  const cur = ((out.breakdowns ??= {})[id] ??= {});
+  for (const [k, val] of ent) {
+    if (!BKEY_RE.test(k)) throw new HttpError(400, "bad_id");
+    if (typeof val !== "number" || !Number.isFinite(val)) throw new HttpError(400, "bad_request");
+    if (auth) {
+      const { group, key } = splitKey(k);
+      if ((table && table[key] === undefined) || (group && groups && groups[group] === undefined)) {
+        ignored.stats++;
+        continue;
+      }
+    }
+    cur[k] = { v: val, t };
+  }
+  if (Object.keys(cur).length > MAX_BREAKDOWN_KEYS) throw new HttpError(413, "too_many");
+  delete out.stats[id];
 }
 
 export function registerDevice(app: Hono, c: Ctx): void {
@@ -197,17 +268,41 @@ export function registerDevice(app: Hono, c: Ctx): void {
     const d = authDevice(c, h, b);
     if (typeof b.game_id !== "string" || b.game_id !== d.game_id) throw new HttpError(403, "game_mismatch");
     const full = b.full === true;
-    const defs = parseDefs(b.definitions);
+    const pack = c.packs.get(d.game_id);
+    const auth = pack?.authoritative === true;
+    // Mods can add anything, so an authoritative pack never takes definitions from devices.
+    const defs = auth ? null : parseDefs(b.definitions);
+    let tz = d.tz_offset_min;
+    if (b.tz_offset_min !== undefined) {
+      const z = b.tz_offset_min;
+      if (typeof z !== "number" || !Number.isInteger(z) || z < -840 || z > 840) throw new HttpError(400, "bad_request");
+      tz = z;
+    }
     const t = nowS(c);
-    const next = applyState(JSON.parse(d.state) as StateDoc, b.state, full, t);
+    const { doc: next, ignored, touched } = applyState(JSON.parse(d.state) as StateDoc, b.state, full, t, pack);
     tx(c.db, () => {
       c.db
-        .prepare("UPDATE devices SET state = ?, last_sync = ?, game_version = ? WHERE id = ?")
-        .run(JSON.stringify(next), t, str(b.game_version, 32) || d.game_version, d.id);
+        .prepare("UPDATE devices SET state = ?, last_sync = ?, game_version = ?, tz_offset_min = ? WHERE id = ?")
+        .run(JSON.stringify(next), t, str(b.game_version, 32) || d.game_version, tz, d.id);
       if (defs) saveBase(c, d.user_id, d.game_id, undefined, mergeDefs(loadBase(c, d.user_id, d.game_id).defs, defs));
+      recordEvents(c, d, tz, next, touched);
+      recordSnapshot(c, d, tz);
     });
     storeResponses(c, d, b.responses);
-    return h.json({ ok: true, next_sync_in: 15, screenshots: shotQuota(c, d.user_id, d.game_id), ...pendingFor(c, d) });
+    return h.json({ ok: true, next_sync_in: 15, ignored, screenshots: shotQuota(c, d.user_id, d.game_id), ...pendingFor(c, d) });
+  });
+
+  app.post("/api/v1/device/catalogue", async (h) => {
+    const d = authDevice(c, h, await readJson(h));
+    const cat = mergeCatalogue(c.packs.get(d.game_id), defsFor(c, d.user_id, d.game_id));
+    return h.json({ ok: true, version: c.packs.get(d.game_id)?.catalogue_version ?? "", ...cat });
+  });
+
+  app.post("/api/v1/device/state", async (h) => {
+    const d = authDevice(c, h, await readJson(h));
+    const { location, session, ...rest } = publicState(mergedState(c, d.user_id, d.game_id));
+    const strip = <T extends { updated_at: number }>(o: T | null) => (o ? (({ updated_at: _u, ...r }) => r)(o) : undefined);
+    return h.json({ ok: true, state: { ...rest, ...(location && { location: strip(location) }), ...(session && { session: strip(session) }) } });
   });
 
   app.post("/api/v1/device/screenshot", async (h) => {

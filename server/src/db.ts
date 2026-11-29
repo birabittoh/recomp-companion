@@ -83,6 +83,25 @@ CREATE TABLE IF NOT EXISTS aggregates (
   data TEXT NOT NULL,
   computed_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS events (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  shot_id TEXT REFERENCES screenshots(id) ON DELETE SET NULL,
+  PRIMARY KEY (user_id, game_id, kind, id)
+);
+CREATE INDEX IF NOT EXISTS events_day ON events(user_id, game_id, day);
+CREATE TABLE IF NOT EXISTS days (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  date TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, game_id, date)
+);
 CREATE INDEX IF NOT EXISTS requests_user ON requests(user_id, game_id, status);
 CREATE INDEX IF NOT EXISTS shots_user ON screenshots(user_id, game_id, kind, seq);
 `;
@@ -95,6 +114,8 @@ export function openDb(dataDir: string): DatabaseSync {
   const cols = db.prepare("PRAGMA table_info(users)").all() as { name: string }[];
   const sc = db.prepare("PRAGMA table_info(screenshots)").all() as { name: string }[];
   if (!sc.some((c) => c.name === "variant")) db.exec("ALTER TABLE screenshots ADD COLUMN variant TEXT NOT NULL DEFAULT ''");
+  const dc = db.prepare("PRAGMA table_info(devices)").all() as { name: string }[];
+  if (!dc.some((c) => c.name === "tz_offset_min")) db.exec("ALTER TABLE devices ADD COLUMN tz_offset_min INTEGER NOT NULL DEFAULT 0");
   if (!cols.some((c) => c.name === "settings")) db.exec("ALTER TABLE users ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'");
   return db;
 }

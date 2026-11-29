@@ -1,11 +1,11 @@
 import type { Context, Hono } from "hono";
 import { tx } from "./db.js";
 import {
-  type Ctx, type DeviceRow, SESSION_COOKIE, clearCookie, clientIp, endSession, loadBase, mergedState, nowS,
+  type Ctx, type DeviceRow, SESSION_COOKIE, clearCookie, clientIp, defsFor, endSession, mergedState, nowS,
   publicUser, readJson, readTempCookie, removeDevice, requireUser, setTempCookie, startSession, userByDiscord,
 } from "./ctx.js";
 import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
-import { mergeCatalogue, publicState, redact, summarize } from "./state.js";
+import { mergeCatalogue, publicState, redact, summarize, usedLabels } from "./state.js";
 import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
@@ -194,7 +194,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
   const gameView = (userId: string, gameId: string) => {
     const pack = c.packs.get(gameId);
     const state = mergedState(c, userId, gameId);
-    const cat = mergeCatalogue(pack, loadBase(c, userId, gameId).defs);
+    const cat = mergeCatalogue(pack, defsFor(c, userId, gameId));
     return { pack, state, cat, summary: summarize(cat, state) };
   };
 
@@ -231,7 +231,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       pack: pack
         ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, maps: pack.maps, home: projectHome(gid, pack.home), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)) }
         : null,
-      catalogue: spoilers ? cat : redact(cat, state),
+      catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
       state: publicState(state),
       summary,
       presence: presence(c, u.id, gid),
@@ -248,7 +248,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const spoilers = q === undefined ? settingsOf(u.id).spoilers : q === "1" || q === "true";
     const agg = await aggregateFor(c, gid);
     const mine = mergedState(c, u.id, gid);
-    const cat = mergeCatalogue(c.packs.get(gid), loadBase(c, u.id, gid).defs);
+    const cat = mergeCatalogue(c.packs.get(gid), defsFor(c, u.id, gid));
     // Never leak the existence of a secret the viewer has not found.
     const hidden = new Set<string>();
     if (!spoilers) {
@@ -290,8 +290,8 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/screenshots/:id/raw", async (h) => {
     const u = await user(h);
-    const r = c.db.prepare("SELECT blob_key, mime FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
-      | { blob_key: string; mime: string }
+    const r = c.db.prepare("SELECT blob_key, mime, game_id, kind, taken_at FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
+      | { blob_key: string; mime: string; game_id: string; kind: string; taken_at: number }
       | undefined;
     const buf = r ? await c.blobs.get(r.blob_key) : null;
     if (!r || !buf) throw new HttpError(404, "not_found");
@@ -299,7 +299,12 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const tag = `"${sha256Hex(r.blob_key).slice(0, 32)}"`;
     const headers = { etag: tag, "cache-control": "private, max-age=86400" };
     if (h.req.header("if-none-match") === tag) return h.body(null, 304, headers);
-    return h.body(new Uint8Array(buf), 200, { ...headers, "content-type": r.mime });
+    const out: Record<string, string> = { ...headers, "content-type": r.mime };
+    if (h.req.query("download") === "1") {
+      const stamp = new Date(r.taken_at * 1000).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+      out["content-disposition"] = `attachment; filename="${r.game_id}-${stamp}-${r.kind}.${r.mime === "image/webp" ? "webp" : "jpg"}"`;
+    }
+    return h.body(new Uint8Array(buf), 200, out);
   });
 
   app.delete("/api/v1/screenshots/:id", async (h) => {

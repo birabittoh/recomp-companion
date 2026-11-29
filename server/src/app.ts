@@ -16,6 +16,7 @@ import { HttpError, RateLimiter } from "./util.js";
 import { registerDevice } from "./device.js";
 import { registerWeb } from "./web.js";
 import { registerLive } from "./live.js";
+import { registerHistory } from "./history.js";
 import { sweepOrphans } from "./shots.js";
 
 export interface AppDeps {
@@ -111,6 +112,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   registerDevice(app, ctx);
   registerWeb(app, ctx);
   registerLive(app, ctx);
+  registerHistory(app, ctx);
 
   const rel = (p: string): string => path.relative(process.cwd(), p) || ".";
   // Static caching is applied after the fact so it also covers etag's rewritten responses.

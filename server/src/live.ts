@@ -66,7 +66,7 @@ export function pollHint(c: Ctx, d: DeviceRow): { live: boolean; next_ping_in: n
 }
 
 export function pendingFor(c: Ctx, d: DeviceRow) {
-  return { requests: takeRequests(c, d), ...pollHint(c, d) };
+  return { requests: takeRequests(c, d), ...pollHint(c, d), catalogue_version: c.packs.get(d.game_id)?.catalogue_version ?? "" };
 }
 
 export function registerLive(app: Hono, c: Ctx): void {

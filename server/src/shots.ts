@@ -2,6 +2,7 @@ import { tx } from "./db.js";
 import { type Ctx, type DeviceRow, nowS } from "./ctx.js";
 import { HttpError, randomB64u, randomHex } from "./util.js";
 import { sniffImage } from "./imageinfo.js";
+import { attachShot } from "./history.js";
 
 interface ShotRow {
   id: string;
@@ -111,6 +112,7 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
     await dropBlob(c, key);
     throw e;
   }
+  if (kind === "auto") attachShot(c, d, id, trig);
   for (const r of evict) await dropBlob(c, r.blob_key);
   return { id, evicted: evict.map((r) => r.id) };
 }
