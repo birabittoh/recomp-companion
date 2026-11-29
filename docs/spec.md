@@ -1,0 +1,322 @@
+# recomp-companion: design spec (v1)
+
+A self-hosted companion for any game port. The game reports progression,
+stats, achievements, location and screenshots; a server stores them per
+Discord user; a PWA shows the player what they have done and what is left,
+without opening the game.
+
+```
+game process                       server (Node, one process)          phone
++---------------------+  POST JSON +---------------------------+ HTTPS +-----+
+| host integration    |----------->| /api/v1/device/*          |<------| PWA |
+|  (adapter / mod)    |            | /api/v1/* (cookie session)|       +-----+
+| librcomp (C11)      |            | SQLite + blob store (S3/fs)|
++---------------------+            | game packs (static JSON)  |
+                                   +---------------------------+
+```
+
+Repository layout:
+
+```
+client/     C11 library "rcomp": public C ABI, worker thread, JPEG, QR
+adapters/rexglue/  optional C++ glue for ReXGlue SDK hosts
+server/     Node >= 22 TypeScript server (node:sqlite, no native deps)
+pwa/        generic PWA (Vite + Preact + TS), skinned by a game pack
+packs/example/  example game pack
+docs/       this spec, protocol.md, integration guides
+```
+
+## 1. Concepts
+
+* **game_id**: stable lowercase slug (`eternalsonata`, `dq9`, `nocturne`).
+* **Game pack**: static `pack.json` + assets served by the server under
+  `/packs/<game_id>/`. Holds the full catalogue (so the PWA can show what is
+  *left*), the theme, and maps. Optional: a game can run with no pack, using
+  only runtime definitions.
+* **Runtime definitions**: the game (or its mods) can define milestones,
+  stats, achievements and categories at run time. They are sent on sync and
+  merged into the catalogue (`source: "runtime"`). Pack entries win on display
+  fields; runtime-only entries are appended.
+* **Milestone**: something done or not done, optionally with a counter
+  (`progress`/`total`, e.g. "Score Pieces 12/48"). May be `secret` (title
+  hidden in the PWA until done). May point at a map marker.
+* **Stat**: a number with a unit: `count`, `seconds`, `currency`, `percent`,
+  `distance`, `raw`. Shown, not judged.
+* **Achievement**: native platform achievements (e.g. Xbox 360) plus
+  mod-added ones. `id` is a string (stringify numeric ids).
+* **Location**: optional `{map_id, x, y}` in map pixel space, shown as a "you
+  are here" pin.
+* **Screenshot**: kind `manual` (user pressed the bind) or `auto` (taken on
+  an achievement or milestone). Tiny JPEG, see §5.
+
+## 2. Pairing (QR)
+
+1. Game: `POST /api/v1/device/pair/start` → server returns `pair_code`
+   (8 chars Crockford base32, shown as `XXXX-XXXX`), `pair_secret` (random 32
+   bytes hex, kept by the game only), `pair_url`
+   (`<public_url>/pair?code=XXXXXXXX`), `expires_in` (600 s), `poll_interval`
+   (3 s).
+2. Game shows the URL as a QR code plus the code in text. On Android (game
+   and browser on the same device) it offers to open the link instead.
+3. Phone opens the URL → PWA → Discord login if needed → "Pair <device name>
+   (<game title>)?" → `POST /api/v1/pair/claim {pair_code}`.
+4. Game polls `POST /api/v1/device/pair/poll {pair_code, pair_secret}` until
+   `status` is `claimed` (gets `device_token`, `user`) or `expired`.
+5. `device_token` (random 32 bytes, base64url) is stored by the client in
+   `<data_dir>/companion.json`. Server stores only its SHA-256.
+
+A device belongs to one user and one game. Unpair from either side:
+`POST /api/v1/device/unpair` or `DELETE /api/v1/devices/:id`. A revoked token
+gets `401 {"error":"unpaired"}` and the client drops it.
+
+## 3. Wire protocol
+
+All device endpoints are `POST`, JSON in and out, `Content-Type:
+application/json`. The token travels in the body as `device_token` (also
+accepted as `Authorization: Bearer`), so hosts whose HTTP helper cannot set
+headers still work. Every response has `"ok": true` or
+`"ok": false, "error": "<code>"`. HTTP status mirrors it (400/401/403/404/
+409/413/429/503).
+
+### 3.1 `POST /api/v1/device/pair/start`
+```json
+{ "game_id": "eternalsonata", "game_version": "1.2.0", "platform": "win-amd64",
+  "device_name": "DESKTOP-ABC", "client_version": "1.0.0" }
+```
+→ `{ ok, pair_code, pair_secret, pair_url, expires_in, poll_interval }`
+
+### 3.2 `POST /api/v1/device/pair/poll`
+`{ pair_code, pair_secret }` →
+`{ ok, status: "pending"|"claimed"|"expired", device_token?, user?: {id, name, avatar_url} }`.
+The token is returned exactly once; the pair record is deleted after.
+
+### 3.3 `POST /api/v1/device/sync`
+```json
+{
+  "device_token": "...",
+  "game_id": "eternalsonata",
+  "game_version": "1.2.0",
+  "full": true,
+  "definitions": {
+    "categories":   [{ "id": "story", "title": "Story", "order": 0 }],
+    "milestones":   [{ "id": "ch1_clear", "title": "...", "description": "...",
+                       "category": "story", "total": 0, "secret": false, "order": 10 }],
+    "stats":        [{ "id": "play_time", "title": "Play time", "unit": "seconds",
+                       "category": "general", "order": 0 }],
+    "achievements": [{ "id": "1", "title": "...", "description": "...",
+                       "gamerscore": 10, "secret": false }]
+  },
+  "state": {
+    "milestones":   { "ch1_clear": { "done": true, "progress": 0, "at": 1764400000 } },
+    "stats":        { "play_time": 12345 },
+    "achievements": { "1": { "unlocked": true, "at": 1764400000 } },
+    "location":     { "map_id": "world", "x": 512, "y": 300, "label": "Forte Village" },
+    "session":      { "playing": true, "label": "Chapter 2" }
+  }
+}
+```
+* `full: true` replaces the device's state for this game; `false` merges
+  (only changed keys present). The client sends `full` on first sync after
+  start and after every reconnect; deltas otherwise.
+* `definitions` is optional; the client sends it on `full` syncs only.
+* Times are Unix seconds (UTC). Unknown fields are ignored.
+* Limits (server-enforced, 413 on breach): body ≤ 512 KiB; ≤ 2000
+  milestones, ≤ 500 stats, ≤ 500 achievements, ids `^[a-z0-9_.:-]{1,64}$`,
+  titles ≤ 128 chars, descriptions ≤ 512 chars.
+
+→ `{ ok, next_sync_in: 15, screenshots: { auto_left, manual_left, max_bytes, max_dim } }`
+
+State is stored per (user, game). Multiple devices of the same user merge:
+milestones/achievements OR together (done wins, `at` = earliest), stats take
+the value from the most recently synced device.
+
+### 3.4 `POST /api/v1/device/screenshot`
+```json
+{ "device_token": "...", "kind": "auto", "trigger": "achievement:12",
+  "caption": "Unlocked: Prelude", "taken_at": 1764400000,
+  "mime": "image/jpeg", "width": 960, "height": 540, "data": "<base64>" }
+```
+→ `{ ok, id, evicted: ["<id>", ...] }`. Validation in §5.
+
+### 3.5 `POST /api/v1/device/unpair`
+`{ device_token }` → `{ ok }`.
+
+### 3.6 Web API (PWA, cookie session `rcomp_sid`, HttpOnly, SameSite=Lax)
+* `GET  /auth/discord/login?next=/path` → 302 to Discord (scope `identify`,
+  `state` CSRF cookie). `GET /auth/discord/callback`. `POST /auth/logout`.
+* `GET  /auth/dev/login?name=x` only when `RCOMP_DEV_LOGIN=1` (tests, local).
+* `GET  /api/v1/me` → `{ ok, user: {id, name, avatar_url} }` or 401.
+* `GET  /api/v1/pair/:code` → device name/game title/platform for the
+  confirmation screen. `POST /api/v1/pair/claim {pair_code}`.
+* `GET  /api/v1/games` → `[{ game_id, title, icon, last_seen, percent,
+  milestones_done, milestones_total, achievements_done, achievements_total }]`
+* `GET  /api/v1/games/:game_id` → `{ pack (theme, maps), catalogue (merged
+  categories/milestones/stats/achievements, secrets redacted unless done),
+  state, summary }`
+* `GET  /api/v1/games/:game_id/screenshots` → `[{ id, kind, caption,
+  trigger, taken_at, width, height, bytes, url }]` (url is a short-lived
+  presigned S3 GET, or `/api/v1/screenshots/:id/raw` for the fs driver).
+* `DELETE /api/v1/screenshots/:id`
+* `GET  /api/v1/devices`, `DELETE /api/v1/devices/:id`
+* `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
+  `{ discord_enabled, dev_login, public_url }`.
+
+## 4. Game pack format (`packs/<game_id>/pack.json`)
+
+```json
+{
+  "schema": 1,
+  "id": "eternalsonata",
+  "title": "Eternal Sonata",
+  "short_title": "Sonata",
+  "icon": "icon-512.png",
+  "theme": { "primary": "#3b4ea8", "accent": "#f3c969", "background": "#0f1226",
+             "surface": "#1a1f3d", "text": "#eef0ff", "font": "Cormorant Garamond" },
+  "categories":   [ { "id": "story", "title": "Story", "order": 0 } ],
+  "milestones":   [ { "id": "...", "title": "...", "description": "...",
+                      "category": "story", "total": 0, "secret": false, "order": 0,
+                      "marker": { "map_id": "world", "x": 100, "y": 200 } } ],
+  "stats":        [ { "id": "...", "title": "...", "unit": "count",
+                      "category": "general", "order": 0 } ],
+  "achievements": [ { "id": "1", "title": "...", "description": "...",
+                      "gamerscore": 10, "secret": false, "icon": "ach/1.png" } ],
+  "maps":         [ { "id": "world", "title": "World", "image": "maps/world.webp",
+                      "width": 2048, "height": 2048, "markers": [] } ]
+}
+```
+Paths are relative to the pack folder. Everything except `schema`, `id`,
+`title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
+developer. A pack folder may also hold `strings/<lang>.json` overrides (later).
+
+## 5. Screenshots: storage budget
+
+Client side (defaults, overridable, and the server's `/sync` reply may lower
+them):
+* Downscale so the long edge is ≤ **960 px** (box filter, sRGB, alpha dropped).
+* JPEG, start at quality 72, drop by 8 down to 40 until ≤ **120 KiB**; if still
+  too large, halve the dimensions once more. 4:2:0 chroma.
+* Queue ≤ 4 pending in memory, mirrored to `<data_dir>/spool/` (≤ 4 files) so
+  shots taken offline upload later. Oldest pending `auto` dropped first.
+* Auto shots: at most 1 per 30 s; manual: at most 1 per 5 s.
+
+Server side (env-configurable):
+* Reject unless JPEG (or WebP) magic matches `mime`, decoded header
+  dimensions ≤ 1280 px each side and match the declared ones, size ≤
+  `RCOMP_SHOT_MAX_BYTES` (default 160 KiB).
+* Per user per game: keep at most `RCOMP_SHOT_MAX_AUTO` (default 12) auto and
+  `RCOMP_SHOT_MAX_MANUAL` (default 12) manual. Inserting past the cap deletes
+  the oldest of the same kind from the blob store in the same request.
+* Per user across all games: hard cap `RCOMP_SHOT_USER_BYTES` (default 8 MiB);
+  over it, evict oldest auto, then oldest manual.
+* Rate: ≤ 6 uploads/min per device.
+* Objects keyed `shots/<user_id>/<game_id>/<random>.jpg`, uploaded with
+  `Cache-Control: private, max-age=31536000, immutable`. A startup sweeper
+  deletes blobs without a DB row and rows without a blob.
+* Unpairing does not delete shots; deleting the account deletes everything.
+
+## 6. Client library C ABI (`client/include/rcomp/rcomp.h`)
+
+Prefix `rcomp_`. All functions are thread-safe, never block on the network
+(a worker thread does I/O), and are no-ops returning `RCOMP_ERR_STATE` before
+`rcomp_init`. Strings are UTF-8 and copied.
+
+```c
+typedef struct rcomp_transport {
+  /* Blocking POST of a JSON body; returns HTTP status (0 on transport error)
+     and writes a malloc'd response body the library frees with free_body. */
+  int  (*post_json)(void* user, const char* url, const char* body, size_t len,
+                    char** out_body, size_t* out_len);
+  void (*free_body)(void* user, char* body);
+  void* user;
+} rcomp_transport;
+
+typedef struct rcomp_config {
+  uint32_t struct_size;
+  const char* server_url;    /* "https://companion.example.com" */
+  const char* game_id;
+  const char* game_version;
+  const char* platform;      /* "win-amd64", "android-arm64", ... */
+  const char* device_name;   /* NULL: hostname */
+  const char* data_dir;      /* writable; token + spool live here */
+  const rcomp_transport* transport; /* NULL: built-in (WinHTTP / libcurl) */
+  void (*log)(void* user, int level, const char* msg);
+  void* log_user;
+  int shot_max_dim;          /* 0: 960 */
+  int shot_max_bytes;        /* 0: 120 KiB */
+} rcomp_config;
+
+int  rcomp_init(const rcomp_config* cfg);
+void rcomp_shutdown(void);             /* flushes one last delta sync */
+
+/* pairing */
+int  rcomp_pair_begin(void);
+typedef struct rcomp_pair_info { int state; char code[16]; char url[512];
+  char user_name[128]; int expires_in; } rcomp_pair_info;
+int  rcomp_pair_get(rcomp_pair_info* out);  /* RCOMP_PAIR_NONE/PENDING/PAIRED/EXPIRED/ERROR */
+int  rcomp_unpair(void);
+int  rcomp_is_paired(void);
+
+/* definitions (runtime catalogue) */
+int rcomp_define_category(const char* id, const char* title, int order);
+int rcomp_define_milestone(const char* id, const char* title, const char* desc,
+                           const char* category, int total, int secret, int order);
+int rcomp_define_stat(const char* id, const char* title, const char* unit,
+                      const char* category, int order);
+int rcomp_define_achievement(const char* id, const char* title, const char* desc,
+                             int gamerscore, int secret);
+
+/* state */
+int rcomp_set_milestone(const char* id, int done, int progress);
+int rcomp_set_stat_i64(const char* id, int64_t v);
+int rcomp_set_stat_f64(const char* id, double v);
+int rcomp_add_stat_i64(const char* id, int64_t delta);
+int rcomp_set_achievement(const char* id, int unlocked, int64_t unlocked_at);
+int rcomp_set_location(const char* map_id, double x, double y, const char* label);
+int rcomp_set_session_label(const char* label);
+
+/* screenshots: capture must happen on the host's render thread, so the host
+   polls rcomp_poll_capture_request() each frame and, when it returns 1,
+   reads back the frame and hands RGBA8 to rcomp_submit_screenshot_rgba. */
+int rcomp_request_screenshot(int kind, const char* trigger, const char* caption);
+int rcomp_poll_capture_request(int* kind, char* trigger, size_t tlen,
+                               char* caption, size_t clen);
+int rcomp_submit_screenshot_rgba(const uint8_t* rgba, int w, int h, int stride,
+                                 int kind, const char* trigger, const char* caption);
+
+/* QR helper for the host's pairing UI (nayuki qrcodegen, vendored) */
+int rcomp_qr_encode(const char* text, uint8_t* modules, int max_size, int* out_size);
+
+/* status for an overlay */
+typedef struct rcomp_status { int paired; int online; int64_t last_sync;
+  int pending_shots; int auto_left; int manual_left; char last_error[128]; } rcomp_status;
+int rcomp_get_status(rcomp_status* out);
+```
+`RCOMP_SHOT_MANUAL = 0`, `RCOMP_SHOT_AUTO = 1`. Errors are negative.
+
+Mods: when built with `RCOMP_EXPORT_SYMBOLS` the library marks every `rcomp_*`
+function exported from the host executable, so a mod resolves them with
+`GetProcAddress(GetModuleHandle(NULL), "rcomp_define_milestone")` /
+`dlsym(RTLD_DEFAULT, ...)`. `client/include/rcomp/rcomp_mod_api.h` provides
+the function-pointer typedefs and an inline `rcomp_mod_resolve()` helper.
+
+Sync cadence: full sync on start (after pairing) and every reconnect; then a
+delta every `next_sync_in` seconds (default 15) **only if something changed**;
+exponential backoff to 5 min on failure; a final delta on shutdown with a 2 s
+budget. The last acknowledged state is cached in `companion.json` so a restart
+does not resend unchanged deltas.
+
+## 7. Host integration responsibilities
+
+The library owns no UI and no input. The host (or an adapter) provides:
+1. Pairing UI: draw `rcomp_qr_encode(info.url)` and the code; on Android,
+   a button opening `info.url`.
+2. A screenshot bind (keyboard key and gamepad combo, configurable) calling
+   `rcomp_request_screenshot(RCOMP_SHOT_MANUAL, ...)`, and an auto call on
+   achievement unlock (and on any milestone the game marks noteworthy).
+3. Frame capture on the render thread when `rcomp_poll_capture_request`
+   says so.
+4. Feeding progression/stats from the game's own state.
+
+`adapters/rexglue/` does 1 to 3 for ReXGlue SDK titles (presenter capture,
+ImGui dialog, AchievementManager mirroring, `rex::net` transport). Item 4 is
+always game-specific.
