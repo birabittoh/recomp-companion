@@ -130,7 +130,7 @@ export function summarize(cat: Catalogue, s: StateDoc): Summary {
 export function redact(cat: Catalogue, s: StateDoc): Catalogue {
   const hide = (e: Entry, done: boolean): Entry => {
     if (!e.secret || done) return e;
-    return { id: e.id, title: "Secret", secret: true, category: e.category, order: e.order, source: e.source };
+    return { id: e.id, secret: true, title: "Secret" };
   };
   return {
     ...cat,

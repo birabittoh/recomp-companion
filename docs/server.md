@@ -63,7 +63,7 @@ Device endpoints and the web API follow `docs/spec.md`. Where the spec shows a
 bare array the server wraps it in the usual envelope:
 
 * `GET /api/v1/games` returns `{ok, games: [...]}`.
-* `GET /api/v1/games/:id/screenshots` returns `{ok, screenshots: [...]}`.
+* `GET /api/v1/games/:id/screenshots` returns `{ok, screenshots: [...], quota}` with `quota` = `{max_auto, max_manual, auto_used, manual_used, user_bytes, user_bytes_max}`.
 * `GET /api/v1/devices` returns `{ok, devices: [...]}`.
 * `GET /api/v1/games/:id` returns `{ok, pack, catalogue, state, summary}`.
   `pack` is `{id, title, short_title, icon, base_url, theme, maps}` or `null`

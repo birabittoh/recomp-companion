@@ -64,6 +64,9 @@ test("per-kind eviction deletes blobs in the same request", async () => {
   assert.equal(blobFiles(t).length, 4);
   const list = (await t.call("GET", "/api/v1/games/example/screenshots", { cookie })).json.screenshots;
   assert.equal(list.length, 4);
+  const q = (await t.call("GET", "/api/v1/games/example/screenshots", { cookie })).json.quota;
+  assert.deepEqual([q.max_auto, q.max_manual, q.auto_used, q.manual_used, q.user_bytes_max], [2, 3, 1, 3, 8388608]);
+  assert.ok(q.user_bytes > 0);
   assert.ok(list.some((s: any) => s.id === auto));
   assert.ok(!list.some((s: any) => s.id === ids[0]));
   assert.match(list[0].url, /^\/api\/v1\/screenshots\/s_[0-9a-f]+\/raw$/);

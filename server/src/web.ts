@@ -248,7 +248,16 @@ export function registerWeb(app: Hono, c: Ctx): void {
       const url = (await c.blobs.signedGetUrl(r.blob_key)) ?? `/api/v1/screenshots/${r.id}/raw`;
       screenshots.push({ id: r.id, kind: r.kind, caption: r.caption, trigger: r.trig, taken_at: r.taken_at, width: r.width, height: r.height, bytes: r.bytes, url });
     }
-    return h.json({ ok: true, screenshots });
+    const n = (kind: string): number => screenshots.filter((s) => s.kind === kind).length;
+    const bytes = (c.db.prepare("SELECT COALESCE(SUM(bytes), 0) AS n FROM screenshots WHERE user_id = ?").get(u.id) as { n: number }).n;
+    return h.json({
+      ok: true,
+      screenshots,
+      quota: {
+        max_auto: c.cfg.shotMaxAuto, max_manual: c.cfg.shotMaxManual, auto_used: n("auto"), manual_used: n("manual"),
+        user_bytes: bytes, user_bytes_max: c.cfg.shotUserBytes,
+      },
+    });
   });
 
   app.get("/api/v1/screenshots/:id/raw", async (h) => {

@@ -14,7 +14,7 @@ test("spoilers: query param, stored preference, secrets keep their flag", async 
 
   const find = (g: any, id: string) => g.catalogue.achievements.find((a: any) => a.id === id);
   let g = (await t.call("GET", "/api/v1/games/example", { cookie })).json;
-  assert.equal(find(g, "4").title, "Secret");
+  assert.deepEqual(find(g, "4"), { id: "4", secret: true, title: "Secret" });
   g = (await t.call("GET", "/api/v1/games/example?spoilers=1", { cookie })).json;
   assert.equal(find(g, "4").title, "The End");
   assert.equal(find(g, "4").secret, true);
