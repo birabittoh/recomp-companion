@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { GAME_RE, ID_RE } from "./util.js";
 
@@ -15,6 +16,10 @@ export interface Entry {
   gamerscore?: number;
   icon?: string;
   source?: "pack" | "runtime";
+  /** Stat whose value is an object of per key numbers (§8.2). */
+  breakdown?: { labels?: string; groups?: Record<string, string> };
+  /** Ascending thresholds shown as progress to the next one. */
+  tiers?: number[];
 }
 
 export interface Pack {
@@ -33,6 +38,14 @@ export interface Pack {
   screenshot_variants?: string[];
   /** Landing screen of the PWA; every path is relative to the pack folder. */
   home?: unknown;
+  /** The pack is the only source of truth: device definitions and unknown keys are dropped. */
+  authoritative?: boolean;
+  /** label tables for breakdown keys: table name to key to display text. */
+  labels?: Record<string, Record<string, string>>;
+  /** Id of the stat holding play time in seconds, used for the per day summary. */
+  play_time_stat?: string;
+  /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
+  catalogue_version: string;
 }
 
 export const HOME_VIEWS = ["overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings"];
@@ -106,6 +119,41 @@ function validateList(pack: Record<string, unknown>, key: string, errs: string[]
   });
 }
 
+/** Breakdown, tier, label and flag checks (§8.1, §8.2). */
+function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
+  if (raw.authoritative !== undefined && typeof raw.authoritative !== "boolean") errors.push("authoritative must be a boolean");
+  if (raw.play_time_stat !== undefined && (typeof raw.play_time_stat !== "string" || !ID_RE.test(raw.play_time_stat))) errors.push("bad play_time_stat");
+  let tables: Record<string, unknown> = {};
+  if (raw.labels !== undefined) {
+    if (!isObj(raw.labels)) errors.push("labels must be an object");
+    else {
+      tables = raw.labels;
+      for (const [name, t] of Object.entries(raw.labels)) {
+        if (!isObj(t) || Object.values(t).some((v) => typeof v !== "string")) errors.push(`labels.${name} must map keys to strings`);
+        else if (Object.keys(t).some((k) => !ID_RE.test(k))) errors.push(`labels.${name}: bad key`);
+      }
+    }
+  }
+  if (!Array.isArray(raw.stats)) return;
+  raw.stats.forEach((s, i) => {
+    if (!isObj(s)) return;
+    if (s.breakdown !== undefined) {
+      const b = s.breakdown;
+      if (!isObj(b)) return void errors.push(`stats[${i}]: breakdown must be an object`);
+      if (b.labels !== undefined && (typeof b.labels !== "string" || !isObj(tables[b.labels]))) errors.push(`stats[${i}]: labels table "${String(b.labels)}" not found`);
+      if (b.groups !== undefined) {
+        if (!isObj(b.groups) || Object.entries(b.groups).some(([k, v]) => !ID_RE.test(k) || typeof v !== "string"))
+          errors.push(`stats[${i}]: breakdown.groups must map ids to strings`);
+      }
+    }
+    if (s.tiers !== undefined) {
+      const t = s.tiers;
+      if (!Array.isArray(t) || !t.length || t.some((v, j) => typeof v !== "number" || !Number.isFinite(v) || (j > 0 && v <= (t[j - 1] as number))))
+        errors.push(`stats[${i}]: tiers must be ascending numbers`);
+    }
+  });
+}
+
 /** Returns the validated pack or a list of errors. */
 export function validatePack(raw: unknown, folder: string): { pack?: Pack; errors: string[] } {
   const errors: string[] = [];
@@ -121,6 +169,7 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
     raw.maps.forEach((m, i) => {
       if (!isObj(m) || typeof m.id !== "string" || typeof m.image !== "string") errors.push(`maps[${i}]: id and image required`);
     });
+  validateExtras(raw, errors);
   if (raw.theme !== undefined && !isObj(raw.theme)) errors.push("theme must be an object");
   return errors.length ? { errors } : { pack: raw as unknown as Pack, errors };
 }
@@ -148,7 +197,8 @@ export class PackRegistry {
       const f = path.join(this.dir, name, "pack.json");
       if (!fs.existsSync(f)) continue;
       try {
-        const { pack, errors } = validatePack(JSON.parse(fs.readFileSync(f, "utf8")), name);
+        const bytes = fs.readFileSync(f);
+        const { pack, errors } = validatePack(JSON.parse(bytes.toString("utf8")), name);
         if (!pack) {
           this.log("error", `pack ${name} rejected: ${errors.join("; ")}`);
           continue;
@@ -156,6 +206,7 @@ export class PackRegistry {
         for (const asset of [pack.icon, ...pack.maps.map((m) => m.image)]) {
           if (asset && !fs.existsSync(path.join(this.dir, name, asset))) this.log("warn", `pack ${name}: missing file ${asset}`);
         }
+        pack.catalogue_version = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);
         next.set(name, pack);
       } catch (e) {
         this.log("error", `pack ${name} unreadable: ${(e as Error).message}`);

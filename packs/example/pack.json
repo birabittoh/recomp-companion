@@ -3,6 +3,8 @@
   "id": "example",
   "title": "Example Game",
   "short_title": "Example",
+  "authoritative": true,
+  "play_time_stat": "play_time",
   "icon": "icon-512.png",
   "theme": {
     "primary": "#3b4ea8",
@@ -29,12 +31,18 @@
     { "id": "cook_first", "title": "Cook your first meal", "category": "general", "order": 80 },
     { "id": "meet_all", "title": "Meet every villager", "category": "general", "order": 90 }
   ],
+  "labels": {
+    "areas": { "village": "Starting village", "harbor": "Harbor", "lighthouse": "Lighthouse", "echo_cave": "Echo Cave" }
+  },
   "stats": [
     { "id": "play_time", "title": "Play time", "unit": "seconds", "category": "general", "order": 0 },
     { "id": "steps", "title": "Steps taken", "unit": "count", "category": "general", "order": 1 },
     { "id": "gold", "title": "Gold", "unit": "currency", "category": "general", "order": 2 },
     { "id": "completion", "title": "Map explored", "unit": "percent", "category": "exploration", "order": 3 },
-    { "id": "distance", "title": "Distance travelled", "unit": "distance", "category": "exploration", "order": 4 }
+    { "id": "distance", "title": "Distance travelled", "unit": "distance", "category": "exploration", "order": 4 },
+    { "id": "area_time", "title": "Time in each area", "unit": "seconds", "category": "exploration", "order": 5,
+      "breakdown": { "labels": "areas", "groups": { "first": "First play", "encore": "Encore" } } },
+    { "id": "battles_won", "title": "Battles won", "unit": "count", "category": "general", "order": 6, "tiers": [10, 50, 100, 250, 500] }
   ],
   "achievements": [
     { "id": "1", "title": "First Steps", "description": "Start your journey.", "gamerscore": 10 },
