@@ -386,3 +386,85 @@ The library owns no UI and no input. The host (or an adapter) provides:
 `adapters/rexglue/` does 1 to 3 for ReXGlue SDK titles (presenter capture,
 ImGui dialog, AchievementManager mirroring, `rex::net` transport). Item 4 is
 always game-specific.
+
+## 8. Authoritative packs, history and saving (v1.2)
+
+### 8.1 Authoritative catalogue
+A pack with `"authoritative": true` is the only source of truth for its game.
+Mods can change a game in any way, so the companion does not follow them:
+* the server ignores `definitions` from devices for that game;
+* state keys (milestones, stats, achievements, breakdown keys) not in the pack
+  are dropped, and the sync reply reports `ignored: {milestones, stats,
+  achievements}` counts;
+* hosts should not export `rcomp_*` to mods (`RCOMP_EXPORT_SYMBOLS` OFF).
+
+Every sync reply carries `catalogue_version` (first 16 hex chars of the
+SHA-256 of the pack file). The game can read what the server knows:
+* `POST /api/v1/device/catalogue {device_token}` →
+  `{ok, version, categories, milestones, stats, achievements}`, unredacted.
+* `POST /api/v1/device/state {device_token}` → `{ok, state}`: the merged
+  per-user state for this game, in the §3.3 `state` shape.
+
+### 8.2 Stat breakdowns and tiers (pack)
+```json
+"labels": { "areas": { "forte_village": "Forte Village", "...": "..." } },
+"stats": [
+  { "id": "area_time", "title": "Time in each area", "unit": "seconds",
+    "breakdown": { "labels": "areas", "groups": { "first": "First play", "encore": "Encore" } } },
+  { "id": "battles_won", "title": "Battles won", "unit": "count",
+    "tiers": [10, 50, 100, 250, 500, 1000] }
+]
+```
+* A breakdown stat's value is an object `{ "<key>": number }` instead of a
+  number; its total is the sum. Keys follow the id regex. With `labels`, keys
+  not in that label table are dropped (authoritative packs). A key may be
+  prefixed by a group, `"<group>/<key>"`, to split it (e.g. first play vs
+  Encore, like childhood vs adulthood); `groups` titles them.
+* `tiers` are ascending thresholds; the PWA shows progress to the next one
+  ("to the next medal").
+* In a delta sync a breakdown stat carries only the changed keys.
+
+### 8.3 History
+The server keeps, per user and game:
+* **events**: the first time a milestone is done or an achievement unlocked,
+  with `at`; an auto screenshot whose `trigger` is `milestone:<id>` or
+  `achievement:<id>` is attached to its event. Kept forever (tiny).
+* **daily snapshots**: for each local day, the stat values first and last
+  seen that day; the delta is last minus first (per key for breakdowns).
+  Days are in the player's local time, from `tz_offset_min` (minutes east of
+  UTC) that devices send on every sync. Kept 365 days.
+
+Web endpoints:
+* `GET /api/v1/games/:id/days?limit=90` →
+  `{ok, days: [{date: "2026-11-24", events, play_seconds}]}`, newest first,
+  only days with activity. `play_seconds` is the delta of the stat named by
+  the pack's `"play_time_stat"` (if any).
+* `GET /api/v1/games/:id/timeline?date=YYYY-MM-DD` (default: latest day) →
+  `{ok, date, updated_at, events: [{at, kind: "milestone"|"achievement",
+  id, title, description, shot?: {id, url, width, height, variant}}],
+  stats: [{id, title, unit, value, delta, breakdown?: [{key, group, label,
+  delta, value}], tier?: {prev, next, value}}]}`. Secrets follow the spoiler
+  setting. Stats with a zero delta are omitted.
+
+### 8.4 Saving images
+`GET /api/v1/screenshots/:id/raw?download=1` adds `Content-Disposition:
+attachment; filename="<game>-<yyyymmdd-hhmmss>-<kind>.jpg"`. The PWA offers
+"Save" on every screenshot and pack image it shows: Web Share API with files
+where available (mobile "Save to gallery"), otherwise a download.
+
+### 8.5 Client additions
+```c
+int rcomp_set_stat_breakdown(const char* id, const char* key, double value);
+int rcomp_add_stat_breakdown(const char* id, const char* key, double delta);
+int rcomp_fetch_catalogue(void);           /* async; worker fetches */
+int rcomp_fetch_server_state(void);        /* async */
+/* Copy the last fetched JSON; RCOMP_ERR_STATE until one arrived.
+   needed receives the full length (incl. NUL) so callers can retry. */
+int rcomp_get_catalogue_json(char* buf, size_t len, size_t* needed);
+int rcomp_get_server_state_json(char* buf, size_t len, size_t* needed);
+int rcomp_get_catalogue_version(char* buf, size_t len);
+typedef void (*rcomp_fetch_fn)(void* user, int what /* 0 catalogue, 1 state */, int ok);
+int rcomp_set_fetch_callback(rcomp_fetch_fn fn, void* user); /* worker thread */
+```
+The client sends `tz_offset_min` from the OS on every sync, and refetches the
+catalogue by itself when `catalogue_version` changes after one was fetched.
