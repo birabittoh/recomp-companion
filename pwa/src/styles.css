@@ -192,3 +192,11 @@ input.text.plain { letter-spacing: normal; font-size: 1rem; text-align: left; te
 .success { width: 72px; height: 72px; border-radius: 50%; background: var(--ok); color: #06231a; display: grid; place-items: center; }
 .success svg { width: 38px; height: 38px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+em.badge { font-style: normal; margin-left: 4px; }
+select.btn { padding: 0 10px; background: var(--surface-2); }
+.item pre, .card pre { white-space: pre-wrap; }
+.vs { position: relative; height: 8px; border-radius: 99px; background: var(--surface-2); }
+.vs i { position: absolute; top: 0; height: 100%; }
+.vs .band { background: color-mix(in srgb, var(--primary) 45%, transparent); border-radius: 99px; }
+.vs .med { width: 2px; margin-left: -1px; background: var(--text); opacity: 0.7; }
+.vs .you { top: -3px; height: 14px; width: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); }

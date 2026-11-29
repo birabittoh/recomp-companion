@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { User } from "./types";
-import { formatDate } from "./format";
+import { formatDate, presenceLabel } from "./format";
 import { Icon } from "./icons";
 
 export const Spinner = () => <div class="spinner" role="status" aria-label="Loading" />;
@@ -95,3 +95,17 @@ export function SpoilerToggle({ on, onChange }: { on: boolean; onChange: (v: boo
     </button>
   );
 }
+
+export function PresencePill({ online, playing, last_seen, label }: { online?: boolean; playing?: boolean; last_seen?: number | null; label?: string | null }) {
+  const text = presenceLabel({ online, playing, last_seen });
+  return (
+    <span class={`pill${online ? " live" : ""}`}>
+      {text}
+      {online && playing && label ? `: ${label}` : ""}
+    </span>
+  );
+}
+
+export const CommunityNote = () => (
+  <p class="muted small" style={{ margin: "4px 4px 8px" }}>Not enough players yet for community numbers.</p>
+);

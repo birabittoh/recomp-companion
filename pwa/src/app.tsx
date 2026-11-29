@@ -76,16 +76,17 @@ export function App() {
     if (route.name !== "game") applyTheme(null);
   }, [route.name]);
 
-  const setSpoilers = async (on: boolean) => {
+  const setSetting = async (patch: { spoilers?: boolean; share_stats?: boolean }) => {
     if (auth.status !== "user") return;
     const prev = auth.user;
-    setAuth({ status: "user", user: { ...prev, settings: { spoilers: on } } });
+    setAuth({ status: "user", user: { ...prev, settings: { spoilers: false, ...prev.settings, ...patch } } });
     try {
-      await api.setSpoilers(on);
+      await api.setSettings(patch);
     } catch {
       setAuth({ status: "user", user: prev });
     }
   };
+  const setSpoilers = (on: boolean) => setSetting({ spoilers: on });
 
   const onLoggedOut = () => {
     cacheClear();
@@ -109,7 +110,7 @@ export function App() {
       view = <GameView gameId={route.gameId!} tab={route.tab} params={route.params} user={auth.user} showBack={multi} onUnauthorized={onLoggedOut} onSpoilers={setSpoilers} />;
       break;
     case "settings":
-      view = <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSpoilers={setSpoilers} />;
+      view = <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSetting={setSetting} />;
       break;
     case "home":
       view = <Home user={auth.user} games={games} multi={multi} />;

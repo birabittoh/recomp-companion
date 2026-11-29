@@ -1,5 +1,5 @@
 import type {
-  AppConfig, Device, GameData, GameSummary, PairInfo, Quota, Shot, User,
+  Aggregate, AppConfig, Device, GameData, GameSummary, PairInfo, Quota, Shot, User,
 } from "./types";
 
 export class ApiError extends Error {
@@ -17,7 +17,7 @@ export class ApiError extends Error {
 /** True when the request never reached the server (offline, DNS, CORS). */
 export const isNetworkError = (e: unknown) => !(e instanceof ApiError);
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -45,7 +45,8 @@ export const api = {
     const v = await call<{ user: User; settings?: { spoilers: boolean } }>("GET", "/api/v1/me");
     return { ...v.user, settings: v.settings ?? v.user.settings };
   },
-  setSpoilers: (spoilers: boolean) => call<unknown>("PATCH", "/api/v1/me", { settings: { spoilers } }),
+  setSettings: (settings: { spoilers?: boolean; share_stats?: boolean }) => call<unknown>("PATCH", "/api/v1/me", { settings }),
+  aggregate: (id: string) => call<Aggregate>("GET", `/api/v1/games/${enc(id)}/aggregate`),
   games: async () => list<GameSummary>(await call("GET", "/api/v1/games"), "games"),
   game: (id: string) => call<GameData>("GET", `/api/v1/games/${enc(id)}`),
   screenshots: async (id: string): Promise<{ shots: Shot[]; quota?: Quota }> => {

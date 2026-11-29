@@ -88,6 +88,7 @@ export const pack: Pack = {
   icon: "icon.svg",
   theme: { primary: "#2f8f83", accent: "#ffcf5c", background: "#0b1f24", surface: "#12303a", text: "#e8fbf6", font: "Georgia" },
   maps,
+  screenshot_variants: ["full", "no_ui"],
 };
 
 export const catalogue = { categories, milestones, stats, achievements };
@@ -116,6 +117,7 @@ export const initialShots = (): Shot[] => {
   return Array.from({ length: 10 }, (_, i) => ({
     id: `s${i + 1}`,
     kind: i % 3 === 0 ? "manual" : "auto",
+    variant: i % 3 === 0 && i % 2 === 0 ? "no_ui" : "full",
     caption: i % 3 === 0 ? `Screenshot ${i + 1}` : `Unlocked: ${achievements[i % 6].title}`,
     trigger: i % 3 === 0 ? null : `achievement:${(i % 6) + 1}`,
     taken_at: now - i * 5400,

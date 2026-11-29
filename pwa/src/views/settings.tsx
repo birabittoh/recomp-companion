@@ -5,7 +5,7 @@ import { brand } from "../brand";
 import type { Device, User } from "../types";
 import { Avatar, ErrorBanner, Spinner, TopBar } from "../ui";
 
-export function SettingsView({ user, onLoggedOut, onSpoilers }: { user: User; onLoggedOut: () => void; onSpoilers: (v: boolean) => void }) {
+export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onLoggedOut: () => void; onSetting: (p: { spoilers?: boolean; share_stats?: boolean }) => void }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -50,7 +50,11 @@ export function SettingsView({ user, onLoggedOut, onSpoilers }: { user: User; on
       <h2 class="section-title">Preferences</h2>
       <label class="card row" style={{ flexWrap: "nowrap", cursor: "pointer" }}>
         <span class="grow"><b>Show spoilers</b><span class="muted small" style={{ display: "block" }}>Reveal secret milestones and achievements before you earn them.</span></span>
-        <input type="checkbox" style={{ width: "22px", height: "22px" }} checked={!!user.settings?.spoilers} onChange={(e) => onSpoilers((e.target as HTMLInputElement).checked)} />
+        <input type="checkbox" style={{ width: "22px", height: "22px" }} checked={!!user.settings?.spoilers} onChange={(e) => onSetting({ spoilers: (e.target as HTMLInputElement).checked })} />
+      </label>
+      <label class="card row" style={{ flexWrap: "nowrap", cursor: "pointer", marginTop: "8px" }}>
+        <span class="grow"><b>Share my stats anonymously</b><span class="muted small" style={{ display: "block" }}>Include your progress in community numbers. Nobody sees who you are.</span></span>
+        <input type="checkbox" style={{ width: "22px", height: "22px" }} checked={user.settings?.share_stats !== false} onChange={(e) => onSetting({ share_stats: (e.target as HTMLInputElement).checked })} />
       </label>
 
       <h2 class="section-title">Paired devices</h2>

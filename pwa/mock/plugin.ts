@@ -6,6 +6,7 @@ import { GAME_ID, SHOT_MAX, catalogue, iconSvg, initialShots, initialState, mapS
 export function mockPlugin(): Plugin {
   let loggedIn = false;
   let spoilers = false;
+  let shareStats = true;
   let userName = "Mock Player";
   let state = initialState();
   let shots = initialShots();
@@ -14,6 +15,28 @@ export function mockPlugin(): Plugin {
     { id: "d2", name: "Pixel 8", game_id: GAME_ID, game_title: pack.title, platform: "android-arm64", created_at: 1764100000, last_seen: 1764300000 },
   ];
   const started = Date.now();
+  // Fake game: online for a few minutes after the dev server starts, then "last seen".
+  const presence = () => ({ online: true, playing: true, last_seen: Math.floor(Date.now() / 1000) });
+  const reqs = new Map<string, { type: string; params: any; at: number }>();
+  let nextShot = 11;
+  const answer = (r: { type: string; params: any }) => {
+    if (r.type === "location") {
+      state.location = { map_id: "world", x: 300 + Math.floor(Math.random() * 1400), y: 300 + Math.floor(Math.random() * 1400), label: "Glass Fields" };
+      return { ok: true, data: state.location };
+    }
+    if (r.type === "party")
+      return { ok: true, data: { party: [
+        { name: "Aria", level: 18, hp: 212, hp_max: 260 },
+        { name: "Bram", level: 17, hp: 140, hp_max: 301 },
+        { name: "Fen", level: 16, hp: 99, hp_max: 99 },
+      ] } };
+    if (r.type === "screenshot") {
+      const id = `s${nextShot++}`;
+      shots = [{ id, kind: "manual", variant: r.params?.variant === "no_ui" ? "no_ui" : "full", caption: "Requested from the PWA", trigger: null, taken_at: Math.floor(Date.now() / 1000), width: 960, height: 540, bytes: 70000, url: `/api/v1/screenshots/${id}/raw` }, ...shots];
+      return { ok: true, data: { id } };
+    }
+    return { ok: false, data: null };
+  };
 
   const send = (res: ServerResponse, status: number, body: unknown, type = "application/json") => {
     res.statusCode = status;
@@ -47,7 +70,7 @@ export function mockPlugin(): Plugin {
     const done = catalogue.milestones.filter((m) => state.milestones?.[m.id]?.done).length;
     const ach = Object.values(state.achievements ?? {}).filter((a) => a.unlocked).length;
     return {
-      game_id: GAME_ID, title: pack.title, icon: pack.icon, last_seen: Math.floor(Date.now() / 1000),
+      game_id: GAME_ID, online: true, playing: true, title: pack.title, icon: pack.icon, last_seen: Math.floor(Date.now() / 1000),
       percent: Math.floor((done / catalogue.milestones.length) * 100),
       milestones_done: done, milestones_total: catalogue.milestones.length,
       achievements_done: ach, achievements_total: catalogue.achievements.length,
@@ -88,21 +111,40 @@ export function mockPlugin(): Plugin {
         if (!loggedIn) return err(res, 401, "unauthorized");
 
         if (p === "/api/v1/me" && m === "GET")
-          return send(res, 200, { ok: true, user: { id: "u1", name: userName, avatar_url: null }, settings: { spoilers } });
+          return send(res, 200, { ok: true, user: { id: "u1", name: userName, avatar_url: null }, settings: { spoilers, share_stats: shareStats } });
         if (p === "/api/v1/me" && m === "PATCH") {
           const b = await readBody(req);
           if (typeof b.settings?.spoilers === "boolean") spoilers = b.settings.spoilers;
-          return send(res, 200, { ok: true, settings: { spoilers } });
+          if (typeof b.settings?.share_stats === "boolean") shareStats = b.settings.share_stats;
+          return send(res, 200, { ok: true, settings: { spoilers, share_stats: shareStats } });
         }
         if (p === "/api/v1/me" && m === "DELETE") { loggedIn = false; return send(res, 200, { ok: true }); }
         if (p === "/api/v1/games") return send(res, 200, [summary()]);
         if (p === `/api/v1/games/${GAME_ID}`) {
           state.stats!.play_time = 41 * 3600 + 12 * 60 + 9 + Math.floor((Date.now() - started) / 1000);
-          return send(res, 200, { ok: true, pack, catalogue: redact(url.searchParams.get("spoilers") === "1" || spoilers), state, summary: summary() });
+          return send(res, 200, { ok: true, pack, catalogue: redact(url.searchParams.get("spoilers") === "1" || spoilers), state, presence: presence(), summary: summary() });
         }
         if (p === `/api/v1/games/${GAME_ID}/screenshots`) return send(res, 200, { ok: true, screenshots: shots, quota: quota() });
         const del = /^\/api\/v1\/screenshots\/(\w+)$/.exec(p);
         if (del && m === "DELETE") { shots = shots.filter((s) => s.id !== del[1]); return send(res, 200, { ok: true }); }
+        const rq = /^\/api\/v1\/games\/(\w+)\/requests(?:\/(\w+))?$/.exec(p);
+        if (rq && m === "POST") {
+          const b = await readBody(req);
+          const id = `r_${reqs.size + 1}`;
+          reqs.set(id, { type: b.type, params: b.params, at: Date.now() });
+          return send(res, 200, { ok: true, id, expires_in: 60 });
+        }
+        if (rq && m === "GET" && rq[2]) {
+          const r = reqs.get(rq[2]);
+          if (!r) return err(res, 404, "not_found");
+          if (Date.now() - r.at < 1500) return send(res, 200, { ok: true, status: "sent", type: r.type });
+          return send(res, 200, { status: "done", type: r.type, ...answer(r) });
+        }
+        if (p === `/api/v1/games/${GAME_ID}/aggregate`) {
+          // ?empty=1 (or the "Mock Empty" user) exercises the not-enough-players state
+          if (url.searchParams.get("empty") === "1" || userName === "empty") return send(res, 200, { ok: true, available: false, min_players: 5 });
+          return send(res, 200, aggregate());
+        }
         if (p === "/api/v1/devices") return send(res, 200, devices);
         const dd = /^\/api\/v1\/devices\/(\w+)$/.exec(p);
         if (dd && m === "DELETE") { devices = devices.filter((d) => d.id !== dd[1]); return send(res, 200, { ok: true }); }
@@ -120,6 +162,22 @@ export function mockPlugin(): Plugin {
       });
     },
   };
+
+  function aggregate() {
+    const milestones: Record<string, number> = {};
+    catalogue.milestones.forEach((x, i) => { milestones[x.id] = Math.max(1, Math.round(95 - i * 3.1)); });
+    const achievements: Record<string, number> = { "1": 88, "2": 61, "3": 37, "4": 22, "5": 9.4, "6": 3.2, "m1": 1.1 };
+    return {
+      ok: true, available: true, players: 128, computed_at: Math.floor(Date.now() / 1000), milestones, achievements,
+      stats: {
+        play_time: { p25: 28 * 3600, median: 40 * 3600, p75: 55 * 3600, mean: 43 * 3600, sum: 128 * 43 * 3600, n: 128 },
+        gold: { p25: 40000, median: 90000, p75: 200000, mean: 130000, sum: 128 * 130000, n: 128 },
+        steps: { p25: 200000, median: 380000, p75: 600000, mean: 420000, sum: 128 * 420000, n: 128 },
+        battles: { p25: 150, median: 260, p75: 410, mean: 290, sum: 128 * 290, n: 128 },
+        accuracy: { p25: 78, median: 84, p75: 90, mean: 83, sum: 128 * 83, n: 128 },
+      },
+    };
+  }
 
   function redact(show: boolean) {
     if (show) return catalogue;

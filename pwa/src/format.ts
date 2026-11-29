@@ -46,3 +46,8 @@ export function formatDate(unix: number, now = Date.now()): string {
 }
 
 export const formatBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
+
+export function presenceLabel(p: { online?: boolean; playing?: boolean; last_seen?: number | null } | undefined, now = Date.now()): string {
+  if (p?.online) return p.playing ? "Playing now" : "Online";
+  return p?.last_seen ? `Last seen ${formatDate(p.last_seen, now)}` : "Not seen yet";
+}

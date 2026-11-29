@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, api, isNetworkError, packUrl } from "../api";
 import { cacheGet, cacheSet } from "../cache";
+import { loadAggregate } from "../community";
 import { Icon } from "../icons";
+import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import { applyTheme } from "../theme";
-import type { GameData, User } from "../types";
-import { ErrorBanner, Spinner, StaleBanner, TopBar } from "../ui";
+import type { Aggregate, GameData, Location, User } from "../types";
+import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
 import { AchievementsTab } from "./achievements";
 import { MapsTab } from "./maps";
 import { MilestonesTab } from "./milestones";
@@ -20,8 +22,6 @@ export const TABS = [
   { id: "maps", label: "Maps", icon: "map" },
   { id: "shots", label: "Photos", icon: "photo" },
 ] as const;
-
-const REFRESH_MS = 30_000;
 
 interface Props {
   gameId: string;
@@ -42,6 +42,23 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
 
+  const unauthorized = useRef(onUnauthorized);
+  unauthorized.current = onUnauthorized;
+  const onlineRef = useRef(false);
+  const [agg, setAgg] = useState<Aggregate | null>(null);
+  const wantsAgg = ["milestones", "achievements", "stats"].includes(tab ?? "");
+  // Community numbers are fetched once per game view, when a tab first needs them.
+  useEffect(() => {
+    setAgg(null);
+  }, [gameId, spoilers]);
+  useEffect(() => {
+    if (wantsAgg && !agg) {
+      let live = true;
+      loadAggregate(gameId).then((a) => live && a && setAgg(a));
+      return () => void (live = false);
+    }
+  }, [wantsAgg, gameId, spoilers, agg]);
+
   const load = useCallback(async () => {
     try {
       const d = await api.game(gameId);
@@ -51,25 +68,25 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
       setMissing(false);
       setError("");
     } catch (e) {
-      if (e instanceof ApiError && e.unauthorized) onUnauthorized();
+      if (e instanceof ApiError && e.unauthorized) unauthorized.current();
       else if (e instanceof ApiError && e.status === 404) setMissing(true);
       else if (isNetworkError(e)) setStale(true);
       else setError("The server had a problem. Try again in a moment.");
     }
-  }, [gameId, key, onUnauthorized]);
+  }, [gameId, key]);
 
   useEffect(() => {
     setData(cacheGet<GameData>(key)?.data ?? null);
     setMissing(false);
-    load();
-    const t = setInterval(() => document.visibilityState === "visible" && load(), REFRESH_MS);
-    const vis = () => document.visibilityState === "visible" && load();
-    document.addEventListener("visibilitychange", vis);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", vis);
-    };
+    onlineRef.current = false;
+    // 5 s while the game is online, 60 s otherwise; paused while the page is hidden.
+    return startPolling(load, () => (onlineRef.current ? LIVE_MS : IDLE_MS));
   }, [load, key]);
+
+  onlineRef.current = !!data?.presence?.online && !stale;
+
+  const applyLocation = (loc: Location) =>
+    setData((d) => (d ? { ...d, state: { ...d.state, location: loc } } : d));
 
   const pack = data?.pack ?? null;
   useEffect(() => {
@@ -95,7 +112,8 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
     );
   }
 
-  const playing = data?.state.session?.playing;
+  const pres = data?.presence;
+  const variants = (pack?.screenshot_variants ?? []).map((v) => (typeof v === "string" ? { id: v, label: v } : { id: v.id, label: v.label ?? v.id }));
   return (
     <main class="app has-tabs">
       <TopBar
@@ -104,8 +122,8 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
         user={user}
         icon={pack?.icon ? packUrl(gameId, pack.icon) : null}
         sub={
-          playing ? (
-            <span class="pill live">Playing{data?.state.session?.label ? `: ${data.state.session.label}` : ""}</span>
+          pres ? (
+            <PresencePill online={pres.online} playing={pres.playing} last_seen={pres.last_seen} label={data?.state.session?.label} />
           ) : undefined
         }
       />
@@ -115,12 +133,12 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
         stale ? <div class="empty">Offline and nothing saved for this game yet.</div> : <Spinner />
       ) : (
         <>
-          {active === "overview" && <Overview data={data} gameId={gameId} />}
-          {active === "milestones" && <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
-          {active === "stats" && <StatsTab data={data} />}
-          {active === "achievements" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
+          {active === "overview" && <Overview data={data} gameId={gameId} onLocation={applyLocation} />}
+          {active === "milestones" && <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} />}
+          {active === "stats" && <StatsTab data={data} agg={agg} />}
+          {active === "achievements" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} />}
           {active === "maps" && <MapsTab data={data} gameId={gameId} params={params} />}
-          {active === "shots" && <ShotsTab gameId={gameId} />}
+          {active === "shots" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
         </>
       )}
       <div class="tabbar">

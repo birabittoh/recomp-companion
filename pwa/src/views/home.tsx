@@ -1,9 +1,8 @@
 import { useEffect } from "preact/hooks";
 import { brand } from "../brand";
-import { formatDate } from "../format";
 import { navigate } from "../router";
 import type { GameSummary, User } from "../types";
-import { Bar, Spinner, TopBar } from "../ui";
+import { Bar, PresencePill, Spinner, TopBar } from "../ui";
 import { packUrl } from "../api";
 
 export function Home({ user, games, multi }: { user: User; games: GameSummary[] | null; multi: boolean }) {
@@ -33,9 +32,7 @@ export function Home({ user, games, multi }: { user: User; games: GameSummary[] 
                   {g.icon && <img class="game-icon" src={packUrl(g.game_id, g.icon)} alt="" />}
                   <div class="grow">
                     <h2 style={{ fontSize: "1.15rem" }}>{g.title}</h2>
-                    <div class="muted small">
-                      {g.last_seen ? `Last seen ${formatDate(g.last_seen)}` : "Not synced yet"}
-                    </div>
+                    <PresencePill online={g.online} playing={g.playing} last_seen={g.last_seen} />
                   </div>
                   <div class="big">{g.percent ?? 0}%</div>
                 </div>

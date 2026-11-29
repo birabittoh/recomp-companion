@@ -4,7 +4,7 @@ export interface User {
   id: string;
   name: string;
   avatar_url?: string | null;
-  settings?: { spoilers: boolean };
+  settings?: { spoilers: boolean; share_stats?: boolean };
 }
 
 export interface Theme {
@@ -79,6 +79,8 @@ export interface Pack {
   icon?: string;
   theme?: Theme;
   maps?: GameMap[];
+  /** Variants the game can capture, e.g. ["full", "no_ui"]. */
+  screenshot_variants?: (string | { id: string; label?: string })[];
 }
 
 export interface Catalogue {
@@ -113,10 +115,19 @@ export interface GameSummary {
   milestones_total?: number;
   achievements_done?: number;
   achievements_total?: number;
+  online?: boolean;
+  playing?: boolean;
+}
+
+export interface Presence {
+  online: boolean;
+  playing: boolean;
+  last_seen: number;
 }
 
 export interface GameData {
   pack: Pack | null;
+  presence?: Presence;
   catalogue: Catalogue;
   state: GameState;
   summary?: Partial<GameSummary>;
@@ -135,6 +146,7 @@ export interface Device {
 export interface Shot {
   id: string;
   kind: "auto" | "manual";
+  variant?: string;
   caption?: string | null;
   trigger?: string | null;
   taken_at: number;
@@ -162,4 +174,23 @@ export interface AppConfig {
   discord_enabled: boolean;
   dev_login: boolean;
   public_url?: string;
+}
+
+export interface StatDist {
+  p25: number;
+  median: number;
+  p75: number;
+  mean: number;
+  sum: number;
+  n: number;
+}
+
+export interface Aggregate {
+  available: boolean;
+  players?: number;
+  computed_at?: number;
+  min_players?: number;
+  milestones?: Record<string, number>;
+  achievements?: Record<string, number>;
+  stats?: Record<string, StatDist>;
 }

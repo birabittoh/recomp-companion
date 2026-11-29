@@ -26,7 +26,9 @@ non-API paths with `index.html` (the PWA's `/pair?code=` link depends on it).
 API for a fictional game, `lumenquest`: two SVG maps, four categories with
 counters and secrets, one stat per unit, native and runtime achievements, ten
 placeholder screenshots. Any login link signs you in; `/pair?code=ABCD2345` is
-the valid pairing code. State is in memory and resets on restart.
+the valid pairing code. The fake game is always online and answers `location`,
+`party` and `screenshot` requests after about 1.5 s; log in as `empty` (dev
+login `?name=empty`) to see the "not enough players" state. State is in memory and resets on restart.
 
 ## Theming
 
@@ -48,6 +50,35 @@ presigned screenshot URLs) are never handled by the worker, so screenshots are
 never stored past what the server's own HTTP caching allows. The last fetched
 game data lives in `localStorage` (`src/cache.ts`); when a refresh fails the
 game view shows a "last synced" banner. Screenshot lists are not cached.
+
+## Presence, live data and requests
+
+* Presence (`presence` on the game, `online`/`playing` on the list) drives the
+  "Playing now / Online / Last seen 3 h ago" pill on the games list and header.
+* While a game view is open and the page is visible, `src/live.ts` refetches
+  the game every 5 s if the game is online, else every 60 s; nothing runs while
+  the page is hidden, and it refreshes once on return.
+* `ask(gameId, type, params)` in `src/ask.ts` queues a request, polls every 1 s
+  for up to 60 s and rejects with an `AskError` (`offline` on 409, `expired`,
+  `failed`, `timeout`). Used by: the Photos "Take screenshot" button (`type:
+  screenshot`, `params.variant`; a picker appears only when the pack lists
+  `screenshot_variants`, default `full`), the overview "Where am I?" button
+  (`location`) and the optional Party panel (`party`; shown only if the game
+  answers, and a refusal is remembered for 5 minutes). Add a new request type
+  by calling `ask` from a view.
+* Screenshots tagged `variant: "no_ui"` carry a "No UI" badge. Screenshot URLs
+  may be same-origin `/api/v1/screenshots/:id/raw` (cookie auth); the service
+  worker never handles `/api/*`.
+
+## Community numbers
+
+`GET /api/v1/games/:id/aggregate` is fetched once per game view, the first time
+the Goals, Trophies or Stats tab is opened, and cached client side for an hour
+(stale copy used offline). It adds "37% of players" lines, a "Rare" badge under
+10%, a you-versus-community bar per stat (band is p25 to p75, tick is the
+median), and a community totals card from `sum` on Stats. Below the server's
+privacy threshold the tabs show "Not enough players yet". The opt out toggle
+("Share my stats anonymously") is in settings (`share_stats`).
 
 ## Spoilers
 
