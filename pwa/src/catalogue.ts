@@ -40,7 +40,7 @@ export function milestoneViews(cat: Catalogue, state: GameState): MilestoneView[
   return [...cat.milestones].sort(byOrder).map((m) => {
     const s = state.milestones?.[m.id];
     const done = !!s?.done;
-    return { ...m, done, progress: s?.progress ?? 0, at: s?.at, hidden: !!m.secret && !done };
+    return { ...m, done, progress: s?.progress ?? 0, at: s?.at, hidden: !!m.secret && !done && !m.title };
   });
 }
 
@@ -93,7 +93,7 @@ export function achievementViews(cat: Catalogue, state: GameState): AchievementV
     .map((a) => {
       const s = state.achievements?.[a.id];
       const unlocked = !!s?.unlocked;
-      return { ...a, unlocked, at: s?.at, hidden: !!a.secret && !unlocked };
+      return { ...a, unlocked, at: s?.at, hidden: !!a.secret && !unlocked && !a.title };
     })
     .sort((a, b) => Number(b.unlocked) - Number(a.unlocked) || (b.at ?? 0) - (a.at ?? 0) || a.id.localeCompare(b.id, undefined, { numeric: true }));
 }

@@ -41,7 +41,11 @@ const list = <T>(v: any, key: string): T[] => (Array.isArray(v) ? v : Array.isAr
 
 export const api = {
   config: () => call<AppConfig>("GET", "/api/v1/config"),
-  me: async (): Promise<User> => (await call<{ user: User }>("GET", "/api/v1/me")).user,
+  me: async (): Promise<User> => {
+    const v = await call<{ user: User; settings?: { spoilers: boolean } }>("GET", "/api/v1/me");
+    return { ...v.user, settings: v.settings ?? v.user.settings };
+  },
+  setSpoilers: (spoilers: boolean) => call<unknown>("PATCH", "/api/v1/me", { settings: { spoilers } }),
   games: async () => list<GameSummary>(await call("GET", "/api/v1/games"), "games"),
   game: (id: string) => call<GameData>("GET", `/api/v1/games/${enc(id)}`),
   screenshots: async (id: string): Promise<{ shots: Shot[]; quota?: Quota }> => {

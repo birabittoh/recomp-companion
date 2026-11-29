@@ -15,7 +15,7 @@ const cat: Catalogue = {
     { id: "b", title: "Bravo", category: "story", order: 2 },
     { id: "a", title: "Alpha", category: "story", order: 1 },
     { id: "pieces", title: "Pieces", category: "side", total: 48 },
-    { id: "sec", title: "Real name", category: "side", secret: true, order: 5 },
+    { id: "sec", category: "side", secret: true, order: 5 },
     { id: "stray", title: "Stray", category: "nope" },
   ],
   stats: [
@@ -25,7 +25,7 @@ const cat: Catalogue = {
   achievements: [
     { id: "1", title: "One", gamerscore: 10 },
     { id: "2", title: "Two", gamerscore: 20 },
-    { id: "3", title: "Three", gamerscore: 30, secret: true },
+    { id: "3", gamerscore: 30, secret: true },
   ],
 };
 const state: GameState = {
@@ -49,8 +49,13 @@ describe("catalogue", () => {
     expect(counter(views.find((v) => v.id === "a")!)).toBeNull();
     const sec = views.find((v) => v.id === "sec")!;
     expect(milestoneTitle(sec)).toBe("Secret milestone");
-    const revealed = milestoneViews(cat, { milestones: { sec: { done: true } } }).find((v) => v.id === "sec")!;
+    // once done (or with spoilers) the server sends the title
+    const full: Catalogue = { ...cat, milestones: cat.milestones.map((m) => (m.id === "sec" ? { ...m, title: "Real name" } : m)) };
+    const revealed = milestoneViews(full, { milestones: { sec: { done: true } } }).find((v) => v.id === "sec")!;
     expect(milestoneTitle(revealed)).toBe("Real name");
+    const spoiled = milestoneViews(full, {}).find((v) => v.id === "sec")!;
+    expect(spoiled.hidden).toBe(false);
+    expect(spoiled.secret).toBe(true);
   });
   it("computes progress", () => {
     expect(milestoneProgress(views)).toEqual({ done: 1, total: 5, percent: 20 });

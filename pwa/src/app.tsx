@@ -1,0 +1,121 @@
+import { useCallback, useEffect, useState } from "preact/hooks";
+import { ApiError, api, isNetworkError, loginUrl } from "./api";
+import { brand } from "./brand";
+import { cacheClear, cacheGet, cacheSet } from "./cache";
+import { interceptLinks, navigate, useRoute } from "./router";
+import { applyTheme } from "./theme";
+import type { AppConfig, GameSummary, User } from "./types";
+import { Spinner } from "./ui";
+import { GameView } from "./views/game";
+import { Home } from "./views/home";
+import { PairView } from "./views/pair";
+import { SettingsView } from "./views/settings";
+
+type Auth = { status: "loading" } | { status: "anon"; offline?: boolean } | { status: "user"; user: User };
+
+export function Landing({ offline }: { offline?: boolean }) {
+  const [cfg, setCfg] = useState<AppConfig | null>(null);
+  useEffect(() => {
+    api.config().then(setCfg, () => {});
+  }, []);
+  const next = location.pathname + location.search;
+  const l = brand.landing;
+  return (
+    <div class="landing">
+      <img src="/icon-192.png" alt="" />
+      <h1>{l.title || brand.name}</h1>
+      {l.tagline && <p class="big muted" style={{ fontSize: "1.1rem" }}>{l.tagline}</p>}
+      {l.body && <p class="muted">{l.body}</p>}
+      {offline && <p class="muted">You are offline and not logged in.</p>}
+      {(!cfg || cfg.discord_enabled) && (
+        <a class="btn primary" data-native href={loginUrl(next)}>{l.login_label || "Log in with Discord"}</a>
+      )}
+      {cfg?.dev_login && <a class="btn" data-native href={loginUrl(next, true)}>Dev login</a>}
+    </div>
+  );
+}
+
+export function App() {
+  const route = useRoute();
+  const [auth, setAuth] = useState<Auth>({ status: "loading" });
+  const [games, setGames] = useState<GameSummary[] | null>(null);
+
+  useEffect(() => interceptLinks(document.body), []);
+
+  useEffect(() => {
+    api.me().then(
+      (user) => {
+        cacheSet("me", user);
+        setAuth({ status: "user", user });
+      },
+      (e) => {
+        if (isNetworkError(e)) {
+          const c = cacheGet<User>("me");
+          setAuth(c ? { status: "user", user: c.data } : { status: "anon", offline: true });
+        } else setAuth({ status: "anon" });
+      },
+    );
+  }, []);
+
+  const loadGames = useCallback(async () => {
+    try {
+      const g = await api.games();
+      cacheSet("games", g);
+      setGames(g);
+    } catch (e) {
+      if (e instanceof ApiError && e.unauthorized) setAuth({ status: "anon" });
+      else setGames(cacheGet<GameSummary[]>("games")?.data ?? []);
+    }
+  }, []);
+  const authed = auth.status === "user";
+  useEffect(() => {
+    if (authed) loadGames();
+  }, [authed, loadGames]);
+
+  useEffect(() => {
+    if (route.name !== "game") applyTheme(null);
+  }, [route.name]);
+
+  const setSpoilers = async (on: boolean) => {
+    if (auth.status !== "user") return;
+    const prev = auth.user;
+    setAuth({ status: "user", user: { ...prev, settings: { spoilers: on } } });
+    try {
+      await api.setSpoilers(on);
+    } catch {
+      setAuth({ status: "user", user: prev });
+    }
+  };
+
+  const onLoggedOut = () => {
+    cacheClear();
+    setGames(null);
+    setAuth({ status: "anon" });
+    navigate("/", true);
+  };
+
+  if (route.name === "pair") {
+    return <main class="app"><PairView params={route.params} /></main>;
+  }
+  if (auth.status === "loading") return <main class="app"><Spinner /></main>;
+  if (auth.status === "anon") return <main class="app"><Landing offline={auth.offline} /></main>;
+
+  const others = (games ?? []).filter((g) => g.game_id !== brand.default_game_id).length > 0;
+  const multi = !brand.default_game_id || others;
+
+  let view;
+  switch (route.name) {
+    case "game":
+      view = <GameView gameId={route.gameId!} tab={route.tab} params={route.params} user={auth.user} showBack={multi} onUnauthorized={onLoggedOut} onSpoilers={setSpoilers} />;
+      break;
+    case "settings":
+      view = <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSpoilers={setSpoilers} />;
+      break;
+    case "home":
+      view = <Home user={auth.user} games={games} multi={multi} />;
+      break;
+    default:
+      view = <div class="empty">Page not found. <a href="/"><u>Go home</u></a></div>;
+  }
+  return view;
+}

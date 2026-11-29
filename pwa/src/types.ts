@@ -4,6 +4,7 @@ export interface User {
   id: string;
   name: string;
   avatar_url?: string | null;
+  settings?: { spoilers: boolean };
 }
 
 export interface Theme {
