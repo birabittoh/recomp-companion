@@ -173,8 +173,16 @@ export interface Shot {
 }
 
 export interface Quota {
-  auto_left: number;
-  manual_left: number;
+  /** Server shape: caps and usage per kind. */
+  max_auto?: number;
+  max_manual?: number;
+  auto_used?: number;
+  manual_used?: number;
+  user_bytes?: number;
+  user_bytes_max?: number;
+  /** Older shape: remaining slots. */
+  auto_left?: number;
+  manual_left?: number;
   auto_max?: number;
   manual_max?: number;
 }

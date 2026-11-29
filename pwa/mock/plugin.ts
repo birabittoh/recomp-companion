@@ -60,10 +60,12 @@ export function mockPlugin(): Plugin {
   };
 
   const quota = () => ({
-    auto_left: Math.max(0, SHOT_MAX - shots.filter((s) => s.kind === "auto").length),
-    manual_left: Math.max(0, SHOT_MAX - shots.filter((s) => s.kind === "manual").length),
-    auto_max: SHOT_MAX,
-    manual_max: SHOT_MAX,
+    max_auto: SHOT_MAX,
+    max_manual: SHOT_MAX,
+    auto_used: shots.filter((s) => s.kind === "auto").length,
+    manual_used: shots.filter((s) => s.kind === "manual").length,
+    user_bytes: shots.reduce((n, s) => n + s.bytes, 0),
+    user_bytes_max: 8 * 1024 * 1024,
   });
 
   const summary = () => {

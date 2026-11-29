@@ -13,9 +13,11 @@ export type Kind = "auto" | "manual";
 /** Capacity per kind: from the server's quota when present, else the default cap. */
 export function capacityOf(shots: Shot[], quota?: Quota): Record<Kind, number> {
   const n = (k: Kind) => shots.filter((s) => s.kind === k).length;
+  const cap = (k: Kind, max?: number, alt?: number, left?: number) =>
+    max ?? alt ?? (left !== undefined ? left + n(k) : DEFAULT_MAX);
   return {
-    auto: quota ? quota.auto_max ?? quota.auto_left + n("auto") : DEFAULT_MAX,
-    manual: quota ? quota.manual_max ?? quota.manual_left + n("manual") : DEFAULT_MAX,
+    auto: cap("auto", quota?.max_auto, quota?.auto_max, quota?.auto_left),
+    manual: cap("manual", quota?.max_manual, quota?.manual_max, quota?.manual_left),
   };
 }
 

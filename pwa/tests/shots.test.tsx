@@ -24,6 +24,10 @@ afterEach(() => {
 });
 
 describe("ShotsTab", () => {
+  it("reads the server quota shape (caps and usage)", () => {
+    expect(capacityOf(shots, { max_auto: 6, max_manual: 4, auto_used: 2, manual_used: 1 })).toEqual({ auto: 6, manual: 4 });
+  });
+
   it("derives capacity from the server quota", () => {
     expect(capacityOf(shots, { auto_left: 10, manual_left: 11 })).toEqual({ auto: 12, manual: 12 });
     expect(capacityOf(shots)).toEqual({ auto: 12, manual: 12 });
