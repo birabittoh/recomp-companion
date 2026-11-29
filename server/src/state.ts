@@ -1,0 +1,140 @@
+import type { Entry, Pack } from "./packs.js";
+
+export interface MS { done: boolean; progress: number; at: number }
+export interface AS { unlocked: boolean; at: number }
+export interface Loc { map_id: string; x: number; y: number; label?: string; t: number }
+export interface Sess { playing: boolean; label?: string; t: number }
+
+/** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */
+export interface StateDoc {
+  milestones: Record<string, MS>;
+  stats: Record<string, { v: number; t: number }>;
+  achievements: Record<string, AS>;
+  location?: Loc;
+  session?: Sess;
+}
+
+export interface Defs {
+  categories: Entry[];
+  milestones: Entry[];
+  stats: Entry[];
+  achievements: Entry[];
+}
+
+export const emptyState = (): StateDoc => ({ milestones: {}, stats: {}, achievements: {} });
+export const emptyDefs = (): Defs => ({ categories: [], milestones: [], stats: [], achievements: [] });
+
+const earliest = (a: number, b: number): number => (a && b ? Math.min(a, b) : a || b);
+
+/** OR milestones/achievements, newest stat wins, newest location/session wins. */
+export function mergeStates(docs: StateDoc[]): StateDoc {
+  const out = emptyState();
+  for (const d of docs) {
+    for (const [id, m] of Object.entries(d.milestones ?? {})) {
+      const o = out.milestones[id];
+      out.milestones[id] = o
+        ? { done: o.done || m.done, progress: Math.max(o.progress, m.progress), at: earliest(o.at, m.at) }
+        : { ...m };
+    }
+    for (const [id, a] of Object.entries(d.achievements ?? {})) {
+      const o = out.achievements[id];
+      out.achievements[id] = o ? { unlocked: o.unlocked || a.unlocked, at: earliest(o.at, a.at) } : { ...a };
+    }
+    for (const [id, s] of Object.entries(d.stats ?? {})) {
+      const o = out.stats[id];
+      if (!o || s.t >= o.t) out.stats[id] = { ...s };
+    }
+    if (d.location && (!out.location || d.location.t >= out.location.t)) out.location = { ...d.location };
+    if (d.session && (!out.session || d.session.t >= out.session.t)) out.session = { ...d.session };
+  }
+  return out;
+}
+
+export interface PublicState {
+  milestones: Record<string, { done: boolean; progress: number; at: number }>;
+  stats: Record<string, number>;
+  achievements: Record<string, { unlocked: boolean; at: number }>;
+  location: { map_id: string; x: number; y: number; label?: string; updated_at: number } | null;
+  session: { playing: boolean; label?: string; updated_at: number } | null;
+}
+
+export function publicState(s: StateDoc): PublicState {
+  const { t: lt, ...loc } = s.location ?? ({} as Loc);
+  const { t: st, ...sess } = s.session ?? ({} as Sess);
+  return {
+    milestones: s.milestones,
+    stats: Object.fromEntries(Object.entries(s.stats).map(([k, v]) => [k, v.v])),
+    achievements: s.achievements,
+    location: s.location ? { ...(loc as Omit<Loc, "t">), updated_at: lt } : null,
+    session: s.session ? { ...(sess as Omit<Sess, "t">), updated_at: st } : null,
+  };
+}
+
+const DISPLAY = ["title", "description", "category", "order", "secret", "total", "marker", "unit", "gamerscore", "icon"] as const;
+
+function mergeList(pack: Entry[], runtime: Entry[]): Entry[] {
+  const seen = new Set(pack.map((e) => e.id));
+  const out: Entry[] = pack.map((e) => ({ ...e, source: "pack" as const }));
+  const byId = new Map(out.map((e) => [e.id, e]));
+  for (const r of runtime) {
+    const p = byId.get(r.id);
+    if (p) {
+      // Pack wins; runtime only fills display fields the pack left out.
+      for (const k of DISPLAY) if (p[k] === undefined && r[k] !== undefined) (p as unknown as Record<string, unknown>)[k] = r[k];
+    } else if (!seen.has(r.id)) {
+      seen.add(r.id);
+      out.push({ ...r, source: "runtime" });
+    }
+  }
+  return out;
+}
+
+export interface Catalogue {
+  categories: Entry[];
+  milestones: Entry[];
+  stats: Entry[];
+  achievements: Entry[];
+}
+
+export interface Summary {
+  percent: number;
+  milestones_done: number;
+  milestones_total: number;
+  achievements_done: number;
+  achievements_total: number;
+}
+
+export function mergeCatalogue(pack: Pack | undefined, defs: Defs): Catalogue {
+  return {
+    categories: mergeList(pack?.categories ?? [], defs.categories),
+    milestones: mergeList(pack?.milestones ?? [], defs.milestones),
+    stats: mergeList(pack?.stats ?? [], defs.stats),
+    achievements: mergeList(pack?.achievements ?? [], defs.achievements),
+  };
+}
+
+export function summarize(cat: Catalogue, s: StateDoc): Summary {
+  const md = cat.milestones.filter((m) => s.milestones[m.id]?.done).length;
+  const ad = cat.achievements.filter((a) => s.achievements[a.id]?.unlocked).length;
+  const total = cat.milestones.length + cat.achievements.length;
+  return {
+    percent: total ? Math.round(((md + ad) / total) * 1000) / 10 : 0,
+    milestones_done: md,
+    milestones_total: cat.milestones.length,
+    achievements_done: ad,
+    achievements_total: cat.achievements.length,
+  };
+}
+
+/** Hides secrets the player has not found yet. Ids stay so state can be keyed. */
+export function redact(cat: Catalogue, s: StateDoc): Catalogue {
+  const hide = (e: Entry, done: boolean): Entry => {
+    if (!e.secret || done) return e;
+    return { id: e.id, title: "Secret", secret: true, category: e.category, order: e.order, source: e.source };
+  };
+  return {
+    ...cat,
+    milestones: cat.milestones.map((m) => hide(m, !!s.milestones[m.id]?.done)),
+    achievements: cat.achievements.map((a) => hide(a, !!s.achievements[a.id]?.unlocked)),
+  };
+}
