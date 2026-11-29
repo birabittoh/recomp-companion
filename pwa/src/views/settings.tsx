@@ -19,6 +19,10 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
     });
   }, []);
 
+  useEffect(() => {
+    if (devices && location.hash === "#devices") document.getElementById("devices")?.scrollIntoView();
+  }, [devices]);
+
   const guard = async (fn: () => Promise<unknown>, msg: string) => {
     try {
       await fn();
@@ -57,7 +61,7 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
         <input type="checkbox" style={{ width: "22px", height: "22px" }} checked={user.settings?.share_stats !== false} onChange={(e) => onSetting({ share_stats: (e.target as HTMLInputElement).checked })} />
       </label>
 
-      <h2 class="section-title">Paired devices</h2>
+      <h2 class="section-title" id="devices">Paired devices</h2>
       {devices === null ? (
         <Spinner />
       ) : devices.length === 0 ? (

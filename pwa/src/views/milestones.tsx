@@ -28,11 +28,14 @@ export function MilestoneItem({ m, mapHref, pct }: { m: MilestoneView; mapHref?:
   );
 }
 
-export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; agg: Aggregate | null }) {
+export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, category }: {
+  category?: string | null; data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; agg: Aggregate | null }) {
   const [filter, setFilter] = useState<Filter>("all");
   const views = milestoneViews(data.catalogue, data.state);
-  const total = milestoneProgress(views);
-  const shown = views.filter((v) => filter === "all" || (filter === "done" ? v.done : !v.done));
+  const scoped = category ? views.filter((v) => v.category === category) : views;
+  const total = milestoneProgress(scoped);
+  const catTitle = category ? data.catalogue.categories.find((c) => c.id === category)?.title ?? category : "";
+  const shown = scoped.filter((v) => filter === "all" || (filter === "done" ? v.done : !v.done));
   const groups = groupMilestones(shown, data.catalogue);
   const doneIn = (id: string) => views.filter((v) => (v.category ?? "") === id);
   const mapOf = (m: MilestoneView) =>
@@ -42,6 +45,12 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg }: { dat
 
   return (
     <div>
+      {category && (
+        <div class="row" style={{ margin: "4px 4px 0" }}>
+          <span class="muted small grow">Showing {catTitle}</span>
+          <a class="chip" href={`/games/${encodeURIComponent(gameId)}/milestones`}>Show all</a>
+        </div>
+      )}
       <div class="chips" role="group" aria-label="Filter">
         {(["all", "left", "done"] as const).map((f) => (
           <button class="chip" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>

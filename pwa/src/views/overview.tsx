@@ -6,9 +6,10 @@ import { formatDate, formatStat } from "../format";
 import type { GameData, Location } from "../types";
 import { Bar, Ring } from "../ui";
 
-function PartyPanel({ gameId }: { gameId: string }) {
+export function PartyPanel({ gameId, page = false }: { gameId: string; page?: boolean }) {
   const [data, setData] = useState<unknown>(undefined);
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
   const live = useRef(true);
   useEffect(() => () => void (live.current = false), []);
 
@@ -19,6 +20,7 @@ function PartyPanel({ gameId }: { gameId: string }) {
       partySupport.set(gameId, true);
       if (live.current) setData(d);
     } catch (e) {
+      if (live.current) setNote(askMessage(e));
       // "failed" or silence means the game has no party query; hide the panel.
       if (e instanceof AskError && e.reason !== "offline") partySupport.set(gameId, false);
       if (live.current && e instanceof AskError && e.reason !== "offline") setData(undefined);
@@ -31,7 +33,10 @@ function PartyPanel({ gameId }: { gameId: string }) {
     if (partySupport.get(gameId) !== false) void run();
   }, [gameId]);
 
-  if (data === undefined) return null;
+  if (data === undefined) {
+    if (!page) return null;
+    return <div class="card empty">{busy ? "Asking the game…" : note || "Waiting for the game."}</div>;
+  }
   const members = partyMembers(data);
   return (
     <div class="card">

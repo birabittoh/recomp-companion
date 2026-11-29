@@ -89,6 +89,25 @@ export const pack: Pack = {
   theme: { primary: "#2f8f83", accent: "#ffcf5c", background: "#0b1f24", surface: "#12303a", text: "#e8fbf6", font: "Georgia" },
   maps,
   screenshot_variants: ["full", "no_ui"],
+  // Same shape the server sends: absolute pack URLs. The dark frame is left out on purpose
+  // so the CSS drawn fallback gets exercised next to the image frame.
+  home: {
+    background: `/packs/${GAME_ID}/assets/home_bg.svg`,
+    logo: `/packs/${GAME_ID}/assets/logo.svg`,
+    tile_frame: { light: `/packs/${GAME_ID}/assets/frame_light.svg` },
+    tiles: [
+      { view: "goals", title: "Story", icon: `/packs/${GAME_ID}/assets/icons/goals.svg`, style: "light", params: { category: "story" } },
+      { view: "goals", title: "Collection", style: "light", params: { category: "collect" } },
+      { view: "stats", title: "Stats", style: "dark" },
+      { view: "trophies", title: "Achievements and rewards", style: "light" },
+      { view: "map", title: "World map", icon: `/packs/${GAME_ID}/assets/icons/map.svg`, style: "dark" },
+      { view: "photos", title: "Photos", style: "light" },
+      { view: "community", title: "Community", style: "dark" },
+      { view: "party", title: "Party", style: "light" },
+      { view: "overview", title: "Progress", style: "light" },
+      { view: "settings", title: "Settings", style: "dark" },
+    ],
+  },
 };
 
 export const catalogue = { categories, milestones, stats, achievements };
@@ -155,3 +174,13 @@ export const mapSvg = (id: string) => {
 };
 
 export const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#12303a"/><path d="M32 10l6 16 16 6-16 6-6 16-6-16-16-6 16-6z" fill="#ffcf5c"/></svg>`;
+
+// Placeholder art, generated here so no real game assets are needed.
+export const homeBgSvg = () => {
+  const stars = Array.from({ length: 40 }, (_, i) => `<circle cx="${(i * 97) % 800}" cy="${(i * 211) % 1400}" r="${1 + (i % 3)}" fill="#fff" opacity="${0.2 + (i % 5) / 10}"/>`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1400" viewBox="0 0 800 1400"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b5e63"/><stop offset=".6" stop-color="#0f2f3a"/><stop offset="1" stop-color="#081217"/></linearGradient></defs><rect width="800" height="1400" fill="url(#g)"/>${stars}<path d="M0 1000 Q200 860 400 960 T800 900 V1400 H0Z" fill="#07161b"/><path d="M0 1120 Q260 1010 520 1100 T800 1060 V1400 H0Z" fill="#050d11"/></svg>`;
+};
+export const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="260" viewBox="0 0 640 260"><path d="M320 14l22 52 56 8-41 38 11 56-48-28-48 28 11-56-41-38 56-8z" fill="#ffcf5c"/><text x="320" y="196" text-anchor="middle" font-family="Georgia,serif" font-size="82" font-weight="700" fill="#ffe9a8" stroke="#6b4a10" stroke-width="3">LUMEN</text><text x="320" y="244" text-anchor="middle" font-family="Georgia,serif" font-size="40" letter-spacing="14" fill="#ffe9a8">QUEST</text></svg>`;
+export const frameLightSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><defs><radialGradient id="p" cx=".5" cy=".4" r=".7"><stop offset="0" stop-color="#f6edd2"/><stop offset="1" stop-color="#d9bf80"/></radialGradient></defs><rect x="4" y="4" width="248" height="248" rx="22" fill="url(#p)" stroke="#b8893a" stroke-width="8"/><rect x="18" y="18" width="220" height="220" rx="14" fill="none" stroke="#b8893a" stroke-opacity=".5" stroke-width="3"/></svg>`;
+export const iconSvg2 = (view: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><${view === "map" ? 'path d="M64 12l30 90-30-20-30 20z" fill="#c0392b" stroke="#fff" stroke-width="6"' : 'rect x="26" y="20" width="76" height="88" rx="10" fill="#8a5a2b" stroke="#f6edd2" stroke-width="6"'}/>${view === "goals" ? '<path d="M44 48h40M44 66h40M44 84h24" stroke="#f6edd2" stroke-width="7" stroke-linecap="round"/>' : ""}</svg>`;

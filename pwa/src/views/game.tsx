@@ -1,27 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { ApiError, api, isNetworkError, packUrl } from "../api";
+import { ApiError, api, isNetworkError } from "../api";
 import { cacheGet, cacheSet } from "../cache";
 import { loadAggregate } from "../community";
-import { Icon } from "../icons";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import { applyTheme } from "../theme";
 import type { Aggregate, GameData, Location, User } from "../types";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
+import { ROUTE_TITLE } from "../home";
 import { AchievementsTab } from "./achievements";
+import { CommunityView } from "./community";
+import { GameHome } from "./gamehome";
 import { MapsTab } from "./maps";
 import { MilestonesTab } from "./milestones";
-import { Overview } from "./overview";
+import { Overview, PartyPanel } from "./overview";
 import { ShotsTab } from "./shots";
 import { StatsTab } from "./stats";
-
-export const TABS = [
-  { id: "overview", label: "Overview", icon: "home" },
-  { id: "milestones", label: "Goals", icon: "list" },
-  { id: "stats", label: "Stats", icon: "stats" },
-  { id: "achievements", label: "Trophies", icon: "trophy" },
-  { id: "maps", label: "Maps", icon: "map" },
-  { id: "shots", label: "Photos", icon: "photo" },
-] as const;
 
 interface Props {
   gameId: string;
@@ -46,7 +39,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
   unauthorized.current = onUnauthorized;
   const onlineRef = useRef(false);
   const [agg, setAgg] = useState<Aggregate | null>(null);
-  const wantsAgg = ["milestones", "achievements", "stats"].includes(tab ?? "");
+  const wantsAgg = ["milestones", "achievements", "stats", "community"].includes(tab ?? "");
   // Community numbers are fetched once per game view, when a tab first needs them.
   useEffect(() => {
     setAgg(null);
@@ -94,8 +87,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
     return () => applyTheme(null);
   }, [pack, gameId]);
 
-  const tabs = TABS.filter((t) => t.id !== "maps" || !data || (pack?.maps?.length ?? 0) > 0);
-  const active = tabs.find((t) => t.id === tab)?.id ?? "overview";
+  const view = tab && tab in ROUTE_TITLE && !(tab === "maps" && data && !(pack?.maps?.length)) ? tab : undefined;
   const base = `/games/${encodeURIComponent(gameId)}`;
   const title = pack?.title ?? data?.summary?.title ?? gameId;
 
@@ -114,48 +106,59 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
 
   const pres = data?.presence;
   const variants = (pack?.screenshot_variants ?? []).map((v) => (typeof v === "string" ? { id: v, label: v } : { id: v.id, label: v.label ?? v.id }));
+  const banners = (
+    <>
+      {stale && at > 0 && <StaleBanner at={at} onRetry={load} />}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+    </>
+  );
+
+  if (!view) {
+    return (
+      <main class="app home-page">
+        {data ? (
+          <>
+            <div style={{ padding: "0 16px" }}>{banners}</div>
+            <GameHome gameId={gameId} data={data} showBack={showBack} onLogout={onUnauthorized} />
+          </>
+        ) : stale ? (
+          <div class="empty">Offline and nothing saved for this game yet.</div>
+        ) : (
+          <Spinner />
+        )}
+      </main>
+    );
+  }
+
   return (
-    <main class="app has-tabs">
+    <main class="app">
       <TopBar
-        title={title}
-        back={showBack ? "/" : undefined}
+        title={ROUTE_TITLE[view]}
+        back={base}
         user={user}
-        icon={pack?.icon ? packUrl(gameId, pack.icon) : null}
         sub={
           pres ? (
             <PresencePill online={pres.online} playing={pres.playing} last_seen={pres.last_seen} label={data?.state.session?.label} />
           ) : undefined
         }
       />
-      {stale && at > 0 && <StaleBanner at={at} onRetry={load} />}
-      {error && <ErrorBanner>{error}</ErrorBanner>}
+      {banners}
       {!data ? (
         stale ? <div class="empty">Offline and nothing saved for this game yet.</div> : <Spinner />
       ) : (
         <>
-          {active === "overview" && <Overview data={data} gameId={gameId} onLocation={applyLocation} />}
-          {active === "milestones" && <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} />}
-          {active === "stats" && <StatsTab data={data} agg={agg} />}
-          {active === "achievements" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} />}
-          {active === "maps" && <MapsTab data={data} gameId={gameId} params={params} />}
-          {active === "shots" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
+          {view === "overview" && <Overview data={data} gameId={gameId} onLocation={applyLocation} />}
+          {view === "milestones" && (
+            <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} category={params.get("category")} />
+          )}
+          {view === "stats" && <StatsTab data={data} agg={agg} />}
+          {view === "achievements" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} />}
+          {view === "maps" && <MapsTab data={data} gameId={gameId} params={params} />}
+          {view === "shots" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
+          {view === "community" && <CommunityView data={data} agg={agg} />}
+          {view === "party" && <PartyPanel gameId={gameId} page />}
         </>
       )}
-      <div class="tabbar">
-        <nav aria-label="Sections">
-          {tabs.map((t) => (
-            <a
-              class="tab"
-              key={t.id}
-              href={t.id === "overview" ? base : `${base}/${t.id}`}
-              aria-current={t.id === active ? "page" : undefined}
-            >
-              <Icon name={t.icon} />
-              {t.label}
-            </a>
-          ))}
-        </nav>
-      </div>
     </main>
   );
 }

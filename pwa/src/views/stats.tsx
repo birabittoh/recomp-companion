@@ -26,29 +26,32 @@ function Versus({ value, stat, agg }: { value: number | undefined; stat: Stat; a
   );
 }
 
+export function CommunityTotals({ data, agg }: { data: GameData; agg: Aggregate }) {
+  const totals = data.catalogue.stats.filter((s) => TOTAL_UNITS.includes(s.unit ?? "") && agg.stats?.[s.id]).slice(0, 4);
+  if (!agg.available || totals.length === 0) return null;
+  return (
+    <section class="card" style={{ marginTop: "12px" }} aria-label="Community totals">
+      <div class="muted small">All {agg.players} players together</div>
+      <div class="grid2" style={{ marginTop: "8px" }}>
+        {totals.map((s) => (
+          <div key={s.id}>
+            <div class="big">{formatStat(agg.stats![s.id].sum, s.unit)}</div>
+            <div class="muted small">{s.title}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function StatsTab({ data, agg }: { data: GameData; agg: Aggregate | null }) {
   const groups = groupStats(data.catalogue);
   if (groups.length === 0) return <div class="empty">This game has not reported any stats yet.</div>;
   const ok = !!agg?.available;
-  const totals = ok
-    ? data.catalogue.stats.filter((s) => TOTAL_UNITS.includes(s.unit ?? "") && agg!.stats?.[s.id]).slice(0, 4)
-    : [];
   return (
     <div>
       {agg && !agg.available && <CommunityNote />}
-      {ok && totals.length > 0 && (
-        <section class="card" style={{ marginTop: "12px" }} aria-label="Community totals">
-          <div class="muted small">All {agg!.players} players together</div>
-          <div class="grid2" style={{ marginTop: "8px" }}>
-            {totals.map((s) => (
-              <div key={s.id}>
-                <div class="big">{formatStat(agg!.stats![s.id].sum, s.unit)}</div>
-                <div class="muted small">{s.title}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      {ok && <CommunityTotals data={data} agg={agg!} />}
       {groups.map((g) => (
         <section key={g.id}>
           <h2 class="section-title">{g.title}</h2>
