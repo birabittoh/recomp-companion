@@ -54,6 +54,15 @@ typedef int (*rcomp_submit_screenshot_rgba_fn)(const uint8_t* rgba, int w, int h
 typedef int (*rcomp_qr_encode_fn)(const char* text, uint8_t* modules, int max_size, int* out_size);
 typedef int (*rcomp_get_status_fn)(rcomp_status* out);
 
+typedef int (*rcomp_abi_minor_fn)(void);
+typedef int (*rcomp_request_screenshot_ex_fn)(int kind, const char* trigger, const char* caption, const char* variant);
+typedef int (*rcomp_poll_capture_request_ex_fn)(int* kind, char* trigger, size_t tlen, char* caption, size_t clen, char* variant, size_t vlen);
+typedef int (*rcomp_submit_screenshot_rgba_ex_fn)(const uint8_t* rgba, int w, int h, int stride, int kind, const char* trigger, const char* caption, const char* variant);
+typedef int (*rcomp_set_request_handler_fn)(const char* type, rcomp_request_fn fn, void* user);
+typedef int (*rcomp_respond_fn)(const char* request_id, int ok, const char* data_json);
+typedef int (*rcomp_set_playing_fn)(int playing);
+typedef int (*rcomp_get_live_fn)(int* live, int* playing);
+
 typedef struct rcomp_mod_api {
   rcomp_abi_version_fn abi_version;
   rcomp_builtin_transport_fn builtin_transport;
@@ -79,6 +88,15 @@ typedef struct rcomp_mod_api {
   rcomp_submit_screenshot_rgba_fn submit_screenshot_rgba;
   rcomp_qr_encode_fn qr_encode;
   rcomp_get_status_fn get_status;
+  /* ABI minor 1: NULL when the host's rcomp is older, check before calling. */
+  rcomp_abi_minor_fn abi_minor;
+  rcomp_request_screenshot_ex_fn request_screenshot_ex;
+  rcomp_poll_capture_request_ex_fn poll_capture_request_ex;
+  rcomp_submit_screenshot_rgba_ex_fn submit_screenshot_rgba_ex;
+  rcomp_set_request_handler_fn set_request_handler;
+  rcomp_respond_fn respond;
+  rcomp_set_playing_fn set_playing;
+  rcomp_get_live_fn get_live;
 } rcomp_mod_api;
 
 /* Returns 0 when every symbol resolved and the ABI version matches. On
@@ -115,6 +133,18 @@ static inline int rcomp_mod_resolve(rcomp_mod_api* out) {
   RC_MOD_BIND(out->qr_encode, "rcomp_qr_encode");
   RC_MOD_BIND(out->get_status, "rcomp_get_status");
 #undef RC_MOD_BIND
+  /* Newer symbols are optional so an older host still resolves. */
+#define RC_MOD_OPT(field, name) \
+  do { sym = RC_MOD_SYM(name); if (sym) memcpy(&(field), &sym, sizeof(sym)); } while (0)
+  RC_MOD_OPT(out->abi_minor, "rcomp_abi_minor");
+  RC_MOD_OPT(out->request_screenshot_ex, "rcomp_request_screenshot_ex");
+  RC_MOD_OPT(out->poll_capture_request_ex, "rcomp_poll_capture_request_ex");
+  RC_MOD_OPT(out->submit_screenshot_rgba_ex, "rcomp_submit_screenshot_rgba_ex");
+  RC_MOD_OPT(out->set_request_handler, "rcomp_set_request_handler");
+  RC_MOD_OPT(out->respond, "rcomp_respond");
+  RC_MOD_OPT(out->set_playing, "rcomp_set_playing");
+  RC_MOD_OPT(out->get_live, "rcomp_get_live");
+#undef RC_MOD_OPT
   if (missing || out->abi_version() != RCOMP_ABI_VERSION) {
     memset(out, 0, sizeof(*out));
     return -1;

@@ -13,6 +13,8 @@ extern "C" {
 #endif
 
 #define RCOMP_ABI_VERSION 1
+/* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants. */
+#define RCOMP_ABI_MINOR 1
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -75,6 +77,7 @@ typedef struct rcomp_config {
 } rcomp_config;
 
 RCOMP_API int rcomp_abi_version(void);
+RCOMP_API int rcomp_abi_minor(void);
 /* The built-in transport (WinHTTP / libcurl), or NULL when none was compiled in.
    Lets a host wrap it, e.g. to use its own HTTPS client for https and this for http. */
 RCOMP_API const rcomp_transport* rcomp_builtin_transport(void);
@@ -124,6 +127,46 @@ RCOMP_API int rcomp_poll_capture_request(int* kind, char* trigger, size_t tlen,
 RCOMP_API int rcomp_submit_screenshot_rgba(const uint8_t* rgba, int w, int h, int stride,
                                            int kind, const char* trigger, const char* caption);
 
+/* Variant-aware forms (ABI minor 1). `variant` is a host-defined capture
+   flavour matching ^[a-z0-9_-]{1,16}$ (e.g. "full", "no_ui"); NULL or "" for
+   none, anything else is RCOMP_ERR_ARG. The plain functions above pass NULL.
+   The _ex poll also reports the variant a remote screenshot request asked for
+   (variant may be NULL / vlen 0 to ignore it). */
+RCOMP_API int rcomp_request_screenshot_ex(int kind, const char* trigger, const char* caption,
+                                          const char* variant);
+RCOMP_API int rcomp_poll_capture_request_ex(int* kind, char* trigger, size_t tlen,
+                                            char* caption, size_t clen, char* variant, size_t vlen);
+RCOMP_API int rcomp_submit_screenshot_rgba_ex(const uint8_t* rgba, int w, int h, int stride,
+                                              int kind, const char* trigger, const char* caption,
+                                              const char* variant);
+
+/* Presence and requests (ABI minor 1).
+   The worker pings the server every next_ping_in seconds (30, or 3 while a
+   viewer is watching) and receives requests {id, type, params} from the
+   PWA. Built in: "state", "location", "screenshot" (params.variant). Others go
+   to a host handler, registered per type (<= 32 chars of [a-z0-9_.:-]); NULL
+   fn removes it, and a host handler overrides a built-in of the same name. May
+   be called before rcomp_init (handlers survive shutdown). Unhandled types are
+   answered {"error":"unsupported"}.
+   The handler runs on the WORKER thread: it must not block, must not touch
+   game state that needs the game thread (answer from a snapshot, or hand the
+   work over and call rcomp_respond later from any thread), and must not call
+   rcomp_shutdown. request_id and params_json are valid only during the call. */
+typedef void (*rcomp_request_fn)(void* user, const char* request_id, const char* type,
+                                 const char* params_json);
+RCOMP_API int rcomp_set_request_handler(const char* type, rcomp_request_fn fn, void* user);
+/* Answers a request; any thread, before the server's 60 s expiry. data_json is
+   one JSON value (NULL means null), at most 4000 bytes; a larger or invalid
+   value is answered ok:false {"error":"too_large"} and RCOMP_ERR_LIMIT is
+   returned (RCOMP_ERR_ARG for invalid JSON, nothing queued). The answer rides
+   on the next ping or sync, and an immediate ping is triggered. */
+RCOMP_API int rcomp_respond(const char* request_id, int ok, const char* data_json);
+/* The host says whether it is in gameplay (1) or in menus/loading (0). Shown
+   as presence; defaults to 1 after init. */
+RCOMP_API int rcomp_set_playing(int playing);
+/* live: a PWA is watching, so pings and syncs run fast. Either pointer may be NULL. */
+RCOMP_API int rcomp_get_live(int* live, int* playing);
+
 /* QR helper for the host's pairing UI (nayuki qrcodegen, vendored).
    Writes size*size bytes row-major (1 = dark, no quiet zone) and sets
    *out_size. `modules` must hold max_size*max_size bytes. Returns
@@ -140,7 +183,7 @@ typedef struct rcomp_status {
   int manual_left;
   char last_error[128];
 } rcomp_status;
-RCOMP_API int rcomp_get_status(rcomp_status* out);
+RCOMP_API int rcomp_get_status(rcomp_status* out); /* new fields go through rcomp_get_live */
 
 #ifdef __cplusplus
 }

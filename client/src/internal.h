@@ -43,6 +43,8 @@ typedef struct rj {
 
 rj* rj_parse(const char* text, size_t len); /* NULL on error */
 void rj_free(rj* v);
+/* Compact JSON text of a parsed node. */
+void rj_dump(const rj* v, rc_buf* b);
 const rj* rj_get(const rj* obj, const char* key);
 const char* rj_str(const rj* obj, const char* key, const char* dflt);
 int64_t rj_int(const rj* obj, const char* key, int64_t dflt);
@@ -84,6 +86,7 @@ typedef struct rc_shot {
   int kind;
   char trigger[96];
   char caption[256];
+  char variant[20];
   int64_t taken_at;
   int w, h;
   uint8_t* jpg;

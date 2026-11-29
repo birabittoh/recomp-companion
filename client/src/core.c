@@ -21,6 +21,13 @@
 #define RC_SYNC_DEFAULT_MS 15000
 #define RC_SHOT_GAP_MS 10000 /* server allows 6 uploads per minute */
 #define RC_FINAL_FLUSH_MS 2000
+#define RC_PING_DEFAULT_S 30
+#define RC_MAX_RESP 32
+#define RC_RESP_PER_CALL 10  /* server limit per ping or sync */
+#define RC_RESP_MAX_DATA 4000 /* server caps the whole {ok,data} at 4096 */
+#define RC_RESP_TTL_MS 90000
+#define RC_SHOT_REQ_TIMEOUT_MS 45000
+#define RC_MAX_HANDLERS 16
 
 /* ---- small helpers ---- */
 
@@ -106,8 +113,34 @@ typedef struct {
 
 typedef struct {
   int kind;
-  char trigger[96], caption[256];
+  char trigger[96], caption[256], variant[20];
+  char req_id[40]; /* set for remote requests, which answer when uploaded */
 } creq_t;
+
+typedef struct {
+  char id[40];
+  int ok;
+  char* data; /* malloc'd JSON value */
+  int64_t at;
+} resp_t;
+
+/* A remote screenshot request waiting for capture and upload. */
+enum { SREQ_WAIT, SREQ_GRANTED, SREQ_SUBMITTED };
+typedef struct {
+  char id[40], variant[20];
+  int state;
+  unsigned item_id;
+  int64_t deadline;
+} sreq_t;
+
+typedef struct {
+  char type[40];
+  rcomp_request_fn fn;
+  void* user;
+} handler_t;
+
+static handler_t HND[RC_MAX_HANDLERS]; /* guarded by MU; survives init/shutdown */
+static int NHND;
 
 static rc_mutex MU = RC_MUTEX_INIT;
 static rc_cond CV = RC_COND_INIT;
@@ -141,8 +174,16 @@ static struct G {
   int sess_set, sess_ack_valid;
   int dirty, need_full;
 
-  int64_t next_sync_at, next_upload_at;
+  int64_t next_sync_at, next_upload_at, last_sync_mono;
   int next_sync_ms, fail;
+
+  int playing, live, ping_now, pfail, resp_inflight;
+  int64_t next_ping_at;
+  int next_ping_ms;
+  resp_t resp[RC_MAX_RESP];
+  int nresp;
+  sreq_t sreq[RC_MAXQ];
+  int nsreq;
 
   qitem q[RC_MAXQ];
   int nq;
@@ -193,8 +234,11 @@ static void trash_path(const char* path) {
   else rc_file_remove(path);
 }
 
+static void sreq_item_gone(unsigned item_id, const char* why);
+
 static void item_remove(int idx) {
   qitem* it = &G.q[idx];
+  sreq_item_gone(it->id, "dropped");
   free(it->s.jpg);
   free(it->rgb);
   trash_path(it->path);
@@ -233,7 +277,9 @@ static void member_key(rc_buf* g, const char* id) {
   rc_buf_putc(g, ':');
 }
 
-static void emit_state(rc_buf* b, int mode, int commit) {
+enum { GRP_MS = 1, GRP_ST = 2, GRP_AC = 4, GRP_ALL = 7 };
+
+static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
   int first = 1;
   int full = mode == M_FULL;
   rc_buf g;
@@ -242,7 +288,7 @@ static void emit_state(rc_buf* b, int mode, int commit) {
   rc_buf_init(&g);
   for (int i = 0; i < G.ms.n; i++) {
     ms_st* e = VEC_AT(ms_st, G.ms, i);
-    int sel = full || (mode == M_ACKED ? e->ack_valid : (!e->ack_valid || !ms_eq(&e->cur, &e->ack)));
+    int sel = (groups & GRP_MS) && (full || (mode == M_ACKED ? e->ack_valid : (!e->ack_valid || !ms_eq(&e->cur, &e->ack))));
     if (!sel) continue;
     const ms_v* v = mode == M_ACKED ? &e->ack : &e->cur;
     member_key(&g, e->id);
@@ -254,12 +300,12 @@ static void emit_state(rc_buf* b, int mode, int commit) {
       e->ack_valid = 1;
     }
   }
-  emit_group(b, &first, "milestones", &g, full);
+  emit_group(b, &first, "milestones", &g, full && (groups & GRP_MS));
 
   rc_buf_init(&g);
   for (int i = 0; i < G.stats.n; i++) {
     stat_st* e = VEC_AT(stat_st, G.stats, i);
-    int sel = full || (mode == M_ACKED ? e->ack_valid : (!e->ack_valid || !stat_eq(&e->cur, &e->ack)));
+    int sel = (groups & GRP_ST) && (full || (mode == M_ACKED ? e->ack_valid : (!e->ack_valid || !stat_eq(&e->cur, &e->ack))));
     if (!sel) continue;
     const stat_v* v = mode == M_ACKED ? &e->ack : &e->cur;
     member_key(&g, e->id);
@@ -270,12 +316,12 @@ static void emit_state(rc_buf* b, int mode, int commit) {
       e->ack_valid = 1;
     }
   }
-  emit_group(b, &first, "stats", &g, full);
+  emit_group(b, &first, "stats", &g, full && (groups & GRP_ST));
 
   rc_buf_init(&g);
   for (int i = 0; i < G.achs.n; i++) {
     ach_st* e = VEC_AT(ach_st, G.achs, i);
-    int sel = full || (mode == M_ACKED ? e->ack_valid : (!e->ack_valid || !ach_eq(&e->cur, &e->ack)));
+    int sel = (groups & GRP_AC) && (full || (mode == M_ACKED ? e->ack_valid : (!e->ack_valid || !ach_eq(&e->cur, &e->ack))));
     if (!sel) continue;
     const ach_v* v = mode == M_ACKED ? &e->ack : &e->cur;
     member_key(&g, e->id);
@@ -287,7 +333,7 @@ static void emit_state(rc_buf* b, int mode, int commit) {
       e->ack_valid = 1;
     }
   }
-  emit_group(b, &first, "achievements", &g, full);
+  emit_group(b, &first, "achievements", &g, full && (groups & GRP_AC));
 
   {
     int has = mode == M_ACKED ? G.loc_ack_valid : G.loc_set;
@@ -327,6 +373,8 @@ static void emit_state(rc_buf* b, int mode, int commit) {
   }
   rc_buf_putc(b, '}');
 }
+
+static void emit_state(rc_buf* b, int mode, int commit) { emit_state_ex(b, mode, commit, GRP_ALL); }
 
 static void emit_defs(rc_buf* b) {
   rc_buf_puts(b, "{\"categories\":[");
@@ -382,6 +430,44 @@ static void emit_defs(rc_buf* b) {
   rc_buf_puts(b, "]}");
 }
 
+static void resp_free(resp_t* r) {
+  free(r->data);
+  r->data = NULL;
+}
+
+/* Appends `,"responses":[...]` for the oldest queued answers; the worker
+   removes them only once the server acknowledged the call. Lock held. */
+static void emit_responses(rc_buf* b) {
+  int64_t now = rc_mono_ms();
+  int n = 0;
+  while (G.nresp > 0 && now - G.resp[0].at > RC_RESP_TTL_MS) { /* the server has expired it */
+    resp_free(&G.resp[0]);
+    memmove(&G.resp[0], &G.resp[1], (size_t)(G.nresp - 1) * sizeof(resp_t));
+    G.nresp--;
+  }
+  G.resp_inflight = 0;
+  for (int i = 0; i < G.nresp && n < RC_RESP_PER_CALL; i++, n++) {
+    rc_buf_puts(b, n ? "," : ",\"responses\":[");
+    rc_buf_puts(b, "{\"id\":");
+    rc_buf_json_str(b, G.resp[i].id);
+    rc_buf_printf(b, ",\"ok\":%s,\"data\":", G.resp[i].ok ? "true" : "false");
+    rc_buf_puts(b, G.resp[i].data);
+    rc_buf_putc(b, '}');
+  }
+  if (n) rc_buf_putc(b, ']');
+  G.resp_inflight = n;
+}
+
+static void resp_ack(void) {
+  int n = G.resp_inflight;
+  if (n > G.nresp) n = G.nresp;
+  for (int i = 0; i < n; i++) resp_free(&G.resp[i]);
+  memmove(&G.resp[0], &G.resp[n], (size_t)(G.nresp - n) * sizeof(resp_t));
+  G.nresp -= n;
+  G.resp_inflight = 0;
+  if (G.nresp) G.ping_now = 1; /* more than one call's worth */
+}
+
 static void build_sync_locked(int full, rc_buf* b) {
   rc_buf_puts(b, "{\"device_token\":");
   rc_buf_json_str(b, G.token);
@@ -396,6 +482,7 @@ static void build_sync_locked(int full, rc_buf* b) {
   }
   rc_buf_puts(b, ",\"state\":");
   emit_state(b, full ? M_FULL : M_DELTA, 1);
+  emit_responses(b);
   rc_buf_putc(b, '}');
   G.dirty = 0;
 }
@@ -535,15 +622,244 @@ static void reply_free(reply* r) {
   memset(r, 0, sizeof(*r));
 }
 
-static int64_t backoff_ms(void) {
-  int n = G.fail < 1 ? 1 : G.fail;
+static int64_t backoff_ms_for(int fails) {
+  int n = fails < 1 ? 1 : fails;
   int64_t ms = (int64_t)RC_SYNC_DEFAULT_MS << (n > 5 ? 5 : n - 1);
   return ms > 300000 ? 300000 : ms;
+}
+
+static int64_t backoff_ms(void) { return backoff_ms_for(G.fail); }
+
+/* ---- presence, requests and responses (lock held unless noted) ---- */
+
+static int shot_gap_ms(int kind) { return kind == RCOMP_SHOT_AUTO ? 30000 : 5000; }
+
+/* Lock held. */
+static int shot_rate_ok(int kind, int64_t now) { return now - G.last_shot[kind] >= shot_gap_ms(kind); }
+
+static int valid_variant(const char* v) {
+  size_t n = v ? strlen(v) : 0;
+  if (n > 16) return 0;
+  for (size_t i = 0; i < n; i++) {
+    char c = v[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+  }
+  return 1;
+}
+
+static int respond_locked(const char* id, int ok, const char* data, size_t dlen) {
+  int rc = RCOMP_OK;
+  resp_t* r;
+  if (G.nresp >= RC_MAX_RESP) return RCOMP_ERR_LIMIT;
+  if (dlen > RC_RESP_MAX_DATA) {
+    ok = 0;
+    data = "{\"error\":\"too_large\"}";
+    dlen = strlen(data);
+    rc = RCOMP_ERR_LIMIT;
+  }
+  r = &G.resp[G.nresp];
+  memset(r, 0, sizeof(*r));
+  r->data = (char*)malloc(dlen + 1);
+  if (!r->data) return RCOMP_ERR_NOMEM;
+  memcpy(r->data, data, dlen);
+  r->data[dlen] = 0;
+  cpy(r->id, sizeof(r->id), id);
+  r->ok = ok != 0;
+  r->at = rc_mono_ms();
+  G.nresp++;
+  G.ping_now = 1; /* deliver without waiting for the cadence */
+  rc_cond_broadcast(&CV);
+  return rc;
+}
+
+static void respond_err(const char* id, const char* why) {
+  char d[64];
+  snprintf(d, sizeof(d), "{\"error\":\"%s\"}", why);
+  respond_locked(id, 0, d, strlen(d));
+}
+
+static void sreq_remove(int i) {
+  memmove(&G.sreq[i], &G.sreq[i + 1], (size_t)(G.nsreq - i - 1) * sizeof(sreq_t));
+  G.nsreq--;
+}
+
+static void sreq_fail(int i, const char* why) {
+  char id[40];
+  snprintf(id, sizeof(id), "%s", G.sreq[i].id);
+  for (int k = 0; k < G.ncreq; k++) /* not captured yet: drop the capture too */
+    if (strcmp(G.creq[k].req_id, id) == 0) {
+      memmove(&G.creq[k], &G.creq[k + 1], (size_t)(G.ncreq - k - 1) * sizeof(creq_t));
+      G.ncreq--;
+      break;
+    }
+  sreq_remove(i);
+  respond_err(id, why);
+}
+
+static void sreq_item_gone(unsigned item_id, const char* why) {
+  for (int i = 0; i < G.nsreq; i++)
+    if (G.sreq[i].state == SREQ_SUBMITTED && G.sreq[i].item_id == item_id) {
+      sreq_fail(i, why);
+      return;
+    }
+}
+
+static void sreq_complete(unsigned item_id, const char* shot_id) {
+  for (int i = 0; i < G.nsreq; i++)
+    if (G.sreq[i].state == SREQ_SUBMITTED && G.sreq[i].item_id == item_id) {
+      rc_buf b;
+      char id[40];
+      snprintf(id, sizeof(id), "%s", G.sreq[i].id);
+      sreq_remove(i);
+      rc_buf_init(&b);
+      rc_buf_puts(&b, "{\"shot_id\":");
+      rc_buf_json_str(&b, shot_id);
+      rc_buf_putc(&b, '}');
+      respond_locked(id, 1, rc_buf_cstr(&b), b.len);
+      rc_buf_free(&b);
+      return;
+    }
+}
+
+static void sreq_expire(int64_t now) {
+  for (int i = 0; i < G.nsreq;)
+    if (now >= G.sreq[i].deadline) sreq_fail(i, "timeout");
+    else i++;
+}
+
+static void sreq_fail_all(const char* why) {
+  while (G.nsreq) sreq_fail(0, why);
+}
+
+/* ---- built-in request types ---- */
+
+static void builtin_state(const char* id) {
+  static const int masks[3] = {GRP_ALL, GRP_ST, 0}; /* shrink until it fits */
+  rc_buf b;
+  for (int i = 0; i < 3; i++) {
+    rc_buf_init(&b);
+    emit_state_ex(&b, M_FULL, 0, masks[i]);
+    if (b.len <= RC_RESP_MAX_DATA || i == 2) break;
+    rc_buf_free(&b);
+  }
+  if (b.oom) respond_err(id, "nomem");
+  else respond_locked(id, 1, rc_buf_cstr(&b), b.len);
+  rc_buf_free(&b);
+}
+
+static void builtin_location(const char* id) {
+  rc_buf b;
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"location\":");
+  if (G.loc_set) {
+    rc_buf_puts(&b, "{\"map_id\":");
+    rc_buf_json_str(&b, G.loc.map_id);
+    rc_buf_puts(&b, ",\"x\":");
+    rc_buf_json_f64(&b, G.loc.x);
+    rc_buf_puts(&b, ",\"y\":");
+    rc_buf_json_f64(&b, G.loc.y);
+    rc_buf_puts(&b, ",\"label\":");
+    rc_buf_json_str(&b, G.loc.label);
+    rc_buf_putc(&b, '}');
+  } else {
+    rc_buf_puts(&b, "null");
+  }
+  rc_buf_printf(&b, ",\"session\":{\"playing\":%s,\"label\":", G.playing ? "true" : "false");
+  rc_buf_json_str(&b, G.sess.label);
+  rc_buf_puts(&b, "}}");
+  if (b.oom) respond_err(id, "nomem");
+  else respond_locked(id, 1, rc_buf_cstr(&b), b.len);
+  rc_buf_free(&b);
+}
+
+static void builtin_screenshot(const char* id, const rj* params) {
+  const char* variant = rj_str(params, "variant", "");
+  int64_t now = rc_mono_ms();
+  creq_t* c;
+  sreq_t* q;
+  if (!G.token[0]) {
+    respond_err(id, "unpaired");
+    return;
+  }
+  if (!valid_variant(variant)) {
+    respond_err(id, "bad_variant");
+    return;
+  }
+  if (G.ncreq >= RC_MAXQ || G.nsreq >= RC_MAXQ) {
+    respond_err(id, "busy");
+    return;
+  }
+  if (!shot_rate_ok(RCOMP_SHOT_MANUAL, now)) {
+    respond_err(id, "rate_limited");
+    return;
+  }
+  c = &G.creq[G.ncreq++];
+  memset(c, 0, sizeof(*c));
+  c->kind = RCOMP_SHOT_MANUAL;
+  cpy(c->trigger, sizeof(c->trigger), "remote");
+  cpy(c->variant, sizeof(c->variant), variant);
+  cpy(c->req_id, sizeof(c->req_id), id);
+  q = &G.sreq[G.nsreq++];
+  memset(q, 0, sizeof(*q));
+  cpy(q->id, sizeof(q->id), id);
+  cpy(q->variant, sizeof(q->variant), variant);
+  q->state = SREQ_WAIT;
+  q->deadline = now + RC_SHOT_REQ_TIMEOUT_MS;
+  G.last_shot[RCOMP_SHOT_MANUAL] = now;
+}
+
+/* Runs one request on the worker. May drop the lock around a host handler. */
+static void dispatch_request(const rj* req) {
+  char id[40], type[40];
+  rc_buf params;
+  rcomp_request_fn fn = NULL;
+  void* user = NULL;
+  const rj* pn = rj_get(req, "params");
+  cpy(id, sizeof(id), rj_str(req, "id", ""));
+  cpy(type, sizeof(type), rj_str(req, "type", ""));
+  if (!id[0] || !type[0] || strlen(rj_str(req, "id", "")) >= sizeof(id)) return;
+  for (int i = 0; i < NHND; i++)
+    if (strcmp(HND[i].type, type) == 0) {
+      fn = HND[i].fn;
+      user = HND[i].user;
+    }
+  if (fn) {
+    rc_buf_init(&params);
+    if (pn) rj_dump(pn, &params);
+    else rc_buf_puts(&params, "{}");
+    rc_unlock(&MU);
+    fn(user, id, type, rc_buf_cstr(&params));
+    rc_lock(&MU);
+    rc_buf_free(&params);
+    return;
+  }
+  if (strcmp(type, "state") == 0) builtin_state(id);
+  else if (strcmp(type, "location") == 0) builtin_location(id);
+  else if (strcmp(type, "screenshot") == 0) builtin_screenshot(id, pn);
+  else respond_err(id, "unsupported");
+}
+
+/* Reads requests, live and next_ping_in from a ping or sync reply. */
+static void process_live(const rj* json) {
+  const rj* reqs = rj_get(json, "requests");
+  int64_t now = rc_mono_ms();
+  int next;
+  G.live = rj_bool(json, "live", 0);
+  next = (int)rj_int(json, "next_ping_in", G.live ? 3 : RC_PING_DEFAULT_S);
+  G.next_ping_ms = (next < 1 ? 1 : next > 300 ? 300 : next) * 1000;
+  G.next_ping_at = now + G.next_ping_ms;
+  /* Watched: let a delta sync follow at the fast cadence too. */
+  if (G.live && G.fail == 0 && G.last_sync_mono && G.next_sync_at > G.last_sync_mono + G.next_ping_ms)
+    G.next_sync_at = G.last_sync_mono + G.next_ping_ms;
+  if (reqs && reqs->t == RJ_ARR)
+    for (size_t i = 0; i < reqs->n && !G.stopping; i++) dispatch_request(&reqs->kids[i]);
 }
 
 static void drop_token_locked(const char* why) {
   G.token[0] = 0;
   G.user_name[0] = 0;
+  G.live = 0;
+  sreq_fail_all("unpaired");
   if (G.pair_state == RCOMP_PAIR_PAIRED) G.pair_state = RCOMP_PAIR_NONE;
   G.persist_req = 1;
   set_error("%s", why);
@@ -680,7 +996,7 @@ static void do_pair_poll(void) {
       G.pair_state = RCOMP_PAIR_PAIRED;
       G.pair_secret[0] = 0;
       G.need_full = 1;
-      G.fail = 0;
+      G.fail = G.pfail = 0;
       G.next_sync_at = 0;
       G.persist_req = 1;
       logmsg(RCOMP_LOG_INFO, "paired as %s", G.user_name);
@@ -766,6 +1082,9 @@ static void do_sync(int final) {
     G.need_full = 0;
     G.fail = 0;
     G.last_sync = rc_unix_time();
+    G.last_sync_mono = now;
+    resp_ack();
+    process_live(r.json);
     if (sh) {
       G.auto_left = (int)rj_int(sh, "auto_left", -1);
       G.manual_left = (int)rj_int(sh, "manual_left", -1);
@@ -781,9 +1100,43 @@ static void do_sync(int final) {
     G.next_sync_at = now + backoff_ms();
     set_error("sync failed (HTTP %d)", r.status);
     logmsg(RCOMP_LOG_WARN, "sync failed: HTTP %d", r.status);
+    if (r.status >= 400 && r.status < 500 && r.status != 429) resp_ack(); /* would be rejected again */
   }
   reply_free(&r);
   rc_buf_free(&b);
+}
+
+static void do_ping(void) {
+  rc_buf b;
+  reply r;
+  G.ping_now = 0;
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"device_token\":");
+  rc_buf_json_str(&b, G.token);
+  rc_buf_printf(&b, ",\"playing\":%s", G.playing ? "true" : "false");
+  emit_responses(&b);
+  rc_buf_putc(&b, '}');
+  rc_unlock(&MU);
+  do_post("/api/v1/device/ping", b.p, b.len, &r);
+  rc_buf_free(&b);
+  rc_lock(&MU);
+  int64_t now = rc_mono_ms();
+  G.online = r.status > 0;
+  if (r.status == 401) {
+    drop_token_locked("unpaired by server");
+    logmsg(RCOMP_LOG_WARN, "device token rejected, unpaired");
+  } else if (r.ok) {
+    G.pfail = 0;
+    resp_ack();
+    process_live(r.json);
+  } else {
+    G.pfail++;
+    G.next_ping_at = now + backoff_ms_for(G.pfail);
+    set_error("ping failed (HTTP %d)", r.status);
+    logmsg(RCOMP_LOG_WARN, "ping failed: HTTP %d", r.status);
+    if (r.status >= 400 && r.status < 500 && r.status != 429) resp_ack();
+  }
+  reply_free(&r);
 }
 
 static int find_ready(void) {
@@ -813,6 +1166,10 @@ static void do_upload(int idx) {
   rc_buf_json_str(&b, s.trigger);
   rc_buf_puts(&b, ",\"caption\":");
   rc_buf_json_str(&b, s.caption);
+  if (s.variant[0]) {
+    rc_buf_puts(&b, ",\"variant\":");
+    rc_buf_json_str(&b, s.variant);
+  }
   rc_buf_puts(&b, ",\"taken_at\":");
   rc_buf_json_i64(&b, s.taken_at);
   rc_buf_printf(&b, ",\"mime\":\"image/jpeg\",\"width\":%d,\"height\":%d,\"data\":\"", s.w, s.h);
@@ -839,12 +1196,16 @@ static void do_upload(int idx) {
   if (r.status == 401) {
     drop_token_locked("unpaired by server");
   } else if (r.ok) {
-    int i = item_find(id);
+    int i;
+    sreq_complete(id, rj_str(r.json, "id", ""));
+    i = item_find(id);
     if (i >= 0) item_remove(i);
     G.next_upload_at = now + RC_SHOT_GAP_MS;
     logmsg(RCOMP_LOG_DEBUG, "screenshot uploaded");
   } else if (r.status == 400 || r.status == 403 || r.status == 404 || r.status == 413) {
-    int i = item_find(id);
+    int i;
+    sreq_item_gone(id, "rejected");
+    i = item_find(id);
     if (i >= 0) item_remove(i);
     set_error("screenshot rejected (HTTP %d)", r.status);
     logmsg(RCOMP_LOG_WARN, "screenshot rejected: HTTP %d", r.status);
@@ -894,8 +1255,13 @@ static void worker_main(void* arg) {
       continue;
     }
     if (G.token[0]) {
+      sreq_expire(now);
       if (now >= G.next_sync_at && (G.need_full || G.dirty)) {
         do_sync(0);
+        continue;
+      }
+      if (now >= G.next_ping_at || (G.ping_now && !G.pfail)) {
+        do_ping();
         continue;
       }
       if (now >= G.next_upload_at && (idx = find_ready()) >= 0) {
@@ -922,6 +1288,7 @@ static void worker_main(void* arg) {
       free(G.q[i].rgb);
     }
     free(G.cats.p); free(G.mdefs.p); free(G.sdefs.p); free(G.adefs.p);
+    for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
     free(G.ms.p); free(G.stats.p); free(G.achs.p);
     G.inited = 0;
   }
@@ -931,6 +1298,7 @@ static void worker_main(void* arg) {
 /* ---- public API ---- */
 
 int rcomp_abi_version(void) { return RCOMP_ABI_VERSION; }
+int rcomp_abi_minor(void) { return RCOMP_ABI_MINOR; }
 const rcomp_transport* rcomp_builtin_transport(void) { return rc_builtin_transport(); }
 
 int rcomp_init(const rcomp_config* cfg) {
@@ -975,6 +1343,8 @@ int rcomp_init(const rcomp_config* cfg) {
   G.last_shot[0] = G.last_shot[1] = -1000000;
   G.next_item_id = 1;
   G.need_full = 1;
+  G.playing = 1;
+  G.next_ping_ms = RC_PING_DEFAULT_S * 1000;
 
   if (c.data_dir && *c.data_dir && strlen(c.data_dir) < sizeof(G.data_dir) - 20) {
     cpy(G.data_dir, sizeof(G.data_dir), c.data_dir);
@@ -996,7 +1366,7 @@ int rcomp_init(const rcomp_config* cfg) {
   }
   if (G.token[0]) {
     G.pair_state = RCOMP_PAIR_PAIRED;
-    G.next_sync_at = rc_mono_ms() + 2000; /* give the host time to define and set state */
+    G.next_sync_at = G.next_ping_at = rc_mono_ms() + 2000; /* give the host time to define and set state */
   }
   if (G.persist) {
     rc_shot shots[RC_SPOOL_MAX];
@@ -1016,6 +1386,7 @@ int rcomp_init(const rcomp_config* cfg) {
   G.inited = 1;
   if (rc_thread_start(&G.th, worker_main, NULL) != 0) {
     for (int i = 0; i < G.nq; i++) free(G.q[i].s.jpg);
+    for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
     free(G.ms.p); free(G.stats.p); free(G.achs.p);
     memset(&G, 0, sizeof(G));
     rc_unlock(&MU);
@@ -1055,7 +1426,8 @@ void rcomp_shutdown(void) {
     free(G.q[i].rgb);
   }
   free(G.cats.p); free(G.mdefs.p); free(G.sdefs.p); free(G.adefs.p);
-  free(G.ms.p); free(G.stats.p); free(G.achs.p);
+  for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
+    free(G.ms.p); free(G.stats.p); free(G.achs.p);
   memset(&G, 0, sizeof(G));
   rc_unlock(&MU);
 }
@@ -1114,6 +1486,8 @@ int rcomp_unpair(void) {
   G.unpair_req = 1;
   G.token[0] = 0;
   G.user_name[0] = 0;
+  G.live = 0;
+  sreq_fail_all("unpaired");
   G.pair_state = RCOMP_PAIR_NONE;
   G.persist_req = 1;
   rc_cond_broadcast(&CV);
@@ -1329,13 +1703,13 @@ int rcomp_set_session_label(const char* label) {
 
 /* screenshots */
 
-static int shot_gap_ms(int kind) { return kind == RCOMP_SHOT_AUTO ? 30000 : 5000; }
-
-/* Lock held. */
-static int shot_rate_ok(int kind, int64_t now) { return now - G.last_shot[kind] >= shot_gap_ms(kind); }
-
 int rcomp_request_screenshot(int kind, const char* trigger, const char* caption) {
+  return rcomp_request_screenshot_ex(kind, trigger, caption, NULL);
+}
+
+int rcomp_request_screenshot_ex(int kind, const char* trigger, const char* caption, const char* variant) {
   if (kind != RCOMP_SHOT_MANUAL && kind != RCOMP_SHOT_AUTO) return RCOMP_ERR_ARG;
+  if (!valid_variant(variant)) return RCOMP_ERR_ARG;
   ENTER(RCOMP_ERR_STATE)
   int64_t now = rc_mono_ms();
   int rc = RCOMP_OK;
@@ -1347,6 +1721,8 @@ int rcomp_request_screenshot(int kind, const char* trigger, const char* caption)
     r->kind = kind;
     cpy(r->trigger, sizeof(r->trigger), trigger);
     cpy(r->caption, sizeof(r->caption), caption);
+    cpy(r->variant, sizeof(r->variant), variant);
+    r->req_id[0] = 0;
     G.last_shot[kind] = now;
   }
   rc_unlock(&MU);
@@ -1354,6 +1730,11 @@ int rcomp_request_screenshot(int kind, const char* trigger, const char* caption)
 }
 
 int rcomp_poll_capture_request(int* kind, char* trigger, size_t tlen, char* caption, size_t clen) {
+  return rcomp_poll_capture_request_ex(kind, trigger, tlen, caption, clen, NULL, 0);
+}
+
+int rcomp_poll_capture_request_ex(int* kind, char* trigger, size_t tlen, char* caption, size_t clen,
+                                  char* variant, size_t vlen) {
   ENTER(0)
   if (!G.ncreq) {
     rc_unlock(&MU);
@@ -1363,20 +1744,29 @@ int rcomp_poll_capture_request(int* kind, char* trigger, size_t tlen, char* capt
   memmove(&G.creq[0], &G.creq[1], (size_t)(G.ncreq - 1) * sizeof(creq_t));
   G.ncreq--;
   G.grants[r.kind]++;
+  for (int i = 0; i < G.nsreq && r.req_id[0]; i++)
+    if (strcmp(G.sreq[i].id, r.req_id) == 0 && G.sreq[i].state == SREQ_WAIT) G.sreq[i].state = SREQ_GRANTED;
   rc_unlock(&MU);
   if (kind) *kind = r.kind;
   if (trigger && tlen) cpy(trigger, tlen, r.trigger);
   if (caption && clen) cpy(caption, clen, r.caption);
+  if (variant && vlen) cpy(variant, vlen, r.variant);
   return 1;
 }
 
 int rcomp_submit_screenshot_rgba(const uint8_t* rgba, int w, int h, int stride, int kind, const char* trigger,
                                  const char* caption) {
+  return rcomp_submit_screenshot_rgba_ex(rgba, w, h, stride, kind, trigger, caption, NULL);
+}
+
+int rcomp_submit_screenshot_rgba_ex(const uint8_t* rgba, int w, int h, int stride, int kind, const char* trigger,
+                                    const char* caption, const char* variant) {
   int ow, oh, max_dim, rc;
   uint8_t* rgb;
   long long pitch = stride < 0 ? -(long long)stride : stride;
   if (!rgba || w <= 0 || h <= 0 || pitch < (long long)w * 4 || w > 16384 || h > 16384) return RCOMP_ERR_ARG;
   if (kind != RCOMP_SHOT_MANUAL && kind != RCOMP_SHOT_AUTO) return RCOMP_ERR_ARG;
+  if (!valid_variant(variant)) return RCOMP_ERR_ARG;
   ENTER(RCOMP_ERR_STATE)
   if (!G.token[0]) {
     rc_unlock(&MU);
@@ -1430,7 +1820,16 @@ int rcomp_submit_screenshot_rgba(const uint8_t* rgba, int w, int h, int stride, 
     it->s.kind = kind;
     cpy(it->s.trigger, sizeof(it->s.trigger), trigger);
     cpy(it->s.caption, sizeof(it->s.caption), caption);
+    cpy(it->s.variant, sizeof(it->s.variant), variant);
     it->s.taken_at = rc_unix_time();
+    /* A capture the library asked for on behalf of a request: answer when uploaded. */
+    if (kind == RCOMP_SHOT_MANUAL && trigger && strcmp(trigger, "remote") == 0)
+      for (int i = 0; i < G.nsreq; i++)
+        if (G.sreq[i].state == SREQ_GRANTED && strcmp(G.sreq[i].variant, it->s.variant) == 0) {
+          G.sreq[i].state = SREQ_SUBMITTED;
+          G.sreq[i].item_id = it->id;
+          break;
+        }
   }
   rc_cond_broadcast(&CV);
   rc_unlock(&MU);
@@ -1464,4 +1863,71 @@ int rcomp_get_status(rcomp_status* out) {
   snprintf(out->last_error, sizeof(out->last_error), "%s", G.last_error);
   rc_unlock(&MU);
   return RCOMP_OK;
+}
+
+/* ---- presence and requests ---- */
+
+int rcomp_set_playing(int playing) {
+  ENTER(RCOMP_ERR_STATE)
+  playing = playing != 0;
+  if (G.playing != playing) {
+    G.playing = playing;
+    G.ping_now = 1;
+    rc_cond_broadcast(&CV);
+  }
+  if (G.sess.playing != playing) { /* keep sync's session in step */
+    G.sess.playing = playing;
+    G.sess_set = 1;
+    G.dirty = 1;
+  }
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_get_live(int* live, int* playing) {
+  ENTER(RCOMP_ERR_STATE)
+  if (live) *live = G.live;
+  if (playing) *playing = G.playing;
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_set_request_handler(const char* type, rcomp_request_fn fn, void* user) {
+  int rc = RCOMP_OK, i;
+  if (!valid_id(type) || strlen(type) > 32) return RCOMP_ERR_ARG;
+  rc_lock(&MU);
+  for (i = 0; i < NHND; i++)
+    if (strcmp(HND[i].type, type) == 0) break;
+  if (!fn) {
+    if (i < NHND) {
+      memmove(&HND[i], &HND[i + 1], (size_t)(NHND - i - 1) * sizeof(handler_t));
+      NHND--;
+    }
+  } else if (i < NHND || NHND < RC_MAX_HANDLERS) {
+    if (i == NHND) NHND++;
+    snprintf(HND[i].type, sizeof(HND[i].type), "%s", type);
+    HND[i].fn = fn;
+    HND[i].user = user;
+  } else {
+    rc = RCOMP_ERR_LIMIT;
+  }
+  rc_unlock(&MU);
+  return rc;
+}
+
+int rcomp_respond(const char* request_id, int ok, const char* data_json) {
+  size_t n;
+  int rc;
+  if (!request_id || !*request_id || strlen(request_id) >= sizeof(((resp_t*)0)->id)) return RCOMP_ERR_ARG;
+  if (!data_json) data_json = "null";
+  n = strlen(data_json);
+  if (n <= RC_RESP_MAX_DATA) {
+    rj* v = rj_parse(data_json, n);
+    if (!v) return RCOMP_ERR_ARG;
+    rj_free(v);
+  }
+  ENTER(RCOMP_ERR_STATE)
+  rc = respond_locked(request_id, ok, data_json, n);
+  rc_unlock(&MU);
+  return rc;
 }

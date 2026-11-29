@@ -18,6 +18,8 @@ int rc_spool_write(const char* dir, const rc_shot* s, unsigned seq, char* path_o
   rc_buf_json_str(&b, s->trigger);
   rc_buf_puts(&b, ",\"caption\":");
   rc_buf_json_str(&b, s->caption);
+  rc_buf_puts(&b, ",\"variant\":");
+  rc_buf_json_str(&b, s->variant);
   rc_buf_puts(&b, ",\"taken_at\":");
   rc_buf_json_i64(&b, s->taken_at);
   rc_buf_printf(&b, ",\"w\":%d,\"h\":%d}\n", s->w, s->h);
@@ -56,6 +58,7 @@ static int load_one(const char* path, rc_shot* s) {
   s->kind = (int)rj_int(h, "kind", 0);
   snprintf(s->trigger, sizeof(s->trigger), "%s", rj_str(h, "trigger", ""));
   snprintf(s->caption, sizeof(s->caption), "%s", rj_str(h, "caption", ""));
+  snprintf(s->variant, sizeof(s->variant), "%s", rj_str(h, "variant", ""));
   s->taken_at = rj_int(h, "taken_at", 0);
   s->w = (int)rj_int(h, "w", 0);
   s->h = (int)rj_int(h, "h", 0);

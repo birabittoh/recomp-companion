@@ -398,6 +398,31 @@ rj* rj_parse(const char* text, size_t len) {
   return root;
 }
 
+void rj_dump(const rj* v, rc_buf* b) {
+  switch (v ? v->t : RJ_NULL) {
+    case RJ_BOOL: rc_buf_puts(b, v->b ? "true" : "false"); break;
+    case RJ_NUM:
+      if (v->is_int) rc_buf_json_i64(b, v->i);
+      else rc_buf_json_f64(b, v->num);
+      break;
+    case RJ_STR: rc_buf_json_str(b, v->s); break;
+    case RJ_ARR:
+    case RJ_OBJ:
+      rc_buf_putc(b, v->t == RJ_ARR ? '[' : '{');
+      for (size_t i = 0; i < v->n; i++) {
+        if (i) rc_buf_putc(b, ',');
+        if (v->t == RJ_OBJ) {
+          rc_buf_json_str(b, v->kids[i].key);
+          rc_buf_putc(b, ':');
+        }
+        rj_dump(&v->kids[i], b);
+      }
+      rc_buf_putc(b, v->t == RJ_ARR ? ']' : '}');
+      break;
+    default: rc_buf_puts(b, "null"); break;
+  }
+}
+
 const rj* rj_get(const rj* obj, const char* key) {
   if (!obj || obj->t != RJ_OBJ) return NULL;
   for (size_t i = 0; i < obj->n; i++)
