@@ -57,6 +57,8 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
   if (info.width !== w || info.height !== h) throw new HttpError(400, "bad_dimensions");
 
   const trig = typeof b.trigger === "string" ? b.trigger.slice(0, 64) : "";
+  // What was captured, e.g. "full" or "no_ui" (a renderer can skip UI layers).
+  const variant = typeof b.variant === "string" && /^[a-z0-9_.-]{1,32}$/.test(b.variant) ? b.variant : "";
   const caption = typeof b.caption === "string" ? b.caption.slice(0, 256) : "";
   const takenRaw = Number(b.taken_at);
   const taken = Number.isFinite(takenRaw) && takenRaw > 0 ? Math.floor(takenRaw) : nowS(c);
@@ -101,10 +103,10 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
     const seq = (c.db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM screenshots").get() as { s: number }).s;
     c.db
       .prepare(
-        `INSERT INTO screenshots (id, user_id, game_id, device_id, kind, trig, caption, taken_at, created_at, mime, width, height, bytes, blob_key, seq)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO screenshots (id, user_id, game_id, device_id, kind, trig, variant, caption, taken_at, created_at, mime, width, height, bytes, blob_key, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, d.user_id, d.game_id, d.id, kind, trig, caption, taken, nowS(c), mime, info.width, info.height, buf.length, key, seq);
+      .run(id, d.user_id, d.game_id, d.id, kind, trig, variant, caption, taken, nowS(c), mime, info.width, info.height, buf.length, key, seq);
   } catch (e) {
     await dropBlob(c, key);
     throw e;

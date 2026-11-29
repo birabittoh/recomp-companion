@@ -7,6 +7,7 @@ import {
 import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
 import { mergeCatalogue, publicState, redact, summarize } from "./state.js";
 import { deleteShotRows } from "./shots.js";
+import { presence } from "./live.js";
 
 const safeNext = (n: unknown): string => (typeof n === "string" && /^\/(?![/\\])/.test(n) && n.length < 512 ? n : "/");
 
@@ -209,6 +210,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       .all(u.id, u.id, u.id) as { game_id: string; last_seen: number }[];
     const games = rows.map((r) => ({
       game_id: r.game_id, title: gameTitle(r.game_id), icon: packIcon(r.game_id), last_seen: r.last_seen, ...gameView(u.id, r.game_id).summary,
+      online: presence(c, u.id, r.game_id).online, playing: presence(c, u.id, r.game_id).playing,
     }));
     games.sort((a, b) => b.last_seen - a.last_seen);
     return h.json({ ok: true, games });
@@ -222,6 +224,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       .prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL UNION SELECT 1 FROM game_state WHERE user_id = ? AND game_id = ?")
       .get(u.id, gid, u.id, gid);
     if (!known) throw new HttpError(404, "not_found");
+    c.watch.set(`${u.id}:${gid}`, c.now());
     const q = h.req.query("spoilers");
     const spoilers = q === undefined ? settingsOf(u.id).spoilers : q === "1" || q === "true";
     const { pack, state, cat, summary } = gameView(u.id, gid);
@@ -233,6 +236,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       catalogue: spoilers ? cat : redact(cat, state),
       state: publicState(state),
       summary,
+      presence: presence(c, u.id, gid),
     });
   });
 
@@ -241,12 +245,12 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const rows = c.db
       .prepare("SELECT * FROM screenshots WHERE user_id = ? AND game_id = ? ORDER BY taken_at DESC, seq DESC")
       .all(u.id, h.req.param("game_id")) as unknown as {
-      id: string; kind: string; caption: string; trig: string; taken_at: number; width: number; height: number; bytes: number; blob_key: string;
+      id: string; kind: string; caption: string; trig: string; variant: string; taken_at: number; width: number; height: number; bytes: number; blob_key: string;
     }[];
-    const screenshots: { id: string; kind: string; caption: string; trigger: string; taken_at: number; width: number; height: number; bytes: number; url: string }[] = [];
+    const screenshots: { id: string; kind: string; caption: string; trigger: string; variant: string; taken_at: number; width: number; height: number; bytes: number; url: string }[] = [];
     for (const r of rows) {
       const url = (await c.blobs.signedGetUrl(r.blob_key)) ?? `/api/v1/screenshots/${r.id}/raw`;
-      screenshots.push({ id: r.id, kind: r.kind, caption: r.caption, trigger: r.trig, taken_at: r.taken_at, width: r.width, height: r.height, bytes: r.bytes, url });
+      screenshots.push({ id: r.id, kind: r.kind, caption: r.caption, trigger: r.trig, variant: r.variant, taken_at: r.taken_at, width: r.width, height: r.height, bytes: r.bytes, url });
     }
     const n = (kind: string): number => screenshots.filter((s) => s.kind === kind).length;
     const bytes = (c.db.prepare("SELECT COALESCE(SUM(bytes), 0) AS n FROM screenshots WHERE user_id = ?").get(u.id) as { n: number }).n;

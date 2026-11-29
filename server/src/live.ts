@@ -1,0 +1,116 @@
+import type { Context, Hono } from "hono";
+import { type Ctx, type DeviceRow, authDevice, nowS, readJson, requireUser } from "./ctx.js";
+import { HttpError, ID_RE, randomHex } from "./util.js";
+import type { StateDoc } from "./state.js";
+
+export const REQUEST_TTL_S = 60;
+const ONLINE_S = 90;
+const MAX_PENDING = 10;
+const MAX_RESULT_BYTES = 4096;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+export interface Presence {
+  online: boolean;
+  playing: boolean;
+  last_seen: number;
+}
+
+/** online = some device of the user talked to us recently; playing = it also says so. */
+export function presence(c: Ctx, userId: string, gameId: string): Presence {
+  const rows = c.db
+    .prepare("SELECT last_seen, state FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL")
+    .all(userId, gameId) as { last_seen: number; state: string }[];
+  const t = nowS(c);
+  let last = 0;
+  let playing = false;
+  for (const r of rows) {
+    last = Math.max(last, r.last_seen);
+    if (t - r.last_seen <= ONLINE_S && (JSON.parse(r.state) as StateDoc).session?.playing) playing = true;
+  }
+  return { online: t - last <= ONLINE_S && last > 0, playing, last_seen: last };
+}
+
+/** Marks pending requests as sent to this device and returns them. */
+function takeRequests(c: Ctx, d: DeviceRow): { id: string; type: string; params: unknown }[] {
+  const t = nowS(c);
+  const rows = c.db
+    .prepare("SELECT id, type, params FROM requests WHERE user_id = ? AND game_id = ? AND status = 'pending' AND created_at > ? ORDER BY created_at LIMIT 10")
+    .all(d.user_id, d.game_id, t - REQUEST_TTL_S) as { id: string; type: string; params: string }[];
+  for (const r of rows) c.db.prepare("UPDATE requests SET status = 'sent', device_id = ? WHERE id = ?").run(d.id, r.id);
+  return rows.map((r) => ({ id: r.id, type: r.type, params: JSON.parse(r.params) }));
+}
+
+/** Stores responses the game sent for requests assigned to it. */
+export function storeResponses(c: Ctx, d: DeviceRow, v: unknown): void {
+  if (v === undefined) return;
+  if (!Array.isArray(v) || v.length > 10) throw new HttpError(400, "bad_request");
+  for (const r of v) {
+    if (!isObj(r) || typeof r.id !== "string") throw new HttpError(400, "bad_request");
+    const body = JSON.stringify({ ok: r.ok !== false, data: r.data ?? null });
+    if (body.length > MAX_RESULT_BYTES) throw new HttpError(413, "too_large");
+    c.db
+      .prepare("UPDATE requests SET status = 'done', result = ? WHERE id = ? AND device_id = ? AND status = 'sent'")
+      .run(body, r.id, d.id);
+  }
+}
+
+/** Fast polling while a viewer is watching or a request waits, slow heartbeat otherwise. */
+export function pollHint(c: Ctx, d: DeviceRow): { live: boolean; next_ping_in: number } {
+  const watched = c.now() - (c.watch.get(`${d.user_id}:${d.game_id}`) ?? 0) < 60_000;
+  const pending = c.db
+    .prepare("SELECT 1 FROM requests WHERE user_id = ? AND game_id = ? AND status IN ('pending','sent') AND created_at > ?")
+    .get(d.user_id, d.game_id, nowS(c) - REQUEST_TTL_S);
+  const live = watched || !!pending;
+  return { live, next_ping_in: live ? 3 : 30 };
+}
+
+export function pendingFor(c: Ctx, d: DeviceRow) {
+  return { requests: takeRequests(c, d), ...pollHint(c, d) };
+}
+
+export function registerLive(app: Hono, c: Ctx): void {
+  // Lightweight heartbeat from the client's worker thread: presence, requests in, responses out.
+  app.post("/api/v1/device/ping", async (h: Context) => {
+    const b = await readJson(h);
+    const d = authDevice(c, h, b);
+    if (typeof b.playing === "boolean") {
+      const st = JSON.parse(d.state) as StateDoc;
+      st.session = { ...(st.session ?? { playing: false, t: 0 }), playing: b.playing, t: nowS(c) };
+      c.db.prepare("UPDATE devices SET state = ? WHERE id = ?").run(JSON.stringify(st), d.id);
+    }
+    storeResponses(c, d, b.responses);
+    return h.json({ ok: true, ...pendingFor(c, d) });
+  });
+
+  app.post("/api/v1/games/:game_id/requests", async (h) => {
+    const u = await requireUser(c, h);
+    const gid = h.req.param("game_id");
+    const b = await readJson(h);
+    if (typeof b.type !== "string" || !ID_RE.test(b.type) || b.type.length > 32) throw new HttpError(400, "bad_type");
+    const params = b.params === undefined ? {} : b.params;
+    if (!isObj(params) || JSON.stringify(params).length > 1024) throw new HttpError(400, "bad_request");
+    if (!c.limiter.allow(`req:${u.id}`, 30)) throw new HttpError(429, "rate_limited");
+    const t = nowS(c);
+    const pend = (c.db.prepare("SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND status IN ('pending','sent') AND created_at > ?").get(u.id, t - REQUEST_TTL_S) as { n: number }).n;
+    if (pend >= MAX_PENDING) throw new HttpError(429, "too_many_pending");
+    const dev = c.db.prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL").get(u.id, gid);
+    if (!dev) throw new HttpError(404, "not_found");
+    if (!presence(c, u.id, gid).online) throw new HttpError(409, "offline");
+    const id = `r_${randomHex(8)}`;
+    c.db.prepare("INSERT INTO requests (id, user_id, game_id, type, params, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, u.id, gid, b.type, JSON.stringify(params), t);
+    c.watch.set(`${u.id}:${gid}`, c.now());
+    return h.json({ ok: true, id, expires_in: REQUEST_TTL_S });
+  });
+
+  app.get("/api/v1/games/:game_id/requests/:id", async (h) => {
+    const u = await requireUser(c, h);
+    const r = c.db.prepare("SELECT type, status, result, created_at FROM requests WHERE id = ? AND user_id = ? AND game_id = ?").get(h.req.param("id"), u.id, h.req.param("game_id")) as
+      | { type: string; status: string; result: string | null; created_at: number }
+      | undefined;
+    if (!r) throw new HttpError(404, "not_found");
+    if (r.status === "done") return h.json({ ok: true, status: "done", type: r.type, ...JSON.parse(r.result ?? "{}") });
+    const expired = nowS(c) - r.created_at > REQUEST_TTL_S;
+    return h.json({ ok: true, status: expired ? "expired" : r.status === "sent" ? "sent" : "pending", type: r.type });
+  });
+}

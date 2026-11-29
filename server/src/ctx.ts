@@ -24,6 +24,8 @@ export interface Ctx {
   limiter: RateLimiter;
   secret: string;
   log: (level: "info" | "warn" | "error", msg: string) => void;
+  /** user:game -> last time a PWA viewed it (ms); makes devices ping faster. */
+  watch: Map<string, number>;
 }
 
 export const nowS = (c: Ctx): number => Math.floor(c.now() / 1000);

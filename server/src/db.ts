@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS screenshots (
   device_id TEXT,
   kind TEXT NOT NULL,
   trig TEXT NOT NULL DEFAULT '',
+  variant TEXT NOT NULL DEFAULT '',
   caption TEXT NOT NULL DEFAULT '',
   taken_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
@@ -66,6 +67,18 @@ CREATE TABLE IF NOT EXISTS screenshots (
   blob_key TEXT NOT NULL UNIQUE,
   seq INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS requests (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  device_id TEXT,
+  type TEXT NOT NULL,
+  params TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'pending',
+  result TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS requests_user ON requests(user_id, game_id, status);
 CREATE INDEX IF NOT EXISTS shots_user ON screenshots(user_id, game_id, kind, seq);
 `;
 
@@ -75,6 +88,8 @@ export function openDb(dataDir: string): DatabaseSync {
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA);
   const cols = db.prepare("PRAGMA table_info(users)").all() as { name: string }[];
+  const sc = db.prepare("PRAGMA table_info(screenshots)").all() as { name: string }[];
+  if (!sc.some((c) => c.name === "variant")) db.exec("ALTER TABLE screenshots ADD COLUMN variant TEXT NOT NULL DEFAULT ''");
   if (!cols.some((c) => c.name === "settings")) db.exec("ALTER TABLE users ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'");
   return db;
 }

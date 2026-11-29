@@ -15,6 +15,7 @@ import { type Ctx, resolveSecret } from "./ctx.js";
 import { HttpError, RateLimiter } from "./util.js";
 import { registerDevice } from "./device.js";
 import { registerWeb } from "./web.js";
+import { registerLive } from "./live.js";
 import { sweepOrphans } from "./shots.js";
 
 export interface AppDeps {
@@ -48,6 +49,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
     limiter: new RateLimiter(now),
     secret: resolveSecret(cfg),
     log,
+    watch: new Map(),
   };
 
   // SVGs from packs are only ever shown via <img>; sandbox them if opened directly.
@@ -108,6 +110,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   app.get("/healthz", (h) => h.json({ ok: true }));
   registerDevice(app, ctx);
   registerWeb(app, ctx);
+  registerLive(app, ctx);
 
   const rel = (p: string): string => path.relative(process.cwd(), p) || ".";
   // Static caching is applied after the fact so it also covers etag's rewritten responses.
@@ -148,6 +151,8 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   const maintenance = (): void => {
     const t = Math.floor(now() / 1000);
     ctx.limiter.prune();
+    for (const [k, v] of ctx.watch) if (now() - v > 120_000) ctx.watch.delete(k);
+    ctx.db.prepare("DELETE FROM requests WHERE created_at < ?").run(t - 600);
     ctx.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(t);
     ctx.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NULL").run(t - 60);
     // A claimed pair whose token was never fetched within a day is abandoned.

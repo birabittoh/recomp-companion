@@ -90,6 +90,32 @@ Secret milestones and achievements keep their `id` (the PWA keys state by
 it) but lose title and description until done, so pick opaque ids for them in
 a pack.
 
+## Presence, requests and live data
+
+All traffic is initiated by the game, so nothing blocks the game thread: the
+client's worker thread does every call, and the game only exposes cheap
+snapshot callbacks.
+
+* `POST /api/v1/device/ping {device_token, playing?, responses?}` is the
+  heartbeat. It returns `{ok, requests, live, next_ping_in}`: `next_ping_in` is
+  30 s normally and 3 s while a PWA is viewing the game or a request is waiting
+  (`live: true`), so an unwatched game costs almost nothing. `sync` also accepts
+  `responses` and returns `requests`, `live` and `next_ping_in`.
+* Presence: `GET /api/v1/games/:id` has `presence: {online, playing, last_seen}`
+  and the games list has `online` and `playing`. `online` means a device
+  contacted the server in the last 90 s; `playing` also needs `playing: true`.
+* Active queries: `POST /api/v1/games/:id/requests {type, params?}` queues a
+  request (`type` matches `^[a-z0-9_.:-]{1,32}$`, params up to 1 KiB; 409
+  `offline` if no device is online) and returns `{id, expires_in: 60}`. The game
+  gets it as `{id, type, params}` in its next ping or sync reply and answers
+  with `responses: [{id, ok?, data}]` (data up to 4 KiB).
+  `GET /api/v1/games/:id/requests/:rid` returns `status` of `pending`, `sent`,
+  `done` (with `ok` and `data`) or `expired`. Request types are defined by the
+  game, e.g. `location`, `state`, or `screenshot` with `params.variant`.
+* Screenshots take an optional `variant` string (for example `full` or
+  `no_ui`, as produced by a renderer that can skip UI layers) which is stored and
+  returned in the screenshot list.
+
 ## Storage budget
 
 Defaults per user: 12 auto + 12 manual screenshots per game, at most 160 KiB

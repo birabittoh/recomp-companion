@@ -6,6 +6,7 @@ import {
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
 import { emptyState, type AS, type Defs, type MS, type StateDoc } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
+import { pendingFor, storeResponses } from "./live.js";
 import type { Entry } from "./packs.js";
 
 const PAIR_TTL_S = 600;
@@ -205,7 +206,8 @@ export function registerDevice(app: Hono, c: Ctx): void {
         .run(JSON.stringify(next), t, str(b.game_version, 32) || d.game_version, d.id);
       if (defs) saveBase(c, d.user_id, d.game_id, undefined, mergeDefs(loadBase(c, d.user_id, d.game_id).defs, defs));
     });
-    return h.json({ ok: true, next_sync_in: 15, screenshots: shotQuota(c, d.user_id, d.game_id) });
+    storeResponses(c, d, b.responses);
+    return h.json({ ok: true, next_sync_in: 15, screenshots: shotQuota(c, d.user_id, d.game_id), ...pendingFor(c, d) });
   });
 
   app.post("/api/v1/device/screenshot", async (h) => {
