@@ -1,0 +1,155 @@
+// Fictional game used to develop the UI without the real server.
+import type {
+  Achievement, Category, GameMap, GameState, Milestone, Pack, Shot, Stat,
+} from "../src/types";
+
+export const GAME_ID = "lumenquest";
+
+const rnd = (() => {
+  let s = 7;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+})();
+
+const categories: Category[] = [
+  { id: "story", title: "Story", order: 0 },
+  { id: "dungeons", title: "Dungeons", order: 1 },
+  { id: "collect", title: "Collection", order: 2 },
+  { id: "secrets", title: "Secrets", order: 3 },
+];
+
+const milestones: Milestone[] = [];
+const add = (m: Milestone) => milestones.push(m);
+["The Sleeping Lamp", "Crossing the Glass Fields", "Harbour of Echoes", "The Hollow Choir", "Ember Gate", "Final Dawn"].forEach(
+  (t, i) =>
+    add({
+      id: `story_${i + 1}`,
+      title: t,
+      description: `Chapter ${i + 1} of the main story.`,
+      category: "story",
+      order: i,
+      marker: { map_id: "world", x: 300 + i * 260, y: 300 + (i % 3) * 420 },
+    }),
+);
+["Moss Cellar", "Tidewater Keep", "Clockwork Vault", "The Underlight"].forEach((t, i) =>
+  add({
+    id: `dungeon_${i + 1}`,
+    title: `Clear ${t}`,
+    category: "dungeons",
+    order: i,
+    marker: { map_id: i === 3 ? "cave" : "world", x: 400 + i * 380, y: i === 3 ? 600 : 1500 },
+  }),
+);
+add({ id: "pieces", title: "Collect Lumen Shards", description: "Shards are hidden everywhere.", category: "collect", total: 48, order: 0 });
+add({ id: "recipes", title: "Learn every recipe", category: "collect", total: 24, order: 1 });
+add({ id: "fish", title: "Catch every fish", category: "collect", total: 16, order: 2 });
+add({ id: "hats", title: "Wear all the hats", category: "collect", total: 9, order: 3 });
+for (let i = 1; i <= 5; i++) {
+  add({
+    id: `secret_${i}`,
+    title: ["The Moonlit Dance", "Talk to the Old Fisher", "Find the Seventh Door", "Ring every bell", "Befriend the fox"][i - 1],
+    description: "You were not supposed to find this.",
+    category: "secrets",
+    secret: true,
+    order: i,
+    marker: { map_id: "world", x: 200 + rnd() * 1600, y: 200 + rnd() * 1600 },
+  });
+}
+
+const stats: Stat[] = [
+  { id: "play_time", title: "Play time", unit: "seconds", category: "general", order: 0 },
+  { id: "gold", title: "Gold", unit: "currency", category: "general", order: 1 },
+  { id: "steps", title: "Distance travelled", unit: "distance", category: "general", order: 2 },
+  { id: "battles", title: "Battles won", unit: "count", category: "combat", order: 0 },
+  { id: "accuracy", title: "Hit rate", unit: "percent", category: "combat", order: 1 },
+  { id: "luck", title: "Luck factor", unit: "raw", category: "combat", order: 2 },
+];
+
+const achievements: Achievement[] = [
+  { id: "1", title: "First Light", description: "Light the lamp.", gamerscore: 10 },
+  { id: "2", title: "Glass Walker", description: "Cross the Glass Fields.", gamerscore: 15 },
+  { id: "3", title: "Collector", description: "Find 24 shards.", gamerscore: 20 },
+  { id: "4", title: "Chorus", description: "Finish the Hollow Choir.", gamerscore: 25 },
+  { id: "5", title: "Angler", description: "Catch every fish.", gamerscore: 20 },
+  { id: "6", title: "Dawn", description: "Finish the game.", gamerscore: 50 },
+  { id: "7", title: "Hidden Door", description: "Secret.", gamerscore: 30, secret: true },
+  { id: "m1", title: "Hardcore Hat", description: "Wear a hat in the last boss.", gamerscore: 0, source: "mod" },
+];
+
+const maps: GameMap[] = [
+  { id: "world", title: "World", image: "maps/world.svg", width: 2000, height: 2000, markers: [{ id: "inn", title: "Hearth Inn", x: 1000, y: 1000, map_id: "world" }, { id: "port", title: "Harbour", x: 1700, y: 400, map_id: "world" }] },
+  { id: "cave", title: "The Underlight", image: "maps/cave.svg", width: 1200, height: 800, markers: [] },
+];
+
+export const pack: Pack = {
+  schema: 1,
+  id: GAME_ID,
+  title: "Lumen Quest",
+  short_title: "Lumen",
+  icon: "icon.svg",
+  theme: { primary: "#2f8f83", accent: "#ffcf5c", background: "#0b1f24", surface: "#12303a", text: "#e8fbf6", font: "Georgia" },
+  maps,
+};
+
+export const catalogue = { categories, milestones, stats, achievements };
+
+export const initialState = (): GameState => {
+  const done = new Set(["story_1", "story_2", "story_3", "dungeon_1", "dungeon_2", "secret_2"]);
+  const ms: NonNullable<GameState["milestones"]> = {};
+  for (const m of milestones) {
+    if (done.has(m.id)) ms[m.id] = { done: true, at: 1764000000 + Math.floor(rnd() * 400000) };
+  }
+  ms.pieces = { done: false, progress: 29 };
+  ms.recipes = { done: false, progress: 24 };
+  ms.recipes = { done: true, progress: 24, at: 1764300000 };
+  ms.fish = { done: false, progress: 7 };
+  return {
+    milestones: ms,
+    stats: { play_time: 41 * 3600 + 12 * 60 + 9, gold: 128450, steps: 482130, battles: 312, accuracy: 87.35, luck: 1.618 },
+    achievements: { "1": { unlocked: true, at: 1764000100 }, "2": { unlocked: true, at: 1764100100 }, "3": { unlocked: true, at: 1764200100 }, "m1": { unlocked: true, at: 1764250000 } },
+    location: { map_id: "world", x: 1180, y: 860, label: "Glass Fields" },
+    session: { playing: true, label: "Chapter 4" },
+  };
+};
+
+export const initialShots = (): Shot[] => {
+  const now = Math.floor(Date.now() / 1000);
+  return Array.from({ length: 10 }, (_, i) => ({
+    id: `s${i + 1}`,
+    kind: i % 3 === 0 ? "manual" : "auto",
+    caption: i % 3 === 0 ? `Screenshot ${i + 1}` : `Unlocked: ${achievements[i % 6].title}`,
+    trigger: i % 3 === 0 ? null : `achievement:${(i % 6) + 1}`,
+    taken_at: now - i * 5400,
+    width: 960,
+    height: 540,
+    bytes: 60000 + Math.floor(rnd() * 50000),
+    url: `/api/v1/screenshots/s${i + 1}/raw`,
+  }));
+};
+
+export const SHOT_MAX = 12;
+
+const hue = (n: number) => (n * 47) % 360;
+
+export const shotSvg = (id: string, w = 960, h = 540) => {
+  const n = parseInt(id.replace(/\D/g, ""), 10) || 1;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue(n)} 60% 45%)"/><stop offset="1" stop-color="hsl(${hue(n + 4)} 55% 18%)"/></linearGradient></defs>
+<rect width="100%" height="100%" fill="url(#g)"/>
+<circle cx="${200 + n * 60}" cy="180" r="70" fill="#ffe9a8" opacity=".85"/>
+<path d="M0 420 Q240 330 480 410 T960 380 V540 H0Z" fill="#06151a" opacity=".6"/>
+<text x="40" y="500" fill="#fff" font-family="sans-serif" font-size="28" opacity=".8">Lumen Quest ${id}</text></svg>`;
+};
+
+export const mapSvg = (id: string) => {
+  const m = maps.find((x) => x.id === id) ?? maps[0];
+  let grid = "";
+  for (let x = 0; x <= m.width; x += 100) grid += `<path d="M${x} 0V${m.height}" stroke="#ffffff" stroke-opacity=".07"/>`;
+  for (let y = 0; y <= m.height; y += 100) grid += `<path d="M0 ${y}H${m.width}" stroke="#ffffff" stroke-opacity=".07"/>`;
+  const blobs = Array.from({ length: 14 }, (_, i) => {
+    const r = 80 + ((i * 53) % 160);
+    return `<circle cx="${(i * 397) % m.width}" cy="${(i * 211) % m.height}" r="${r}" fill="hsl(${id === "cave" ? 260 : 165} 35% ${18 + (i % 4) * 4}%)"/>`;
+  }).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${m.width}" height="${m.height}" viewBox="0 0 ${m.width} ${m.height}"><rect width="100%" height="100%" fill="#0f2a2e"/>${blobs}${grid}<text x="30" y="60" font-size="40" fill="#fff" opacity=".4" font-family="sans-serif">${m.title}</text></svg>`;
+};
+
+export const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#12303a"/><path d="M32 10l6 16 16 6-16 6-6 16-6-16-16-6 16-6z" fill="#ffcf5c"/></svg>`;
