@@ -18,6 +18,7 @@ type Step =
 const MESSAGES: Record<string, string> = {
   not_found: "That code is not valid any more. Ask the game for a new one.",
   expired: "That code has expired. Ask the game for a new one.",
+  bad_code: "That does not look like a pairing code.",
   already_claimed: "That code was already used.",
 };
 

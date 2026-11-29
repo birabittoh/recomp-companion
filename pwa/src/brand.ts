@@ -5,6 +5,7 @@ export interface PublicBrand {
   default_game_id?: string;
   landing: { title?: string; tagline?: string; body?: string; login_label?: string };
   font_family?: string;
+  font_body_family?: string;
 }
 
 declare const __BRAND__: PublicBrand | undefined;

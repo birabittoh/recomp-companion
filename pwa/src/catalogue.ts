@@ -16,6 +16,10 @@ export interface Group<T> {
 const byOrder = <T extends { order?: number; title?: string | null; id: string }>(a: T, b: T) =>
   (a.order ?? 0) - (b.order ?? 0) || (a.title ?? a.id).localeCompare(b.title ?? b.id);
 
+/** The server sends secrets as a bare "Secret" stub unless spoilers are on. */
+const redacted = (e: { title?: string | null; description?: string | null }) =>
+  !e.description && (!e.title || e.title === "Secret");
+
 export const OTHER = "_other";
 
 function group<T extends { category?: string | null }>(
@@ -40,7 +44,7 @@ export function milestoneViews(cat: Catalogue, state: GameState): MilestoneView[
   return [...cat.milestones].sort(byOrder).map((m) => {
     const s = state.milestones?.[m.id];
     const done = !!s?.done;
-    return { ...m, done, progress: s?.progress ?? 0, at: s?.at, hidden: !!m.secret && !done && !m.title };
+    return { ...m, done, progress: s?.progress ?? 0, at: s?.at, hidden: !!m.secret && !done && redacted(m) };
   });
 }
 
@@ -93,7 +97,7 @@ export function achievementViews(cat: Catalogue, state: GameState): AchievementV
     .map((a) => {
       const s = state.achievements?.[a.id];
       const unlocked = !!s?.unlocked;
-      return { ...a, unlocked, at: s?.at, hidden: !!a.secret && !unlocked && !a.title };
+      return { ...a, unlocked, at: s?.at, hidden: !!a.secret && !unlocked && redacted(a) };
     })
     .sort((a, b) => Number(b.unlocked) - Number(a.unlocked) || (b.at ?? 0) - (a.at ?? 0) || a.id.localeCompare(b.id, undefined, { numeric: true }));
 }

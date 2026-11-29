@@ -9,6 +9,7 @@ const VARS: [keyof Theme, string][] = [
   ["text", "--text"],
 ];
 
+let brandDisplay = "";
 const FONT_STYLE_ID = "rcomp-pack-font";
 
 /** Applies a pack theme as CSS custom properties; `null` restores the default. */
@@ -20,6 +21,7 @@ export function applyTheme(theme: Theme | null | undefined, packBase = ""): void
     else root.style.removeProperty(cssVar);
   }
   if (theme?.font) root.style.setProperty("--font-display", `"${theme.font.replace(/"/g, "")}", var(--font-base)`);
+  else if (brandDisplay) root.style.setProperty("--font-display", brandDisplay);
   else root.style.removeProperty("--font-display");
 
   document.getElementById(FONT_STYLE_ID)?.remove();
@@ -38,7 +40,10 @@ export function applyTheme(theme: Theme | null | undefined, packBase = ""): void
 }
 
 export function applyBrandFont(): void {
+  const root = document.documentElement.style;
+  if (brand.font_body_family) root.setProperty("--font-base", `"${brand.font_body_family}", system-ui, sans-serif`);
   if (brand.font_family) {
-    document.documentElement.style.setProperty("--font-base", `"${brand.font_family}", system-ui, sans-serif`);
+    brandDisplay = `"${brand.font_family}", var(--font-base)`;
+    root.setProperty("--font-display", brandDisplay);
   }
 }

@@ -1,0 +1,18 @@
+{
+  "name": "My Game Companion",
+  "short_name": "MyGame",
+  "description": "Track your progress, stats and screenshots.",
+  "theme_color": "#2f8f83",
+  "background_color": "#0b1f24",
+  "accent_color": "#ffcf5c",
+  "default_game_id": "mygame",
+  "landing": {
+    "title": "Your game in your pocket",
+    "tagline": "See what you have done and what is left.",
+    "body": "Optional longer paragraph shown under the tagline.",
+    "login_label": "Log in with Discord"
+  },
+  "font_family": "Cormorant Garamond",
+  "font_body_family": "Inter",
+  "font_css_url": "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Inter:wght@400;600&display=swap"
+}

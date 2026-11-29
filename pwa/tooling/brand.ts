@@ -14,7 +14,10 @@ export interface Brand {
   default_game_id?: string;
   landing: { title?: string; tagline?: string; body?: string; login_label?: string };
   font_css_url?: string;
+  /** Headings (a pack theme font still wins while a game is open). */
   font_family?: string;
+  /** Body text. */
+  font_body_family?: string;
 }
 
 export const DEFAULT_BRAND: Brand = {
