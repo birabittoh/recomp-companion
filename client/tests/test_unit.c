@@ -1,0 +1,238 @@
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "check.h"
+#include "internal.h"
+
+static int null_post(void* u, const char* url, const char* b, size_t n, char** ob, size_t* on) {
+  (void)u; (void)url; (void)b; (void)n; (void)ob; (void)on;
+  return 0;
+}
+
+static void test_json(void) {
+  rc_buf b;
+  rc_buf_init(&b);
+  rc_buf_json_str(&b, "a\"b\\c\n\x01 \xc3\xa9 \xff");
+  CHECK(strcmp(rc_buf_cstr(&b), "\"a\\\"b\\\\c\\n\\u0001 \xc3\xa9 ?\"") == 0);
+  rc_buf_free(&b);
+
+  rc_buf_init(&b);
+  rc_buf_json_f64(&b, 0.1);
+  rc_buf_putc(&b, ' ');
+  rc_buf_json_f64(&b, 12.0);
+  rc_buf_putc(&b, ' ');
+  rc_buf_json_i64(&b, -9007199254740993LL);
+  CHECK(strcmp(rc_buf_cstr(&b), "0.1 12 -9007199254740993") == 0);
+  rc_buf_free(&b);
+
+  const char* src = " {\"ok\":true,\"n\":-12,\"f\":1.5e2,\"s\":\"x\\u00e9\\ud83d\\ude00\\n\",\"a\":[1,2,{\"k\":null}],\"o\":{}} ";
+  rj* j = rj_parse(src, strlen(src));
+  CHECK(j != NULL);
+  CHECK(rj_bool(j, "ok", 0) == 1);
+  CHECK(rj_int(j, "n", 0) == -12);
+  CHECK(rj_num(j, "f", 0) == 150.0);
+  CHECK(strcmp(rj_str(j, "s", ""), "x\xc3\xa9\xf0\x9f\x98\x80\n") == 0);
+  const rj* a = rj_get(j, "a");
+  CHECK(a && a->t == RJ_ARR && a->n == 3 && a->kids[2].t == RJ_OBJ);
+  CHECK(rj_int(j, "missing", 7) == 7);
+  rj_free(j);
+
+  CHECK(rj_parse("{\"a\":", 5) == NULL);
+  CHECK(rj_parse("{\"a\":1} x", 9) == NULL);
+  CHECK(rj_parse("[1,2", 4) == NULL);
+}
+
+static void test_base64(void) {
+  const char* in[] = {"", "f", "fo", "foo", "foob", "fooba", "foobar"};
+  const char* out[] = {"", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"};
+  for (int i = 0; i < 7; i++) {
+    char enc[16] = {0};
+    uint8_t dec[16];
+    size_t n = strlen(in[i]);
+    CHECK(rc_b64_encoded_len(n) == strlen(out[i]));
+    rc_b64_encode((const uint8_t*)in[i], n, enc);
+    CHECK(strcmp(enc, out[i]) == 0);
+    size_t d = rc_b64_decode(out[i], strlen(out[i]), dec);
+    CHECK(d == n && memcmp(dec, in[i], n) == 0);
+  }
+  CHECK(rc_b64_decode("Zm9", 3, (uint8_t[8]){0}) == (size_t)-1);
+  CHECK(rc_b64_decode("Zm9!", 4, (uint8_t[8]){0}) == (size_t)-1);
+}
+
+static uint32_t rng_state = 12345;
+static uint32_t rnd(void) {
+  rng_state = rng_state * 1664525u + 1013904223u;
+  return rng_state >> 8;
+}
+
+static void test_image(void) {
+  const int W = 1920, H = 1080;
+  uint8_t* img = (uint8_t*)malloc((size_t)W * H * 4);
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      uint8_t* p = img + ((size_t)y * W + x) * 4;
+      p[0] = (uint8_t)(x * 255 / W + (int)(rnd() % 64) - 32);
+      p[1] = (uint8_t)(y * 255 / H + (int)(rnd() % 64) - 32);
+      p[2] = (uint8_t)(rnd() % 256);
+      p[3] = 7;
+    }
+  int ow, oh;
+  rc_fit_dims(W, H, 960, &ow, &oh);
+  CHECK(ow == 960 && oh == 540);
+  uint8_t* rgb = (uint8_t*)malloc((size_t)ow * oh * 3);
+  CHECK(rc_downscale(img, W, H, W * 4, 4, ow, oh, rgb) == RCOMP_OK);
+  uint8_t* jpg = NULL;
+  size_t len = 0;
+  int jw = 0, jh = 0;
+  CHECK(rc_jpeg_fit(rgb, ow, oh, 120 * 1024, &jpg, &len, &jw, &jh) == RCOMP_OK);
+  CHECK(jpg && len <= 120 * 1024 && len > 4);
+  CHECK(jw <= 960 && jh <= 960 && (jw > jh ? jw : jh) >= 240);
+  CHECK(jpg && jpg[0] == 0xFF && jpg[1] == 0xD8);
+  free(jpg);
+  free(rgb);
+  free(img);
+
+  /* Solid colour survives the box filter; alpha is dropped. */
+  uint8_t px[4 * 4 * 4];
+  for (int i = 0; i < 16; i++) { px[i * 4] = 200; px[i * 4 + 1] = 100; px[i * 4 + 2] = 50; px[i * 4 + 3] = 0; }
+  uint8_t out[2 * 2 * 3];
+  CHECK(rc_downscale(px, 4, 4, 16, 4, 2, 2, out) == RCOMP_OK);
+  CHECK(out[0] == 200 && out[1] == 100 && out[2] == 50 && out[11] == 50);
+
+  /* Bottom-up input (negative stride) gives a flipped image. */
+  uint8_t two[2 * 1 * 4 * 2]; /* 2x2, row 0 in memory is the bottom row */
+  memset(two, 0, sizeof(two));
+  two[0] = 255; two[4] = 255;   /* bottom row red */
+  two[8 + 2] = 255; two[12 + 2] = 255; /* top row blue */
+  uint8_t o2[2 * 2 * 3];
+  CHECK(rc_downscale(two, 2, 2, -8, 4, 2, 2, o2) == RCOMP_OK);
+  CHECK(o2[2] == 255 && o2[0] == 0);   /* top is blue */
+  CHECK(o2[6] == 255 && o2[8] == 0);   /* bottom is red */
+  uint8_t o3[2 * 2 * 3];
+  CHECK(rc_downscale(two, 2, 2, 8, 4, 2, 2, o3) == RCOMP_OK);
+  CHECK(o3[0] == 255);                 /* top-down: first memory row is the top */
+}
+
+static void test_qr(void) {
+  uint8_t mod[64 * 64];
+  int size = 0;
+  CHECK(rcomp_qr_encode("https://companion.example.com/pair?code=ABCD1234", mod, 64, &size) == RCOMP_OK);
+  CHECK(size >= 21 && size <= 64 && (size - 17) % 4 == 0);
+  /* Finder pattern: top-left 7x7 ring is dark, inner ring light. */
+  CHECK(mod[0] == 1 && mod[6] == 1 && mod[6 * size] == 1 && mod[size + 1] == 0 && mod[2 * size + 2] == 1);
+  CHECK(rcomp_qr_encode("https://companion.example.com/pair?code=ABCD1234", mod, 21, &size) == RCOMP_ERR_LIMIT);
+  CHECK(size > 21);
+}
+
+static void test_state_diff(void) {
+  rcomp_transport tp = {null_post, NULL, NULL};
+  rcomp_config c;
+  memset(&c, 0, sizeof(c));
+  c.struct_size = sizeof(c);
+  c.server_url = "http://127.0.0.1:1";
+  c.game_id = "testgame";
+  c.transport = &tp;
+  CHECK(rcomp_init(&c) == RCOMP_OK);
+  CHECK(rcomp_init(&c) == RCOMP_ERR_STATE);
+  CHECK(rcomp_set_stat_i64("Bad Id", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_define_stat("kills", "Kills", "count", NULL, 0) == RCOMP_OK);
+  CHECK(rcomp_define_milestone("m1", "First", "desc \"q\"", "story", 0, 0, 1) == RCOMP_OK);
+  CHECK(rcomp_set_stat_i64("kills", 3) == RCOMP_OK);
+  CHECK(rcomp_set_stat_f64("ratio", 0.25) == RCOMP_OK);
+  CHECK(rcomp_set_milestone("m1", 1, 0) == RCOMP_OK);
+  CHECK(rcomp_set_achievement("12", 1, 1764400000) == RCOMP_OK);
+  CHECK(rcomp_set_location(NULL, 1, 2, "Somewhere") == RCOMP_OK);
+
+  rc_buf b;
+  rc_buf_init(&b);
+  CHECK(rc__build_sync(1, &b) == RCOMP_OK);
+  rj* j = rj_parse(b.p, b.len);
+  CHECK(j && rj_bool(j, "full", 0) == 1);
+  const rj* defs = rj_get(j, "definitions");
+  CHECK(defs && rj_get(defs, "stats") && rj_get(defs, "stats")->n == 1);
+  const rj* st = rj_get(j, "state");
+  CHECK(rj_get(rj_get(st, "stats"), "kills") && rj_get(st, "stats")->n == 2);
+  CHECK(rj_int(rj_get(rj_get(st, "achievements"), "12"), "at", 0) == 1764400000);
+  CHECK(strcmp(rj_str(rj_get(st, "location"), "map_id", "x"), "") == 0);
+  CHECK(rj_bool(rj_get(st, "session"), "playing", 0) == 1);
+  rj_free(j);
+  rc_buf_free(&b);
+
+  /* Nothing changed: the delta state is empty and has no definitions. */
+  rc_buf_init(&b);
+  CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+  j = rj_parse(b.p, b.len);
+  CHECK(j && rj_bool(j, "full", 1) == 0 && rj_get(j, "definitions") == NULL);
+  CHECK(rj_get(j, "state") && rj_get(j, "state")->n == 0);
+  rj_free(j);
+  rc_buf_free(&b);
+
+  /* One stat changes (and a same-value set is not a change). */
+  rcomp_set_stat_i64("kills", 4);
+  rcomp_set_milestone("m1", 1, 0);
+  rcomp_set_stat_f64("ratio", 0.25);
+  rc_buf_init(&b);
+  CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+  j = rj_parse(b.p, b.len);
+  st = rj_get(j, "state");
+  CHECK(st && st->n == 1 && rj_get(st, "stats") && rj_get(st, "stats")->n == 1);
+  CHECK(rj_int(rj_get(st, "stats"), "kills", 0) == 4);
+  rj_free(j);
+  rc_buf_free(&b);
+
+  CHECK(rcomp_add_stat_i64("kills", 2) == RCOMP_OK);
+  rc_buf_init(&b);
+  rc__build_sync(0, &b);
+  CHECK(strstr(b.p, "\"kills\":6") != NULL);
+  rc_buf_free(&b);
+
+  rcomp_shutdown();
+  CHECK(rcomp_set_stat_i64("kills", 1) == RCOMP_ERR_STATE);
+}
+
+static void test_spool(void) {
+  char dir[] = "/tmp/rcomp_spool_XXXXXX";
+  CHECK(mkdtemp(dir) != NULL);
+  uint8_t jpg[300];
+  for (int i = 0; i < 300; i++) jpg[i] = (uint8_t)i; /* includes '\n' bytes */
+  rc_shot s;
+  memset(&s, 0, sizeof(s));
+  s.kind = RCOMP_SHOT_AUTO;
+  snprintf(s.trigger, sizeof(s.trigger), "achievement:12");
+  snprintf(s.caption, sizeof(s.caption), "Unlocked: \"Prelude\"\n");
+  s.taken_at = 1764400000;
+  s.w = 960;
+  s.h = 540;
+  s.jpg = jpg;
+  s.jpg_len = sizeof(jpg);
+  char path[400];
+  for (unsigned i = 0; i < 6; i++) {
+    s.taken_at = 1764400000 + i;
+    CHECK(rc_spool_write(dir, &s, i, path, sizeof(path)) == 0);
+  }
+  rc_shot loaded[RC_SPOOL_MAX];
+  char paths[RC_SPOOL_MAX][400];
+  int n = rc_spool_load(dir, loaded, paths);
+  CHECK(n == RC_SPOOL_MAX);
+  CHECK(loaded[0].taken_at == 1764400002 && loaded[3].taken_at == 1764400005);
+  CHECK(loaded[0].kind == RCOMP_SHOT_AUTO && strcmp(loaded[0].trigger, "achievement:12") == 0);
+  CHECK(strcmp(loaded[0].caption, "Unlocked: \"Prelude\"\n") == 0);
+  CHECK(loaded[0].w == 960 && loaded[0].h == 540);
+  CHECK(loaded[0].jpg_len == 300 && memcmp(loaded[0].jpg, jpg, 300) == 0);
+  for (int i = 0; i < n; i++) {
+    free(loaded[i].jpg);
+    rc_file_remove(paths[i]);
+  }
+  rmdir(dir);
+}
+
+int main(void) {
+  test_json();
+  test_base64();
+  test_image();
+  test_qr();
+  test_state_diff();
+  test_spool();
+  return FINISH();
+}
