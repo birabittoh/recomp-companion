@@ -9,6 +9,7 @@ import { mergeCatalogue, publicState, redact, summarize } from "./state.js";
 import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
+import { projectHome } from "./packs.js";
 
 const safeNext = (n: unknown): string => (typeof n === "string" && /^\/(?![/\\])/.test(n) && n.length < 512 ? n : "/");
 
@@ -228,7 +229,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({
       ok: true,
       pack: pack
-        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, maps: pack.maps, screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)) }
+        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, maps: pack.maps, home: projectHome(gid, pack.home), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)) }
         : null,
       catalogue: spoilers ? cat : redact(cat, state),
       state: publicState(state),

@@ -31,6 +31,53 @@ export interface Pack {
   maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[] }[];
   /** Capture variants the game can produce on request, e.g. ["full", "no_ui"]. */
   screenshot_variants?: string[];
+  /** Landing screen of the PWA; every path is relative to the pack folder. */
+  home?: unknown;
+}
+
+export const HOME_VIEWS = ["overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings"];
+
+export interface HomeOut {
+  background?: string;
+  logo?: string;
+  tile_frame?: { light?: string; dark?: string };
+  tiles?: { view: string; title?: string; icon?: string; style?: "light" | "dark"; params?: { category?: string } }[];
+}
+
+/** Keeps only known fields and turns pack relative paths into absolute pack URLs; drops anything escaping the folder. */
+export function projectHome(gameId: string, raw: unknown): HomeOut | null {
+  if (!isObj(raw)) return null;
+  const url = (v: unknown): string | undefined => {
+    if (typeof v !== "string" || !v || v.length > 200) return undefined;
+    if (v.includes("..") || v.includes("\\") || v.includes("\0") || v.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(v)) return undefined;
+    return `/packs/${gameId}/${v.replace(/^\.\//, "")}`;
+  };
+  const str = (v: unknown, n: number) => (typeof v === "string" && v.length <= n ? v : undefined);
+  const out: HomeOut = {};
+  const bg = url(raw.background);
+  if (bg) out.background = bg;
+  const logo = url(raw.logo);
+  if (logo) out.logo = logo;
+  if (isObj(raw.tile_frame)) {
+    const light = url(raw.tile_frame.light);
+    const dark = url(raw.tile_frame.dark);
+    if (light || dark) out.tile_frame = { ...(light && { light }), ...(dark && { dark }) };
+  }
+  if (Array.isArray(raw.tiles)) {
+    out.tiles = [];
+    for (const t of raw.tiles.slice(0, 24)) {
+      if (!isObj(t) || typeof t.view !== "string" || !HOME_VIEWS.includes(t.view)) continue;
+      const tile: NonNullable<HomeOut["tiles"]>[number] = { view: t.view };
+      const title = str(t.title, 64);
+      if (title) tile.title = title;
+      const icon = url(t.icon);
+      if (icon) tile.icon = icon;
+      if (t.style === "light" || t.style === "dark") tile.style = t.style;
+      if (isObj(t.params) && str(t.params.category, 64)) tile.params = { category: t.params.category as string };
+      out.tiles.push(tile);
+    }
+  }
+  return out;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
