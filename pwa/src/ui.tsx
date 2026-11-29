@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import type { User } from "./types";
 import { formatDate, presenceLabel } from "./format";
 import { Icon } from "./icons";
@@ -109,3 +110,44 @@ export function PresencePill({ online, playing, last_seen, label }: { online?: b
 export const CommunityNote = () => (
   <p class="muted small" style={{ margin: "4px 4px 8px" }}>Not enough players yet for community numbers.</p>
 );
+
+export interface MenuItem {
+  label: string;
+  href?: string;
+  onClick?: () => void;
+}
+
+export function KebabMenu({ items }: { items: MenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+    // next tick so the opening click does not close it again
+    const t = setTimeout(() => document.addEventListener("click", close), 0);
+    document.addEventListener("keydown", key);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  return (
+    <div class="kebab">
+      <button class="icon-btn" aria-label="Menu" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="more" />
+      </button>
+      {open && (
+        <div class="menu" role="menu">
+          {items.map((it) =>
+            it.href ? (
+              <a role="menuitem" href={it.href} key={it.label}>{it.label}</a>
+            ) : (
+              <button role="menuitem" key={it.label} onClick={it.onClick}>{it.label}</button>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -50,7 +50,7 @@ export function interceptLinks(root: HTMLElement): () => void {
     const url = new URL(a.href, location.href);
     if (url.origin !== location.origin || url.pathname.startsWith("/auth/") || url.pathname.startsWith("/packs/")) return;
     e.preventDefault();
-    navigate(url.pathname + url.search);
+    navigate(url.pathname + url.search + url.hash);
   };
   root.addEventListener("click", onClick);
   return () => root.removeEventListener("click", onClick);

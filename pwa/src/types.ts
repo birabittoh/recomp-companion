@@ -71,7 +71,23 @@ export interface GameMap {
   markers?: Marker[];
 }
 
+export interface HomeTile {
+  view: string;
+  title?: string;
+  icon?: string;
+  style?: "light" | "dark";
+  params?: { category?: string };
+}
+
+export interface Home {
+  background?: string;
+  logo?: string;
+  tile_frame?: { light?: string; dark?: string };
+  tiles?: HomeTile[];
+}
+
 export interface Pack {
+  home?: Home | null;
   schema?: number;
   id: string;
   title: string;
