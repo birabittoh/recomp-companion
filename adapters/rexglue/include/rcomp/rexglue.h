@@ -49,7 +49,38 @@ struct CapturedFrame {
 };
 using CaptureFn = std::function<bool(CapturedFrame& out)>;
 
+// User-visible text. "{name}" placeholders are replaced by the adapter, so a
+// translation may reorder them. Defaults are English.
+struct Strings {
+  std::string title = "Companion";
+  std::string not_running = "Companion is not running.";
+  std::string paired_as = "Paired as {user}";          // {user}
+  std::string unknown_user = "(unknown)";
+  std::string server_online = "Server: online";
+  std::string server_offline = "Server: offline";
+  std::string last_sync = "Last sync: {n} s ago";      // {n}
+  std::string last_sync_never = "Last sync: not yet";
+  std::string shots_left = "Screenshots left: {auto} auto, {manual} manual";  // {auto} {manual}
+  std::string shots_pending = "Screenshots waiting to upload: {n}";           // {n}
+  std::string last_error = "Last error: {error}";      // {error}
+  std::string unpair = "Unpair";
+  std::string contacting = "Contacting the companion server...";
+  std::string cancel = "Cancel";
+  std::string expired = "The pairing code expired.";
+  std::string unreachable = "Could not reach the server. {error}";  // {error}
+  std::string intro = "Pair this game with your phone to see your progress and screenshots.";
+  std::string pair = "Pair";
+  std::string scan_hint = "Scan with your phone, or open the link.";
+  std::string expires_in = "Expires in {n} s";         // {n}
+  std::string open_link = "Open link";
+  std::string unlocked = "Unlocked: {name}";           // screenshot caption; {name}
+  std::string bind_screenshot = "Companion: take a screenshot";
+  std::string bind_screenshot_pad = "Companion: take a screenshot (gamepad)";
+  std::string bind_dialog = "Companion: pairing and status";
+};
+
 struct Options {
+  Strings strings;  // bind texts are read at OnCreateDialogs; the rest follow SetStrings
   std::string server_url;
   std::string game_id;
   std::string game_version;
@@ -103,6 +134,9 @@ class Companion {
   // Call after the guest loads a save so unlocks restored by it are taken as
   // the new baseline instead of being screenshotted as new.
   void ResetAchievementBaseline();
+
+  // Thread safe; takes effect on the next draw (e.g. after a language change).
+  void SetStrings(const Strings& strings);
 
   void ToggleDialog();
   void RequestManualScreenshot();

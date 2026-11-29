@@ -261,6 +261,12 @@ dialog on `F11`. The SDK's bind registry takes a single key per bind (no
 Shift+F12 chords), so the dialog has its own key; set a string empty to skip it.
 Binds are cvars, so players can rebind them in the settings overlay.
 
+Text: every user-visible string lives in `Options::strings` (`rcomp::rexglue::Strings`,
+English defaults) with `{name}` placeholders such as `{user}` and `{n}` that the adapter
+substitutes, so translations may reorder them. `Companion::SetStrings()` swaps the set at
+runtime (thread safe, used on the next draw). The window id stays `###rcomp_companion`
+whatever the title; the host's ImGui font must cover the glyphs it supplies.
+
 Achievements: on launch every title achievement is defined and mirrored. An unlock
 sets the achievement and requests an auto screenshot (`achievement:<id>`,
 "Unlocked: <name>"). Because some hosts do not fire the unlock callback on every

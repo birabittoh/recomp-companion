@@ -7,7 +7,10 @@
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <initializer_list>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <unordered_set>
 
 #include <imgui.h>
@@ -64,6 +67,16 @@ int64_t FileTimeToUnix(uint64_t ft) {
   return secs > kEpochDiff ? static_cast<int64_t>(secs - kEpochDiff) : 0;
 }
 
+// Replaces each "{key}" in `text` with its value.
+std::string Subst(std::string text, std::initializer_list<std::pair<const char*, std::string>> values) {
+  for (const auto& [key, value] : values) {
+    const std::string token = std::string("{") + key + "}";
+    for (size_t at = text.find(token); at != std::string::npos; at = text.find(token, at + value.size()))
+      text.replace(at, token.size(), value);
+  }
+  return text;
+}
+
 }  // namespace
 
 class PairDialog;
@@ -86,6 +99,13 @@ struct Companion::Impl {
   std::chrono::steady_clock::time_point next_poll{};
 
   PairDialog* dialog = nullptr;  // owned by the drawer, clears itself on close
+
+  mutable std::mutex strings_mu;
+  Strings strings;
+  Strings CurrentStrings() const {
+    std::lock_guard lock(strings_mu);
+    return strings;
+  }
 
   void Log(int level, const char* msg) const {
     if (opt.log) opt.log(level, msg);
@@ -151,7 +171,7 @@ struct Companion::Impl {
     rcomp_set_achievement(sid.c_str(), 1, unix_time);
     if (shoot && opt.auto_screenshots) {
       const std::string trigger = "achievement:" + sid;
-      const std::string caption = std::string("Unlocked: ") + label;
+      const std::string caption = Subst(CurrentStrings().unlocked, {{"name", label}});
       rcomp_request_screenshot(RCOMP_SHOT_AUTO, trigger.c_str(), caption.c_str());
     }
   }
@@ -299,7 +319,9 @@ class PairDialog final : public rex::ui::ImGuiDialog {
   void OnDraw(ImGuiIO& io) override {
     rex::ui::SetNextWindowFittedSize(io, 380.0f, 520.0f);
     bool open = true;
-    if (ImGui::Begin("Companion###rcomp_companion", &open, ImGuiWindowFlags_NoCollapse)) {
+    s_ = owner_ ? owner_->CurrentStrings() : Strings{};
+    const std::string title = s_.title + "###rcomp_companion";
+    if (ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoCollapse)) {
       DrawBody();
     }
     ImGui::End();
@@ -311,47 +333,47 @@ class PairDialog final : public rex::ui::ImGuiDialog {
     rcomp_status st{};
     rcomp_pair_info pi{};
     if (rcomp_get_status(&st) != RCOMP_OK || rcomp_pair_get(&pi) != RCOMP_OK) {
-      ImGui::TextUnformatted("Companion is not running.");
+      ImGui::TextUnformatted(s_.not_running.c_str());
       return;
     }
     if (st.paired) {
-      ImGui::Text("Paired as %s", pi.user_name[0] ? pi.user_name : "(unknown)");
-      ImGui::Text("Server: %s", st.online ? "online" : "offline");
+      Text(Subst(s_.paired_as, {{"user", pi.user_name[0] ? pi.user_name : s_.unknown_user}}));
+      Text(st.online ? s_.server_online : s_.server_offline);
       if (st.last_sync > 0) {
         const long ago = static_cast<long>(std::time(nullptr) - st.last_sync);
-        ImGui::Text("Last sync: %ld s ago", ago < 0 ? 0L : ago);
+        Text(Subst(s_.last_sync, {{"n", std::to_string(ago < 0 ? 0L : ago)}}));
       } else {
-        ImGui::TextUnformatted("Last sync: not yet");
+        Text(s_.last_sync_never);
       }
       if (st.auto_left >= 0 || st.manual_left >= 0)
-        ImGui::Text("Screenshots left: %d auto, %d manual", st.auto_left, st.manual_left);
-      ImGui::Text("Screenshots waiting to upload: %d", st.pending_shots);
-      if (st.last_error[0]) ImGui::TextWrapped("Last error: %s", st.last_error);
+        Text(Subst(s_.shots_left, {{"auto", std::to_string(st.auto_left)}, {"manual", std::to_string(st.manual_left)}}));
+      Text(Subst(s_.shots_pending, {{"n", std::to_string(st.pending_shots)}}));
+      if (st.last_error[0]) Wrapped(Subst(s_.last_error, {{"error", st.last_error}}));
       ImGui::Spacing();
-      if (ImGui::Button("Unpair")) rcomp_unpair();
+      if (ImGui::Button(WithId(s_.unpair, "unpair"))) rcomp_unpair();
       return;
     }
 
     switch (pi.state) {
       case RCOMP_PAIR_PENDING:
         if (!pi.code[0]) {
-          ImGui::TextUnformatted("Contacting the companion server...");
+          Text(s_.contacting);
         } else {
           DrawPending(pi);
         }
-        if (ImGui::Button("Cancel")) rcomp_unpair();
+        if (ImGui::Button(WithId(s_.cancel, "cancel"))) rcomp_unpair();
         return;
       case RCOMP_PAIR_EXPIRED:
-        ImGui::TextUnformatted("The pairing code expired.");
+        Text(s_.expired);
         break;
       case RCOMP_PAIR_ERROR:
-        ImGui::TextWrapped("Could not reach the server. %s", st.last_error);
+        Wrapped(Subst(s_.unreachable, {{"error", st.last_error}}));
         break;
       default:
-        ImGui::TextWrapped("Pair this game with your phone to see your progress and screenshots.");
+        Wrapped(s_.intro);
         break;
     }
-    if (ImGui::Button("Pair")) rcomp_pair_begin();
+    if (ImGui::Button(WithId(s_.pair, "pair"))) rcomp_pair_begin();
   }
 
   void DrawPending(const rcomp_pair_info& pi) {
@@ -360,7 +382,7 @@ class PairDialog final : public rex::ui::ImGuiDialog {
       qr_.assign(177 * 177, 0);
       if (rcomp_qr_encode(pi.url, qr_.data(), 177, &qr_size_) != RCOMP_OK) qr_size_ = 0;
     }
-    ImGui::TextWrapped("Scan with your phone, or open the link.");
+    Wrapped(s_.scan_hint);
     if (qr_size_ > 0) {
       const int quiet = 4;
       const int cells = qr_size_ + 2 * quiet;
@@ -383,16 +405,26 @@ class PairDialog final : public rex::ui::ImGuiDialog {
     ImGui::TextUnformatted(pi.code);
     ImGui::SetWindowFontScale(1.0f);
     ImGui::TextWrapped("%s", pi.url);
-    ImGui::Text("Expires in %d s", pi.expires_in);
+    Text(Subst(s_.expires_in, {{"n", std::to_string(pi.expires_in)}}));
 #if defined(__ANDROID__)
     const bool offer_open = true;
 #else
     const bool offer_open = static_cast<bool>(owner_ && owner_->opt.open_url);
 #endif
-    if (offer_open && ImGui::Button("Open link") && owner_) owner_->OpenUrl(pi.url);
+    if (offer_open && ImGui::Button(WithId(s_.open_link, "open_link")) && owner_) owner_->OpenUrl(pi.url);
+  }
+
+  static void Text(const std::string& t) { ImGui::TextUnformatted(t.c_str()); }
+  static void Wrapped(const std::string& t) { ImGui::TextWrapped("%s", t.c_str()); }
+  // Fixed ids keep widget state across language changes.
+  static const char* WithId(const std::string& text, const char* id) {
+    thread_local std::string label;
+    label = text + "##" + id;
+    return label.c_str();
   }
 
   Companion::Impl* owner_;
+  Strings s_;
   std::string qr_url_;
   std::vector<uint8_t> qr_;
   int qr_size_ = 0;
@@ -400,7 +432,15 @@ class PairDialog final : public rex::ui::ImGuiDialog {
 
 // Companion -------------------------------------------------------------------
 
-Companion::Companion(Options options) : impl_(std::make_unique<Impl>()) { impl_->opt = std::move(options); }
+Companion::Companion(Options options) : impl_(std::make_unique<Impl>()) {
+  impl_->strings = options.strings;
+  impl_->opt = std::move(options);
+}
+
+void Companion::SetStrings(const Strings& strings) {
+  std::lock_guard lock(impl_->strings_mu);
+  impl_->strings = strings;
+}
 
 Companion::~Companion() { OnShutdown(); }
 
@@ -411,10 +451,10 @@ void Companion::OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) {
   auto register_bind = [&](const char* name, const std::string& key, const char* desc, std::function<void()> cb) {
     if (!key.empty()) rex::ui::RegisterBind(name, key, desc, std::move(cb));
   };
-  register_bind(kBindShot, d.opt.bind_screenshot_key, "Companion: take a screenshot", [this] { RequestManualScreenshot(); });
-  register_bind(kBindShotPad, d.opt.bind_screenshot_pad, "Companion: take a screenshot (gamepad)",
+  register_bind(kBindShot, d.opt.bind_screenshot_key, d.opt.strings.bind_screenshot.c_str(), [this] { RequestManualScreenshot(); });
+  register_bind(kBindShotPad, d.opt.bind_screenshot_pad, d.opt.strings.bind_screenshot_pad.c_str(),
                 [this] { RequestManualScreenshot(); });
-  register_bind(kBindDialog, d.opt.bind_dialog_key, "Companion: pairing and status", [this] { ToggleDialog(); });
+  register_bind(kBindDialog, d.opt.bind_dialog_key, d.opt.strings.bind_dialog.c_str(), [this] { ToggleDialog(); });
 }
 
 void Companion::OnModuleLaunched(rex::Runtime* runtime) {
