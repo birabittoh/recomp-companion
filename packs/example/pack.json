@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "id": "example",
+  "title": "Example Game",
+  "short_title": "Example",
+  "icon": "icon-512.png",
+  "theme": {
+    "primary": "#3b4ea8",
+    "accent": "#f3c969",
+    "background": "#0f1226",
+    "surface": "#1a1f3d",
+    "text": "#eef0ff",
+    "font": "Cormorant Garamond"
+  },
+  "categories": [
+    { "id": "story", "title": "Story", "order": 0 },
+    { "id": "exploration", "title": "Exploration", "order": 1 },
+    { "id": "general", "title": "General", "order": 2 }
+  ],
+  "milestones": [
+    { "id": "intro_done", "title": "Finish the prologue", "description": "Leave the starting village.", "category": "story", "order": 0 },
+    { "id": "ch1_clear", "title": "Clear Chapter 1", "description": "Defeat the Moss Golem.", "category": "story", "order": 10 },
+    { "id": "ch2_clear", "title": "Clear Chapter 2", "description": "Cross the Glass Bridge.", "category": "story", "order": 20 },
+    { "id": "final_boss", "title": "Defeat the final boss", "description": "End the story.", "category": "story", "order": 30, "secret": true },
+    { "id": "find_shards", "title": "Collect Star Shards", "description": "Find every shard on the isle.", "category": "exploration", "total": 12, "order": 40 },
+    { "id": "lighthouse", "title": "Reach the lighthouse", "description": "Climb to the top.", "category": "exploration", "order": 50, "marker": { "map_id": "world", "x": 760, "y": 640 } },
+    { "id": "cave", "title": "Explore the Echo Cave", "category": "exploration", "order": 60, "marker": { "map_id": "world", "x": 420, "y": 560 } },
+    { "id": "fish_10", "title": "Catch 10 fish", "category": "general", "total": 10, "order": 70 },
+    { "id": "cook_first", "title": "Cook your first meal", "category": "general", "order": 80 },
+    { "id": "meet_all", "title": "Meet every villager", "category": "general", "order": 90 }
+  ],
+  "stats": [
+    { "id": "play_time", "title": "Play time", "unit": "seconds", "category": "general", "order": 0 },
+    { "id": "steps", "title": "Steps taken", "unit": "count", "category": "general", "order": 1 },
+    { "id": "gold", "title": "Gold", "unit": "currency", "category": "general", "order": 2 },
+    { "id": "completion", "title": "Map explored", "unit": "percent", "category": "exploration", "order": 3 },
+    { "id": "distance", "title": "Distance travelled", "unit": "distance", "category": "exploration", "order": 4 }
+  ],
+  "achievements": [
+    { "id": "1", "title": "First Steps", "description": "Start your journey.", "gamerscore": 10 },
+    { "id": "2", "title": "Shard Hunter", "description": "Collect all Star Shards.", "gamerscore": 25 },
+    { "id": "3", "title": "Angler", "description": "Catch 10 fish.", "gamerscore": 15 },
+    { "id": "4", "title": "The End", "description": "Finish the game.", "gamerscore": 50, "secret": true }
+  ],
+  "maps": [
+    {
+      "id": "world",
+      "title": "Example Isle",
+      "image": "maps/world.svg",
+      "width": 1024,
+      "height": 1024,
+      "markers": [
+        { "x": 512, "y": 512, "label": "Starting village" },
+        { "x": 300, "y": 700, "label": "Harbor" }
+      ]
+    }
+  ]
+}

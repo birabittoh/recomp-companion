@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#1a1f3d"/>
+  <path d="M120 760 C 160 520, 300 420, 470 400 C 640 380, 820 300, 900 460 C 960 600, 880 800, 700 860 C 520 920, 240 920, 120 760 Z" fill="#2d3a7a" stroke="#f3c969" stroke-width="6"/>
+  <path d="M300 700 L 420 560 L 520 640 L 640 500 L 760 640" fill="none" stroke="#7c8ad8" stroke-width="10" stroke-linejoin="round"/>
+  <circle cx="512" cy="512" r="12" fill="#f3c969"/>
+  <text x="512" y="80" font-family="serif" font-size="48" fill="#eef0ff" text-anchor="middle">Example Isle</text>
+</svg>
