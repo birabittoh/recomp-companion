@@ -110,10 +110,14 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   registerWeb(app, ctx);
 
   const rel = (p: string): string => path.relative(process.cwd(), p) || ".";
-  const cacheFor = (file: string, h: Context): void => {
-    const immutable = h.req.path.startsWith("/assets/");
-    h.header("cache-control", file.endsWith(".html") || file.endsWith("pack.json") || file.endsWith("sw.js") ? "no-cache" : immutable ? "public, max-age=31536000, immutable" : "public, max-age=3600");
-  };
+  // Static caching is applied after the fact so it also covers etag's rewritten responses.
+  app.use("*", async (h, next) => {
+    await next();
+    const p = h.req.path;
+    if (h.res.status !== 200 || h.res.headers.has("cache-control") || p.startsWith("/api/")) return;
+    const volatile = p.endsWith("/pack.json") || p.endsWith(".html") || p.endsWith("/sw.js") || p === "/sw.js" || !/\.[a-z0-9]{1,8}$/i.test(p);
+    h.res.headers.set("cache-control", volatile ? "no-cache" : p.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=3600");
+  });
 
   // serveStatic already refuses dot-dot and percent-encoded paths; also hide dotfiles.
   app.use("/packs/*", async (h, next) => {
@@ -121,16 +125,16 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
     return next();
   });
   app.use("/packs/*", etag());
-  app.get("/packs/*", serveStatic({ root: rel(ctx.packs.dirPath), rewriteRequestPath: (p) => p.replace(/^\/packs/, ""), onFound: (f, h) => cacheFor(f, h) }));
+  app.get("/packs/*", serveStatic({ root: rel(ctx.packs.dirPath), rewriteRequestPath: (p) => p.replace(/^\/packs/, "") }));
 
   if (cfg.pwaDir) {
     const index = path.join(cfg.pwaDir, "index.html");
     const notApi = (p: string): boolean => !/^\/(api|auth|packs)(\/|$)/.test(p);
     app.use("*", etag());
     app.get("*", async (h, next) => (notApi(h.req.path) ? next() : fail(h, 404, "not_found")));
-    app.get("*", serveStatic({ root: rel(cfg.pwaDir), onFound: (f, h) => cacheFor(f, h) }));
+    app.get("*", serveStatic({ root: rel(cfg.pwaDir) }));
     // SPA fallback for client side routes (never for files that look like assets).
-    app.get("*", async (h, next) => (/\.[a-z0-9]{1,8}$/i.test(h.req.path) || !fs.existsSync(index) ? next() : serveStatic({ path: rel(index), onFound: (f, x) => cacheFor(f, x) })(h, next)));
+    app.get("*", async (h, next) => (/\.[a-z0-9]{1,8}$/i.test(h.req.path) || !fs.existsSync(index) ? next() : serveStatic({ path: rel(index) })(h, next)));
   }
 
   app.notFound((h) => fail(h, 404, "not_found"));
