@@ -1,10 +1,12 @@
+import { Breakdown, TierProgress } from "../breakdown-ui";
+import { breakdownRows, statTotal, tierOf } from "../breakdown";
 import { groupStats } from "../catalogue";
 import { bandText, statBar } from "../community";
 import { formatStat } from "../format";
 import type { Aggregate, GameData, Stat } from "../types";
 import { CommunityNote } from "../ui";
 
-const VERDICT = { below: "Below typical", typical: "Typical", above: "Above typical" } as const;
+const VERDICT = { below: "Below the typical range", typical: "In the typical range", above: "Above the typical range" } as const;
 const TOTAL_UNITS = ["seconds", "count", "distance", "currency"];
 
 function Versus({ value, stat, agg }: { value: number | undefined; stat: Stat; agg: Aggregate }) {
@@ -57,10 +59,20 @@ export function StatsTab({ data, agg }: { data: GameData; agg: Aggregate | null 
           <h2 class="section-title">{g.title}</h2>
           <div class="grid2">
             {g.items.map((s) => (
-              <div class="card stat" key={s.id}>
+              <div class={`card stat${s.breakdown ? " wide" : ""}`} key={s.id}>
                 <div class="muted small">{s.title}</div>
-                <div class="v">{formatStat(data.state.stats?.[s.id], s.unit)}</div>
-                {ok && <Versus value={data.state.stats?.[s.id]} stat={s} agg={agg!} />}
+                <div class="v">{formatStat(statTotal(data.state.stats?.[s.id]), s.unit)}</div>
+                {s.breakdown && (
+                  <Breakdown
+                    rows={breakdownRows(data.state.stats?.[s.id], s, data.catalogue.labels ?? data.pack?.labels)}
+                    unit={s.unit}
+                    groupTitles={s.breakdown.groups}
+                  />
+                )}
+                {s.tiers && statTotal(data.state.stats?.[s.id]) !== undefined && (
+                  <TierProgress tier={tierOf(s.tiers, statTotal(data.state.stats?.[s.id])!)!} />
+                )}
+                {ok && <Versus value={statTotal(data.state.stats?.[s.id])} stat={s} agg={agg!} />}
               </div>
             ))}
           </div>

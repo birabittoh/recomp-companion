@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { ApiError, api } from "../api";
 import { ask, askMessage } from "../ask";
 import { formatBytes, formatDate } from "../format";
-import { Icon } from "../icons";
 import type { Quota, Shot } from "../types";
+import { shotFilename } from "../save";
 import { ErrorBanner, Spinner } from "../ui";
+import { Lightbox } from "./lightbox";
 
 export const DEFAULT_MAX = 12;
 
@@ -149,40 +150,17 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
           ))}
         </div>
       )}
-      {open && <Lightbox shot={open} onClose={() => setOpen(null)} onDelete={remove} />}
-    </div>
-  );
-}
-
-function Lightbox({ shot, onClose, onDelete }: { shot: Shot; onClose: () => void; onDelete: (s: Shot) => void }) {
-  const [sure, setSure] = useState(false);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
-  return (
-    <div class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot">
-      <div class="stage" onClick={onClose}>
-        <img src={shot.url} alt={shot.caption ?? ""} onClick={(e) => e.stopPropagation()} />
-      </div>
-      <div class="bar2">
-        <div class="grow">
-          <div>{shot.caption} {tag(shot)}</div>
-          <div class="small" style={{ opacity: 0.7 }}>
-            {new Date(shot.taken_at * 1000).toLocaleString()} · {shot.width}×{shot.height} · {formatBytes(shot.bytes)}
-          </div>
-        </div>
-        {sure ? (
-          <>
-            <button class="btn sm danger solid" onClick={() => onDelete(shot)}>Delete</button>
-            <button class="btn sm" style={{ color: "#fff" }} onClick={() => setSure(false)}>Keep</button>
-          </>
-        ) : (
-          <button class="icon-btn" aria-label="Delete screenshot" onClick={() => setSure(true)}><Icon name="trash" /></button>
-        )}
-        <button class="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
-      </div>
+      {open && (
+        <Lightbox
+          url={open.url}
+          caption={open.caption}
+          meta={`${new Date(open.taken_at * 1000).toLocaleString()} · ${open.width}×${open.height} · ${formatBytes(open.bytes)}`}
+          filename={shotFilename(gameId, open.taken_at, open.kind, open.variant)}
+          tag={tag(open)}
+          onClose={() => setOpen(null)}
+          onDelete={() => remove(open)}
+        />
+      )}
     </div>
   );
 }

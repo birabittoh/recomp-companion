@@ -13,6 +13,7 @@ import { GameHome } from "./gamehome";
 import { MapsTab } from "./maps";
 import { MilestonesTab } from "./milestones";
 import { Overview, PartyPanel } from "./overview";
+import { TimelineView } from "./timeline";
 import { ShotsTab } from "./shots";
 import { StatsTab } from "./stats";
 
@@ -156,6 +157,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
           {view === "trophies" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} />}
           {view === "map" && <MapsTab data={data} gameId={gameId} params={params} />}
           {view === "photos" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
+          {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} />}
           {view === "community" && <CommunityView data={data} agg={agg} />}
           {view === "party" && <PartyPanel gameId={gameId} page />}
         </>

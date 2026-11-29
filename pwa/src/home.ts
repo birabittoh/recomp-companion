@@ -3,6 +3,7 @@ import type { GameData, Home, HomeTile } from "./types";
 /** Home tile view name to the route segment under /games/:id (identical today; kept as the single place to change it). */
 export const VIEW_ROUTE: Record<string, string> = {
   overview: "overview",
+  timeline: "timeline",
   goals: "goals",
   stats: "stats",
   trophies: "trophies",
@@ -14,6 +15,7 @@ export const VIEW_ROUTE: Record<string, string> = {
 
 export const VIEW_TITLE: Record<string, string> = {
   overview: "Overview",
+  timeline: "Daily progress",
   goals: "Goals",
   stats: "Stats",
   trophies: "Trophies",
@@ -54,7 +56,7 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
   const hasMaps = (data.pack?.maps?.length ?? 0) > 0;
   let tiles: HomeTile[] = (home?.tiles ?? []).filter((t) => known(t.view));
   if (tiles.length === 0) {
-    tiles = [{ view: "overview" }];
+    tiles = [{ view: "overview" }, { view: "timeline" }];
     if (cat.milestones.length) tiles.push({ view: "goals" });
     if (cat.stats.length) tiles.push({ view: "stats" });
     if (cat.achievements.length) tiles.push({ view: "trophies" });

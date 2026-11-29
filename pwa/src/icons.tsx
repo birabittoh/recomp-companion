@@ -17,6 +17,11 @@ const P: Record<string, string> = {
   more: "M12 5h.01M12 12h.01M12 19h.01",
   community: "M9 11a3 3 0 100-6 3 3 0 000 6zM3 20a6 6 0 0112 0M17 11a2.5 2.5 0 100-5M17 14a5 5 0 014 5",
   party: "M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4-3.9-3.8 5.4-.8z",
+  download: "M12 4v11m0 0l-4-4m4 4l4-4M5 19h14",
+  refresh: "M20 11a8 8 0 10-2.3 5.7M20 4v7h-7",
+  timeline: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.5 2",
+  chev_left: "M15 5l-7 7 7 7",
+  chev_right: "M9 5l7 7-7 7",
   gem: "M6 4h12l3 5-9 11L3 9z",
 };
 

@@ -84,8 +84,8 @@ describe("views", () => {
   it("compares stats and shows community totals", () => {
     render(<StatsTab data={data} agg={agg} />);
     expect(screen.getByLabelText("Community totals").textContent).toMatch(/200h 00m/);
-    expect(screen.getByTestId("vs-c").textContent).toMatch(/Above typical/);
-    expect(screen.getByTestId("vs-t").textContent).toMatch(/Typical/);
+    expect(screen.getByTestId("vs-c").textContent).toMatch(/Above the typical range/);
+    expect(screen.getByTestId("vs-t").textContent).toMatch(/Typical 1m 40s to 6m 40s/);
   });
   it("degrades gracefully with too few players", () => {
     render(<StatsTab data={data} agg={{ available: false, min_players: 5 }} />);

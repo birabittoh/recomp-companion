@@ -28,7 +28,7 @@ afterEach(cleanup);
 describe("resolveTiles", () => {
   it("builds defaults from the views that have data", () => {
     const t = resolveTiles("g", null, base);
-    expect(t.map((x) => x.view)).toEqual(["overview", "goals", "stats", "photos", "community", "settings"]);
+    expect(t.map((x) => x.view)).toEqual(["overview", "timeline", "goals", "stats", "photos", "community", "settings"]);
     expect(t.find((x) => x.view === "goals")!.href).toBe("/games/g/goals");
     expect(t.find((x) => x.view === "settings")!.href).toBe("/settings");
   });

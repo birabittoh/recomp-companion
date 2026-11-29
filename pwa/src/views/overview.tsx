@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AskError, ask, askMessage } from "../ask";
 import { asLocation, partyMembers, partySupport } from "../party";
+import { statTotal } from "../breakdown";
 import { achievementTotals, achievementViews, milestoneViews, milestoneTitle, overall } from "../catalogue";
 import { formatDate, formatStat } from "../format";
 import type { GameData, Location } from "../types";
@@ -118,9 +119,9 @@ export function Overview({ data, gameId, onLocation }: { data: GameData; gameId:
             <div class="big">{prog.done}/{prog.total}</div>
             <div class="muted small">milestones done</div>
           </div>
-          {time && state.stats?.[time.id] !== undefined && (
+          {time && statTotal(state.stats?.[time.id]) !== undefined && (
             <div>
-              <div class="big">{formatStat(state.stats[time.id], time.unit)}</div>
+              <div class="big">{formatStat(statTotal(state.stats?.[time.id]), time.unit)}</div>
               <div class="muted small">{time.title.toLowerCase()}</div>
             </div>
           )}

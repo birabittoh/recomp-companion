@@ -8,6 +8,7 @@ import { KebabMenu, PresencePill } from "../ui";
 
 const TILE_ICON: Record<string, Parameters<typeof Icon>[0]["name"]> = {
   overview: "home",
+  timeline: "timeline",
   goals: "list",
   stats: "stats",
   trophies: "trophy",
