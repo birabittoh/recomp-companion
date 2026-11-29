@@ -187,6 +187,7 @@ the value from the most recently synced device.
                       "category": "general", "order": 0 } ],
   "achievements": [ { "id": "1", "title": "...", "description": "...",
                       "gamerscore": 10, "secret": false, "icon": "ach/1.png" } ],
+  "screenshot_variants": ["full", "no_ui"],
   "maps":         [ { "id": "world", "title": "World", "image": "maps/world.webp",
                       "width": 2048, "height": 2048, "markers": [] } ]
 }

@@ -29,6 +29,8 @@ export interface Pack {
   stats: Entry[];
   achievements: Entry[];
   maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[] }[];
+  /** Capture variants the game can produce on request, e.g. ["full", "no_ui"]. */
+  screenshot_variants?: string[];
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
