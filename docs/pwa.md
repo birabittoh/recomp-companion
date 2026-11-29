@@ -17,7 +17,7 @@ npm run build        # tsc --noEmit, then vite build into pwa/dist
 ```
 
 The server serves `pwa/dist` same-origin. Routing uses real paths (`/`,
-`/games/:id[/tab]`, `/pair`, `/settings`), so the server must answer unknown
+`/games/:id` (home), `/games/:id/<view>`, `/pair`, `/settings`), so the server must answer unknown
 non-API paths with `index.html` (the PWA's `/pair?code=` link depends on it).
 
 ## Mock mode
@@ -50,6 +50,30 @@ presigned screenshot URLs) are never handled by the worker, so screenshots are
 never stored past what the server's own HTTP caching allows. The last fetched
 game data lives in `localStorage` (`src/cache.ts`); when a refresh fails the
 game view shows a "last synced" banner. Screenshot lists are not cached.
+
+## Game home
+
+`/games/:id` is a tile launcher in the style of a console companion app,
+driven by the pack's `home` block (spec section 4): a full-bleed `background`
+(darkened and lightly blurred), a centred `logo`, and a 3 column grid of
+square framed `tiles`. Every field is optional:
+
+| missing | fallback |
+| --- | --- |
+| `background` | gradient from the pack theme |
+| `logo` | the title in the display font |
+| `tile_frame.<style>` | a CSS drawn frame (gold border, inner shadow, corner ornaments), parchment for `light`, dark for `dark` |
+| tile `icon` | built-in SVG icon for the view |
+| `tiles` | defaults from the views that have data (overview, goals, stats, trophies if any, photos, map if any, community, settings) |
+
+Frame images are painted with `border-image` (slice 64, filled centre, corner
+width `--corner` in `styles.css`), so a full tile image or a frame with a
+transparent centre both work. Tile `view` values: `overview`, `goals`, `stats`,
+`trophies`, `photos`, `map`, `community`, `party`, `settings`; `goals` accepts
+`params.category`. The header has a "Games" button (hidden for single game
+brands) and a kebab menu (settings, devices, log out). Each view shows a back
+arrow to the home. The server rewrites `home` paths to absolute `/packs/<id>/`
+URLs; `mock/` generates placeholder art.
 
 ## Presence, live data and requests
 
@@ -117,9 +141,10 @@ neutral "Recomp Companion" brand is used.
 
 1. Create `src/views/<name>.tsx` exporting a component that takes the
    `GameData` (or fetches what it needs through `src/api.ts`).
-2. For a game tab: add it to `TABS` in `src/views/game.tsx` and render it in
-   `GameView`. Tabs that depend on pack content can be filtered there (Maps
-   hides itself when the pack has no maps).
+2. For a game view: add it to `VIEW_ROUTE` and `VIEW_TITLE` in `src/home.ts`
+   (so tiles can point at it), render it in `GameView`, and add a built-in tile
+   icon in `src/views/gamehome.tsx`. Views that depend on pack content can be
+   filtered (the map tile and view disappear when the pack has no maps).
 3. For a top level page: add a case to `parseRoute` (`src/router.ts`) and to
    the switch in `src/app.tsx`.
 4. Keep pure logic (grouping, formatting, math) in plain modules and test it
