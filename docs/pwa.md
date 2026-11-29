@@ -17,8 +17,17 @@ npm run build        # tsc --noEmit, then vite build into pwa/dist
 ```
 
 The server serves `pwa/dist` same-origin. Routing uses real paths (`/`,
-`/games/:id` (home), `/games/:id/<view>`, `/pair`, `/settings`), so the server must answer unknown
+`/games/:id` (home), `/games/:id/<view>` (`overview`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
 non-API paths with `index.html` (the PWA's `/pair?code=` link depends on it).
+
+## Screenshot harness
+
+No browser is needed on the host: `npm run shots -- <base_url> <game_id> <out_dir>`
+(`tools/shots.sh`) runs Playwright in Docker against a running server with
+dev login on, and writes every view at 360x780 and 412x915 (light colour
+scheme forced, to prove branded builds ignore it) as PNGs. `tools/seed.mjs
+<base_url> <game_id> <state.json>` pairs a fake device and syncs a state so
+there is something to look at. Set `CATEGORY` for the filtered goals shot.
 
 ## Mock mode
 
@@ -125,12 +134,19 @@ optional `icons/` directory.
 | --- | --- |
 | `name`, `short_name`, `description` | page title, manifest, landing |
 | `theme_color`, `background_color` | manifest and browser chrome; also the generated placeholder icon colours |
-| `accent_color` | placeholder icon accent only |
+| `accent_color` | accent of the UI palette and the placeholder icons |
+| `primary_color`, `surface_color`, `text_color` | optional palette overrides |
 | `default_game_id` | open this game directly; the games list is hidden unless the user has other games |
 | `landing` | `title`, `tagline`, `body`, `login_label` shown before login |
 | `font_family` | headings (a pack `theme.font` wins inside a game) |
 | `font_body_family` | body text |
 | `font_css_url` | stylesheet that provides the fonts (the only optional external request) |
+
+A branded build derives its base palette from these colours (background,
+accent, text and surface from the background's brightness; primary is
+`theme_color` unless it is too close to the background, then the accent) and
+uses it regardless of `prefers-color-scheme`. Unbranded builds follow the
+system scheme. A game's pack theme still overrides it while a game is open.
 
 `icons/` may contain `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`
 (full bleed, art inside the central 80%) and `apple-touch-icon.png` (180). Any
