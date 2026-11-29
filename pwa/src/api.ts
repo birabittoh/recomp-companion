@@ -1,0 +1,66 @@
+import type {
+  AppConfig, Device, GameData, GameSummary, PairInfo, Quota, Shot, User,
+} from "./types";
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+  ) {
+    super(code);
+  }
+  get unauthorized() {
+    return this.status === 401;
+  }
+}
+
+/** True when the request never reached the server (offline, DNS, CORS). */
+export const isNetworkError = (e: unknown) => !(e instanceof ApiError);
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let json: any = null;
+  try {
+    json = await res.json();
+  } catch {
+    /* empty body */
+  }
+  if (!res.ok || (json && json.ok === false)) {
+    throw new ApiError(res.status, (json && json.error) || `http_${res.status}`);
+  }
+  return json as T;
+}
+
+const enc = encodeURIComponent;
+const list = <T>(v: any, key: string): T[] => (Array.isArray(v) ? v : Array.isArray(v?.[key]) ? v[key] : []);
+
+export const api = {
+  config: () => call<AppConfig>("GET", "/api/v1/config"),
+  me: async (): Promise<User> => (await call<{ user: User }>("GET", "/api/v1/me")).user,
+  games: async () => list<GameSummary>(await call("GET", "/api/v1/games"), "games"),
+  game: (id: string) => call<GameData>("GET", `/api/v1/games/${enc(id)}`),
+  screenshots: async (id: string): Promise<{ shots: Shot[]; quota?: Quota }> => {
+    const v = await call<any>("GET", `/api/v1/games/${enc(id)}/screenshots`);
+    return { shots: list<Shot>(v, "screenshots"), quota: v && !Array.isArray(v) ? v.quota : undefined };
+  },
+  deleteScreenshot: (id: string) => call<unknown>("DELETE", `/api/v1/screenshots/${enc(id)}`),
+  devices: async () => list<Device>(await call("GET", "/api/v1/devices"), "devices"),
+  unpair: (id: string) => call<unknown>("DELETE", `/api/v1/devices/${enc(id)}`),
+  pairInfo: (code: string) => call<PairInfo>("GET", `/api/v1/pair/${enc(code)}`),
+  claim: (code: string) => call<unknown>("POST", "/api/v1/pair/claim", { pair_code: code }),
+  logout: () => call<unknown>("POST", "/auth/logout"),
+  deleteAccount: () => call<unknown>("DELETE", "/api/v1/me"),
+};
+
+export const loginUrl = (next: string, dev = false, name = "player") =>
+  dev
+    ? `/auth/dev/login?name=${enc(name)}&next=${enc(next)}`
+    : `/auth/discord/login?next=${enc(next)}`;
+
+export const packUrl = (gameId: string, rel: string) =>
+  /^(https?:)?\/\//.test(rel) || rel.startsWith("/") ? rel : `/packs/${enc(gameId)}/${rel.replace(/^\.?\//, "")}`;

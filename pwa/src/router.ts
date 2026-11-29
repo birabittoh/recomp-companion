@@ -1,0 +1,57 @@
+import { useEffect, useState } from "preact/hooks";
+
+export interface Route {
+  name: "home" | "pair" | "settings" | "game" | "notfound";
+  gameId?: string;
+  tab?: string;
+  params: URLSearchParams;
+}
+
+export function parseRoute(path: string, search: string): Route {
+  const params = new URLSearchParams(search);
+  const seg = path.split("/").filter(Boolean).map(decodeURIComponent);
+  if (seg.length === 0) return { name: "home", params };
+  if (seg[0] === "pair") return { name: "pair", params };
+  if (seg[0] === "settings") return { name: "settings", params };
+  if (seg[0] === "games" && seg[1]) return { name: "game", gameId: seg[1], tab: seg[2], params };
+  return { name: "notfound", params };
+}
+
+const EVT = "rcomp:navigate";
+
+export function navigate(to: string, replace = false): void {
+  if (replace) history.replaceState(null, "", to);
+  else history.pushState(null, "", to);
+  window.dispatchEvent(new Event(EVT));
+  window.scrollTo(0, 0);
+}
+
+export function useRoute(): Route {
+  const read = () => parseRoute(location.pathname, location.search);
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const on = () => setRoute(read());
+    window.addEventListener("popstate", on);
+    window.addEventListener(EVT, on);
+    return () => {
+      window.removeEventListener("popstate", on);
+      window.removeEventListener(EVT, on);
+    };
+  }, []);
+  return route;
+}
+
+/** Turns same-origin anchor clicks into history navigation. */
+export function interceptLinks(root: HTMLElement): () => void {
+  const onClick = (e: MouseEvent) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const a = (e.target as HTMLElement).closest?.("a");
+    if (!a || a.target || a.hasAttribute("download") || a.hasAttribute("data-native")) return;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || url.pathname.startsWith("/auth/") || url.pathname.startsWith("/packs/")) return;
+    e.preventDefault();
+    navigate(url.pathname + url.search);
+  };
+  root.addEventListener("click", onClick);
+  return () => root.removeEventListener("click", onClick);
+}
