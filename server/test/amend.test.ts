@@ -17,7 +17,7 @@ test("spoilers: query param, stored preference, secrets keep their flag", async 
   const stub = find(g, "4");
   assert.equal(stub.title, "Secret");
   assert.equal(stub.description, undefined);
-  assert.deepEqual(Object.keys(stub).filter((k) => !["id", "secret", "title", "category", "order", "source"].includes(k)), []);
+  assert.deepEqual(Object.keys(stub).filter((k) => !["id", "secret", "title", "category", "order", "source", "gamerscore"].includes(k)), []);
   g = (await t.call("GET", "/api/v1/games/example?spoilers=1", { cookie })).json;
   assert.equal(find(g, "4").title, "The End");
   assert.equal(find(g, "4").secret, true);
