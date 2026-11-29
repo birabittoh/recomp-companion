@@ -1,12 +1,54 @@
 import { groupStats } from "../catalogue";
+import { bandText, statBar } from "../community";
 import { formatStat } from "../format";
-import type { GameData } from "../types";
+import type { Aggregate, GameData, Stat } from "../types";
+import { CommunityNote } from "../ui";
 
-export function StatsTab({ data }: { data: GameData }) {
+const VERDICT = { below: "Below typical", typical: "Typical", above: "Above typical" } as const;
+const TOTAL_UNITS = ["seconds", "count", "distance", "currency"];
+
+function Versus({ value, stat, agg }: { value: number | undefined; stat: Stat; agg: Aggregate }) {
+  const d = agg.stats?.[stat.id];
+  if (!d || value === undefined) return null;
+  const b = statBar(value, d);
+  if (!b) return null;
+  const pos = (v: number) => `${(v * 100).toFixed(1)}%`;
+  return (
+    <div style={{ marginTop: "10px" }} data-testid={`vs-${stat.id}`}>
+      <div class="vs" role="img" aria-label={`${VERDICT[b.verdict]}. ${bandText(d, stat.unit)}`}>
+        <i class="band" style={{ left: pos(b.band[0]), width: pos(b.band[1] - b.band[0]) }} />
+        <i class="med" style={{ left: pos(b.median) }} />
+        <i class="you" style={{ left: pos(b.you) }} />
+      </div>
+      <div class="muted small" style={{ marginTop: "4px" }}>{VERDICT[b.verdict]}</div>
+      <div class="muted small">{bandText(d, stat.unit)}</div>
+    </div>
+  );
+}
+
+export function StatsTab({ data, agg }: { data: GameData; agg: Aggregate | null }) {
   const groups = groupStats(data.catalogue);
   if (groups.length === 0) return <div class="empty">This game has not reported any stats yet.</div>;
+  const ok = !!agg?.available;
+  const totals = ok
+    ? data.catalogue.stats.filter((s) => TOTAL_UNITS.includes(s.unit ?? "") && agg!.stats?.[s.id]).slice(0, 4)
+    : [];
   return (
     <div>
+      {agg && !agg.available && <CommunityNote />}
+      {ok && totals.length > 0 && (
+        <section class="card" style={{ marginTop: "12px" }} aria-label="Community totals">
+          <div class="muted small">All {agg!.players} players together</div>
+          <div class="grid2" style={{ marginTop: "8px" }}>
+            {totals.map((s) => (
+              <div key={s.id}>
+                <div class="big">{formatStat(agg!.stats![s.id].sum, s.unit)}</div>
+                <div class="muted small">{s.title}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {groups.map((g) => (
         <section key={g.id}>
           <h2 class="section-title">{g.title}</h2>
@@ -15,6 +57,7 @@ export function StatsTab({ data }: { data: GameData }) {
               <div class="card stat" key={s.id}>
                 <div class="muted small">{s.title}</div>
                 <div class="v">{formatStat(data.state.stats?.[s.id], s.unit)}</div>
+                {ok && <Versus value={data.state.stats?.[s.id]} stat={s} agg={agg!} />}
               </div>
             ))}
           </div>
