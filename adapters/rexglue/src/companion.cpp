@@ -220,6 +220,7 @@ struct Companion::Impl {
     int tries = 0;
     char trigger[96] = {};
     char caption[256] = {};
+    char variant[24] = {};
   };
   PendingCapture pending_capture;
 
@@ -230,15 +231,18 @@ struct Companion::Impl {
     rex::ui::RawImage img;
     if (!presenter->CaptureGuestOutput(img) || img.data.empty() || !img.width || !img.height) return;
     // R8 G8 B8 X8: the unused byte is ignored by rcomp.
-    rcomp_submit_screenshot_rgba(img.data.data(), static_cast<int>(img.width), static_cast<int>(img.height),
-                                 static_cast<int>(img.stride), r.kind, r.trigger, r.caption);
+    rcomp_submit_screenshot_rgba_ex(img.data.data(), static_cast<int>(img.width), static_cast<int>(img.height),
+                                    static_cast<int>(img.stride), r.kind, r.trigger, r.caption, r.variant);
   }
 
   void ServeCaptureRequest() {
     PendingCapture& r = pending_capture;
     bool fresh = false;
     if (!r.active) {
-      if (!rcomp_poll_capture_request(&r.kind, r.trigger, sizeof(r.trigger), r.caption, sizeof(r.caption))) return;
+      if (!rcomp_poll_capture_request_ex(&r.kind, r.trigger, sizeof(r.trigger), r.caption, sizeof(r.caption), r.variant,
+                                         sizeof(r.variant)))
+        return;
+      if (!r.variant[0]) std::strcpy(r.variant, "full");
       r.active = true;
       r.tries = 0;
       fresh = true;
@@ -249,12 +253,13 @@ struct Companion::Impl {
       return;
     }
     CapturedFrame f;
+    f.variant = r.variant;
     f.fresh = fresh;
     const bool ok = opt.capture(f);
     if (ok && f.rgba && f.width > 0 && f.height > 0) {
       r.active = false;
-      rcomp_submit_screenshot_rgba(f.rgba, f.width, f.height, f.stride ? f.stride : f.width * 4, r.kind, r.trigger,
-                                   r.caption);
+      rcomp_submit_screenshot_rgba_ex(f.rgba, f.width, f.height, f.stride ? f.stride : f.width * 4, r.kind, r.trigger,
+                                      r.caption, r.variant);
       return;
     }
     if (f.use_presenter) {

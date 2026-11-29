@@ -40,6 +40,9 @@ struct CapturedFrame {
   // false) when the pixels are not ready yet; the call is repeated each frame
   // for a bounded number of frames. Set `use_presenter` (and return false) to
   // fall back to the Presenter capture for this request.
+  // In: the variant asked for ("full" by default). A host that cannot make it
+  // returns false without `retry`, which drops the request.
+  std::string variant = "full";
   bool fresh = false;
   bool retry = false;
   bool use_presenter = false;
