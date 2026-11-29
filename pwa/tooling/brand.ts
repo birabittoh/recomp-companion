@@ -11,6 +11,10 @@ export interface Brand {
   theme_color: string;
   background_color: string;
   accent_color?: string;
+  /** Optional palette overrides; otherwise derived from the colours above. */
+  primary_color?: string;
+  surface_color?: string;
+  text_color?: string;
   default_game_id?: string;
   landing: { title?: string; tagline?: string; body?: string; login_label?: string };
   font_css_url?: string;
@@ -43,6 +47,34 @@ export function loadBrand(dir: string | undefined): { brand: Brand; dir?: string
     brand: { ...DEFAULT_BRAND, ...raw, landing: { ...DEFAULT_BRAND.landing, ...raw.landing } },
     dir: root,
   };
+}
+
+const rgb = (c: string): [number, number, number] => {
+  const n = parseInt(/^#?([0-9a-f]{6})$/i.exec(c.trim())?.[1] ?? "000000", 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const toHex = (v: number[]) => "#" + v.map((x) => Math.round(x).toString(16).padStart(2, "0")).join("");
+const mix = (a: string, b: string, t: number) => {
+  const [x, y] = [rgb(a), rgb(b)];
+  return toHex(x.map((v, i) => v + (y[i] - v) * t));
+};
+const lum = (c: string) => {
+  const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = rgb(c);
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+};
+const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+
+/** Base palette for a branded build; it replaces the prefers-color-scheme switch. */
+export function brandCss(b: Brand): string {
+  const bg = b.background_color;
+  const dark = lum(bg) < 0.4;
+  const accent = b.accent_color ?? "#f3c969";
+  const primary = b.primary_color ?? (contrast(b.theme_color, bg) >= 2.2 ? b.theme_color : accent);
+  const text = b.text_color ?? (dark ? "#f3f1ea" : "#1b1d28");
+  const surface = b.surface_color ?? (dark ? mix(bg, "#ffffff", 0.08) : mix(bg, "#ffffff", 0.65));
+  const onPrimary = lum(primary) > 0.5 ? "#111111" : "#ffffff";
+  return `html[data-branded]{--primary:${primary};--accent:${accent};--bg:${bg};--surface:${surface};--text:${text};--on-primary:${onPrimary};color-scheme:${dark ? "dark" : "light"}}`;
 }
 
 const ICON_FILES = [
@@ -98,7 +130,10 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
       const font = brand.font_css_url
         ? `<link rel="preconnect" href="${esc(new URL(brand.font_css_url).origin)}" crossorigin>\n    <link rel="stylesheet" href="${esc(brand.font_css_url)}">`
         : "";
+      const branded = !!dir;
       return html
+        .replace("<html lang=\"en\">", branded ? "<html lang=\"en\" data-branded>" : "<html lang=\"en\">")
+        .replace("<!--BRAND_STYLE-->", branded ? `<style>${brandCss(brand)}</style>` : "")
         .replace(/%BRAND_NAME%/g, esc(brand.name))
         .replace(/%BRAND_DESC%/g, esc(brand.description))
         .replace(/%BRAND_THEME%/g, esc(brand.theme_color))
