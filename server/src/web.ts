@@ -243,7 +243,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       .all(u.id, h.req.param("game_id")) as unknown as {
       id: string; kind: string; caption: string; trig: string; taken_at: number; width: number; height: number; bytes: number; blob_key: string;
     }[];
-    const screenshots = [];
+    const screenshots: { id: string; kind: string; caption: string; trigger: string; taken_at: number; width: number; height: number; bytes: number; url: string }[] = [];
     for (const r of rows) {
       const url = (await c.blobs.signedGetUrl(r.blob_key)) ?? `/api/v1/screenshots/${r.id}/raw`;
       screenshots.push({ id: r.id, kind: r.kind, caption: r.caption, trigger: r.trig, taken_at: r.taken_at, width: r.width, height: r.height, bytes: r.bytes, url });
