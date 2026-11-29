@@ -1,0 +1,25 @@
+const P: Record<string, string> = {
+  back: "M15 5l-7 7 7 7",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  stats: "M5 20V10m7 10V4m7 16v-7",
+  trophy: "M8 4h8v5a4 4 0 01-8 0zM8 6H4v1a4 4 0 004 4m8-5h4v1a4 4 0 01-4 4M12 13v4m-4 3h8",
+  map: "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14m6-12v14",
+  photo: "M4 7h3l2-2h6l2 2h3v12H4zM12 16a3.5 3.5 0 100-7 3.5 3.5 0 000 7z",
+  plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
+  locate: "M12 3v4m0 10v4M3 12h4m10 0h4M12 15a3 3 0 100-6 3 3 0 000 6z",
+  close: "M6 6l12 12M18 6L6 18",
+  trash: "M5 7h14M10 7V4h4v3m-7 0l1 13h8l1-13",
+  settings: "M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 00-2-1.2L14 3h-4l-.5 2.6a7 7 0 00-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 000 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 002 1.2L10 21h4l.5-2.6a7 7 0 002-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z",
+  gem: "M6 4h12l3 5-9 11L3 9z",
+};
+
+export function Icon({ name, style }: { name: keyof typeof P; style?: Record<string, string> }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={style}>
+      <path d={P[name]} />
+    </svg>
+  );
+}

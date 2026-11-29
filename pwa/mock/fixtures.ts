@@ -72,7 +72,7 @@ const achievements: Achievement[] = [
   { id: "5", title: "Angler", description: "Catch every fish.", gamerscore: 20 },
   { id: "6", title: "Dawn", description: "Finish the game.", gamerscore: 50 },
   { id: "7", title: "Hidden Door", description: "Secret.", gamerscore: 30, secret: true },
-  { id: "m1", title: "Hardcore Hat", description: "Wear a hat in the last boss.", gamerscore: 0, source: "mod" },
+  { id: "m1", title: "Hardcore Hat", description: "Wear a hat in the last boss.", gamerscore: 0, source: "runtime" },
 ];
 
 const maps: GameMap[] = [

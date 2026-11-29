@@ -1,4 +1,4 @@
-/* Generated shell cache; __VERSION__ and __PRECACHE__ are filled at build time. */
+/* Shell cache worker; version and precache list are injected at build time. */
 const VERSION = "__VERSION__";
 const SHELL = "rcomp-shell-" + VERSION;
 const PACKS = "rcomp-packs";

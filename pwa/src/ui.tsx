@@ -1,0 +1,97 @@
+import type { ComponentChildren } from "preact";
+import type { User } from "./types";
+import { formatDate } from "./format";
+import { Icon } from "./icons";
+
+export const Spinner = () => <div class="spinner" role="status" aria-label="Loading" />;
+
+export function Bar({ value, max }: { value: number; max: number }) {
+  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
+  return (
+    <div class="bar" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}>
+      <i style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+export function Ring({ percent, label }: { percent: number; label: string }) {
+  const r = 62;
+  const c = 2 * Math.PI * r;
+  return (
+    <div class="ring" role="img" aria-label={`${percent}% ${label}`}>
+      <svg viewBox="0 0 148 148">
+        <defs>
+          <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="var(--primary)" />
+            <stop offset="1" stop-color="var(--accent)" />
+          </linearGradient>
+        </defs>
+        <circle class="track" cx="74" cy="74" r={r} fill="none" stroke-width="12" />
+        <circle class="value" cx="74" cy="74" r={r} fill="none" stroke-width="12" stroke-dasharray={c} stroke-dashoffset={c * (1 - percent / 100)} />
+      </svg>
+      <div class="label">
+        <b>{percent}%</b>
+        <span>{label}</span>
+      </div>
+    </div>
+  );
+}
+
+export function Avatar({ user }: { user: User }) {
+  return user.avatar_url ? (
+    <img class="avatar" src={user.avatar_url} alt="" referrerpolicy="no-referrer" />
+  ) : (
+    <span class="avatar" aria-hidden="true">{user.name.slice(0, 1).toUpperCase()}</span>
+  );
+}
+
+export function StaleBanner({ at, onRetry }: { at: number; onRetry: () => void }) {
+  return (
+    <div class="banner" role="status">
+      <span>Offline. Showing data last synced {formatDate(Math.floor(at / 1000))}.</span>
+      <button class="btn sm" onClick={onRetry}>Retry</button>
+    </div>
+  );
+}
+
+export const ErrorBanner = ({ children }: { children: ComponentChildren }) => (
+  <div class="banner error" role="alert"><span>{children}</span></div>
+);
+
+export const Check = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+);
+
+export function TopBar(props: {
+  title: string;
+  back?: string;
+  icon?: string | null;
+  user?: User;
+  sub?: ComponentChildren;
+}) {
+  return (
+    <header class="top">
+      {props.back && (
+        <a class="icon-btn" href={props.back} aria-label="Back"><Icon name="back" /></a>
+      )}
+      {props.icon && <img class="game-icon" src={props.icon} alt="" />}
+      <div class="grow">
+        <h1>{props.title}</h1>
+        {props.sub}
+      </div>
+      {props.user && (
+        <a href="/settings" aria-label="Account and devices"><Avatar user={props.user} /></a>
+      )}
+    </header>
+  );
+}
+
+export function SpoilerToggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button class="chip" aria-pressed={on} onClick={() => onChange(!on)}>
+      {on ? "Spoilers shown" : "Show spoilers"}
+    </button>
+  );
+}

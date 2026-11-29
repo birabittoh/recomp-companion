@@ -5,6 +5,7 @@ import { GAME_ID, SHOT_MAX, catalogue, iconSvg, initialShots, initialState, mapS
 // In-memory stand-in for the real server: enough surface for UI work.
 export function mockPlugin(): Plugin {
   let loggedIn = false;
+  let spoilers = false;
   let userName = "Mock Player";
   let state = initialState();
   let shots = initialShots();
@@ -87,12 +88,17 @@ export function mockPlugin(): Plugin {
         if (!loggedIn) return err(res, 401, "unauthorized");
 
         if (p === "/api/v1/me" && m === "GET")
-          return send(res, 200, { ok: true, user: { id: "u1", name: userName, avatar_url: null } });
+          return send(res, 200, { ok: true, user: { id: "u1", name: userName, avatar_url: null }, settings: { spoilers } });
+        if (p === "/api/v1/me" && m === "PATCH") {
+          const b = await readBody(req);
+          if (typeof b.settings?.spoilers === "boolean") spoilers = b.settings.spoilers;
+          return send(res, 200, { ok: true, settings: { spoilers } });
+        }
         if (p === "/api/v1/me" && m === "DELETE") { loggedIn = false; return send(res, 200, { ok: true }); }
         if (p === "/api/v1/games") return send(res, 200, [summary()]);
         if (p === `/api/v1/games/${GAME_ID}`) {
           state.stats!.play_time = 41 * 3600 + 12 * 60 + 9 + Math.floor((Date.now() - started) / 1000);
-          return send(res, 200, { ok: true, pack, catalogue: redact(), state, summary: summary() });
+          return send(res, 200, { ok: true, pack, catalogue: redact(url.searchParams.get("spoilers") === "1" || spoilers), state, summary: summary() });
         }
         if (p === `/api/v1/games/${GAME_ID}/screenshots`) return send(res, 200, { ok: true, screenshots: shots, quota: quota() });
         const del = /^\/api\/v1\/screenshots\/(\w+)$/.exec(p);
@@ -115,7 +121,8 @@ export function mockPlugin(): Plugin {
     },
   };
 
-  function redact() {
+  function redact(show: boolean) {
+    if (show) return catalogue;
     return {
       ...catalogue,
       milestones: catalogue.milestones.map((x) =>
