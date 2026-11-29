@@ -26,6 +26,8 @@ export interface Config {
   s3Region: string;
   s3Endpoint: string;
   s3ForcePathStyle: boolean;
+  s3Proxy: boolean;
+  s3CreateBucket: boolean;
   s3AccessKey: string;
   s3SecretKey: string;
   logLevel: string;
@@ -70,6 +72,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     s3Region: env.RCOMP_S3_REGION || "auto",
     s3Endpoint: env.RCOMP_S3_ENDPOINT ?? "",
     s3ForcePathStyle: flag(env.RCOMP_S3_FORCE_PATH_STYLE),
+    // Proxying keeps an internal S3 private; presigned URLs need a bucket phones can reach.
+    s3Proxy: env.RCOMP_S3_PROXY === undefined || env.RCOMP_S3_PROXY === "" ? true : flag(env.RCOMP_S3_PROXY),
+    s3CreateBucket: flag(env.RCOMP_S3_CREATE_BUCKET),
     s3AccessKey: env.RCOMP_S3_ACCESS_KEY ?? "",
     s3SecretKey: env.RCOMP_S3_SECRET_KEY ?? "",
     logLevel: env.RCOMP_LOG_LEVEL || "info",

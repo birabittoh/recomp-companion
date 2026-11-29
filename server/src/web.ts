@@ -4,7 +4,7 @@ import {
   type Ctx, type DeviceRow, SESSION_COOKIE, clearCookie, clientIp, endSession, loadBase, mergedState, nowS,
   publicUser, readJson, readTempCookie, removeDevice, requireUser, setTempCookie, startSession, userByDiscord,
 } from "./ctx.js";
-import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex } from "./util.js";
+import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
 import { mergeCatalogue, publicState, redact, summarize } from "./state.js";
 import { deleteShotRows } from "./shots.js";
 
@@ -92,7 +92,35 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({ ok: true });
   });
 
-  app.get("/api/v1/me", async (h) => h.json({ ok: true, user: publicUser(await user(h)) }));
+  const settingsOf = (userId: string): { spoilers: boolean } => {
+    const r = c.db.prepare("SELECT settings FROM users WHERE id = ?").get(userId) as { settings: string } | undefined;
+    let s: { spoilers?: unknown } = {};
+    try {
+      s = JSON.parse(r?.settings ?? "{}");
+    } catch {
+      /* default */
+    }
+    return { spoilers: s.spoilers === true };
+  };
+
+  app.get("/api/v1/me", async (h) => {
+    const u = await user(h);
+    return h.json({ ok: true, user: publicUser(u), settings: settingsOf(u.id) });
+  });
+
+  app.patch("/api/v1/me", async (h) => {
+    const u = await user(h);
+    const b = await readJson(h);
+    const s = b.settings;
+    if (typeof s !== "object" || s === null || Array.isArray(s)) throw new HttpError(400, "bad_request");
+    const next = { ...settingsOf(u.id) };
+    if ("spoilers" in s) {
+      if (typeof (s as { spoilers: unknown }).spoilers !== "boolean") throw new HttpError(400, "bad_request");
+      next.spoilers = (s as { spoilers: boolean }).spoilers;
+    }
+    c.db.prepare("UPDATE users SET settings = ? WHERE id = ?").run(JSON.stringify(next), u.id);
+    return h.json({ ok: true, user: publicUser(u), settings: next });
+  });
 
   app.delete("/api/v1/me", async (h) => {
     const u = await user(h);
@@ -194,13 +222,15 @@ export function registerWeb(app: Hono, c: Ctx): void {
       .prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL UNION SELECT 1 FROM game_state WHERE user_id = ? AND game_id = ?")
       .get(u.id, gid, u.id, gid);
     if (!known) throw new HttpError(404, "not_found");
+    const q = h.req.query("spoilers");
+    const spoilers = q === undefined ? settingsOf(u.id).spoilers : q === "1" || q === "true";
     const { pack, state, cat, summary } = gameView(u.id, gid);
     return h.json({
       ok: true,
       pack: pack
         ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, maps: pack.maps }
         : null,
-      catalogue: redact(cat, state),
+      catalogue: spoilers ? cat : redact(cat, state),
       state: publicState(state),
       summary,
     });
@@ -228,7 +258,11 @@ export function registerWeb(app: Hono, c: Ctx): void {
       | undefined;
     const buf = r ? await c.blobs.get(r.blob_key) : null;
     if (!r || !buf) throw new HttpError(404, "not_found");
-    return h.body(new Uint8Array(buf), 200, { "content-type": r.mime, "cache-control": "private, max-age=31536000, immutable" });
+    // Keys are random and immutable, so the key doubles as a stable validator.
+    const tag = `"${sha256Hex(r.blob_key).slice(0, 32)}"`;
+    const headers = { etag: tag, "cache-control": "private, max-age=86400" };
+    if (h.req.header("if-none-match") === tag) return h.body(null, 304, headers);
+    return h.body(new Uint8Array(buf), 200, { ...headers, "content-type": r.mime });
   });
 
   app.delete("/api/v1/screenshots/:id", async (h) => {

@@ -114,8 +114,11 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number): StateD
   if (v.location === null) delete out.location;
   else if (v.location !== undefined) {
     const l = v.location;
-    if (!isObj(l) || typeof l.map_id !== "string" || typeof l.x !== "number" || typeof l.y !== "number") throw new HttpError(400, "bad_request");
-    out.location = { map_id: l.map_id.slice(0, 64), x: l.x, y: l.y, t, ...(typeof l.label === "string" ? { label: l.label.slice(0, 128) } : {}) };
+    if (!isObj(l) || typeof l.map_id !== "string") throw new HttpError(400, "bad_request");
+    // An empty map_id is a label-only location; coordinates are then irrelevant.
+    const labelOnly = l.map_id === "";
+    if (!labelOnly && (typeof l.x !== "number" || typeof l.y !== "number")) throw new HttpError(400, "bad_request");
+    out.location = { map_id: l.map_id.slice(0, 64), x: labelOnly ? 0 : (l.x as number), y: labelOnly ? 0 : (l.y as number), t, ...(typeof l.label === "string" ? { label: l.label.slice(0, 128) } : {}) };
   }
   if (v.session === null) delete out.session;
   else if (v.session !== undefined) {

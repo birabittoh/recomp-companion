@@ -104,7 +104,7 @@ test("security headers and healthz", async () => {
 });
 
 test("S3 image origin is added to the CSP", async () => {
-  const t = mk({ RCOMP_S3_BUCKET: "b", RCOMP_S3_ENDPOINT: "https://s3.example.com", RCOMP_S3_REGION: "auto", RCOMP_S3_ACCESS_KEY: "k", RCOMP_S3_SECRET_KEY: "s" });
+  const t = mk({ RCOMP_S3_PROXY: "0", RCOMP_S3_BUCKET: "b", RCOMP_S3_ENDPOINT: "https://s3.example.com", RCOMP_S3_REGION: "auto", RCOMP_S3_ACCESS_KEY: "k", RCOMP_S3_SECRET_KEY: "s" });
   const csp = (await t.call("GET", "/healthz")).res.headers.get("content-security-policy")!;
   assert.match(csp, /https:\/\/s3\.example\.com/);
   assert.match(csp, /https:\/\/b\.s3\.example\.com/);

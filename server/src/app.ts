@@ -171,6 +171,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
 /** Startup sweep of blobs without rows and rows without blobs. */
 export async function startupSweep(ctx: Ctx): Promise<void> {
   try {
+    await ctx.blobs.init?.();
     const r = await sweepOrphans(ctx);
     if (r.blobs || r.rows) ctx.log("warn", `sweeper removed ${r.blobs} orphan blob(s) and ${r.rows} row(s)`);
   } catch (e) {

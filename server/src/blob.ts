@@ -6,6 +6,8 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   ListObjectsV2Command,
+  HeadBucketCommand,
+  CreateBucketCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Config } from "./config.js";
@@ -19,6 +21,8 @@ export interface BlobStore {
   /** Short-lived direct URL, or null when the server must proxy the bytes. */
   signedGetUrl(key: string): Promise<string | null>;
   get(key: string): Promise<Buffer | null>;
+  /** One-time startup hook (e.g. optional bucket creation). */
+  init?(): Promise<void>;
 }
 
 const KEY_RE = /^shots\/[A-Za-z0-9_-]+\/[a-z0-9_-]+\/[A-Za-z0-9_-]+\.(jpg|webp)$/;
@@ -113,11 +117,25 @@ export class S3BlobStore implements BlobStore {
     } while (token);
     return out;
   }
+  async init(): Promise<void> {
+    if (!this.cfg.s3CreateBucket) return;
+    try {
+      await this.c.send(new HeadBucketCommand({ Bucket: this.cfg.s3Bucket }));
+    } catch {
+      await this.c.send(new CreateBucketCommand({ Bucket: this.cfg.s3Bucket }));
+    }
+  }
   async signedGetUrl(key: string): Promise<string | null> {
+    if (this.cfg.s3Proxy) return null;
     return getSignedUrl(this.c, new GetObjectCommand({ Bucket: this.cfg.s3Bucket, Key: key }), { expiresIn: 300 });
   }
-  async get(): Promise<Buffer | null> {
-    return null;
+  async get(key: string): Promise<Buffer | null> {
+    try {
+      const r = await this.c.send(new GetObjectCommand({ Bucket: this.cfg.s3Bucket, Key: key }));
+      return r.Body ? Buffer.from(await r.Body.transformToByteArray()) : null;
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -127,7 +145,7 @@ export function createBlobStore(cfg: Config): BlobStore {
 
 /** Origins the PWA must be allowed to load screenshots from (CSP img-src). */
 export function blobImgOrigins(cfg: Config): string[] {
-  if (cfg.blobDriver !== "s3") return [];
+  if (cfg.blobDriver !== "s3" || cfg.s3Proxy) return [];
   const out: string[] = [];
   try {
     if (cfg.s3Endpoint) {
