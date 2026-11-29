@@ -1,0 +1,125 @@
+/* Function-pointer access to rcomp for mods and plugins that do not link the
+ * library. The host executable must be built with RCOMP_EXPORT_SYMBOLS=ON.
+ *
+ *   rcomp_mod_api api;
+ *   if (rcomp_mod_resolve(&api) == 0) api.set_stat_i64("kills", 12);
+ */
+#ifndef RCOMP_MOD_API_H
+#define RCOMP_MOD_API_H
+
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#  define _GNU_SOURCE /* RTLD_DEFAULT on glibc; harmless if already included */
+#endif
+#include <string.h>
+
+#include "rcomp.h"
+
+#if defined(_WIN32)
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+#  define RC_MOD_SYM(name) ((void*)GetProcAddress(GetModuleHandleA(NULL), (name)))
+#else
+#  include <dlfcn.h>
+#  define RC_MOD_SYM(name) dlsym(RTLD_DEFAULT, (name))
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef int (*rcomp_abi_version_fn)(void);
+typedef int (*rcomp_init_fn)(const rcomp_config* cfg);
+typedef void (*rcomp_shutdown_fn)(void);
+typedef int (*rcomp_pair_begin_fn)(void);
+typedef int (*rcomp_pair_get_fn)(rcomp_pair_info* out);
+typedef int (*rcomp_unpair_fn)(void);
+typedef int (*rcomp_is_paired_fn)(void);
+typedef int (*rcomp_define_category_fn)(const char* id, const char* title, int order);
+typedef int (*rcomp_define_milestone_fn)(const char* id, const char* title, const char* desc, const char* category, int total, int secret, int order);
+typedef int (*rcomp_define_stat_fn)(const char* id, const char* title, const char* unit, const char* category, int order);
+typedef int (*rcomp_define_achievement_fn)(const char* id, const char* title, const char* desc, int gamerscore, int secret);
+typedef int (*rcomp_set_milestone_fn)(const char* id, int done, int progress);
+typedef int (*rcomp_set_stat_i64_fn)(const char* id, int64_t v);
+typedef int (*rcomp_set_stat_f64_fn)(const char* id, double v);
+typedef int (*rcomp_add_stat_i64_fn)(const char* id, int64_t delta);
+typedef int (*rcomp_set_achievement_fn)(const char* id, int unlocked, int64_t unlocked_at);
+typedef int (*rcomp_set_location_fn)(const char* map_id, double x, double y, const char* label);
+typedef int (*rcomp_set_session_label_fn)(const char* label);
+typedef int (*rcomp_request_screenshot_fn)(int kind, const char* trigger, const char* caption);
+typedef int (*rcomp_poll_capture_request_fn)(int* kind, char* trigger, size_t tlen, char* caption, size_t clen);
+typedef int (*rcomp_submit_screenshot_rgba_fn)(const uint8_t* rgba, int w, int h, int stride, int kind, const char* trigger, const char* caption);
+typedef int (*rcomp_qr_encode_fn)(const char* text, uint8_t* modules, int max_size, int* out_size);
+typedef int (*rcomp_get_status_fn)(rcomp_status* out);
+
+typedef struct rcomp_mod_api {
+  rcomp_abi_version_fn abi_version;
+  rcomp_init_fn init;
+  rcomp_shutdown_fn shutdown;
+  rcomp_pair_begin_fn pair_begin;
+  rcomp_pair_get_fn pair_get;
+  rcomp_unpair_fn unpair;
+  rcomp_is_paired_fn is_paired;
+  rcomp_define_category_fn define_category;
+  rcomp_define_milestone_fn define_milestone;
+  rcomp_define_stat_fn define_stat;
+  rcomp_define_achievement_fn define_achievement;
+  rcomp_set_milestone_fn set_milestone;
+  rcomp_set_stat_i64_fn set_stat_i64;
+  rcomp_set_stat_f64_fn set_stat_f64;
+  rcomp_add_stat_i64_fn add_stat_i64;
+  rcomp_set_achievement_fn set_achievement;
+  rcomp_set_location_fn set_location;
+  rcomp_set_session_label_fn set_session_label;
+  rcomp_request_screenshot_fn request_screenshot;
+  rcomp_poll_capture_request_fn poll_capture_request;
+  rcomp_submit_screenshot_rgba_fn submit_screenshot_rgba;
+  rcomp_qr_encode_fn qr_encode;
+  rcomp_get_status_fn get_status;
+} rcomp_mod_api;
+
+/* Returns 0 when every symbol resolved and the ABI version matches. On
+ * failure *out is zeroed, so check the result before calling through it. */
+static inline int rcomp_mod_resolve(rcomp_mod_api* out) {
+  int missing = 0;
+  void* sym;
+  if (!out) return -1;
+  memset(out, 0, sizeof(*out));
+#define RC_MOD_BIND(field, name) \
+  do { sym = RC_MOD_SYM(name); if (sym) memcpy(&(field), &sym, sizeof(sym)); else missing++; } while (0)
+  RC_MOD_BIND(out->abi_version, "rcomp_abi_version");
+  RC_MOD_BIND(out->init, "rcomp_init");
+  RC_MOD_BIND(out->shutdown, "rcomp_shutdown");
+  RC_MOD_BIND(out->pair_begin, "rcomp_pair_begin");
+  RC_MOD_BIND(out->pair_get, "rcomp_pair_get");
+  RC_MOD_BIND(out->unpair, "rcomp_unpair");
+  RC_MOD_BIND(out->is_paired, "rcomp_is_paired");
+  RC_MOD_BIND(out->define_category, "rcomp_define_category");
+  RC_MOD_BIND(out->define_milestone, "rcomp_define_milestone");
+  RC_MOD_BIND(out->define_stat, "rcomp_define_stat");
+  RC_MOD_BIND(out->define_achievement, "rcomp_define_achievement");
+  RC_MOD_BIND(out->set_milestone, "rcomp_set_milestone");
+  RC_MOD_BIND(out->set_stat_i64, "rcomp_set_stat_i64");
+  RC_MOD_BIND(out->set_stat_f64, "rcomp_set_stat_f64");
+  RC_MOD_BIND(out->add_stat_i64, "rcomp_add_stat_i64");
+  RC_MOD_BIND(out->set_achievement, "rcomp_set_achievement");
+  RC_MOD_BIND(out->set_location, "rcomp_set_location");
+  RC_MOD_BIND(out->set_session_label, "rcomp_set_session_label");
+  RC_MOD_BIND(out->request_screenshot, "rcomp_request_screenshot");
+  RC_MOD_BIND(out->poll_capture_request, "rcomp_poll_capture_request");
+  RC_MOD_BIND(out->submit_screenshot_rgba, "rcomp_submit_screenshot_rgba");
+  RC_MOD_BIND(out->qr_encode, "rcomp_qr_encode");
+  RC_MOD_BIND(out->get_status, "rcomp_get_status");
+#undef RC_MOD_BIND
+  if (missing || out->abi_version() != RCOMP_ABI_VERSION) {
+    memset(out, 0, sizeof(*out));
+    return -1;
+  }
+  return 0;
+}
+
+#ifdef __cplusplus
+}
+#endif
+#endif
