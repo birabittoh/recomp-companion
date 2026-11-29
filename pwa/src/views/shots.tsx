@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, api } from "../api";
+import { ask, askMessage } from "../ask";
 import { formatBytes, formatDate } from "../format";
 import { Icon } from "../icons";
 import type { Quota, Shot } from "../types";
@@ -18,25 +19,73 @@ export function capacityOf(shots: Shot[], quota?: Quota): Record<Kind, number> {
   };
 }
 
-export function ShotsTab({ gameId }: { gameId: string }) {
+export interface Variant {
+  id: string;
+  label: string;
+}
+
+const tag = (s: Shot) => (s.variant === "no_ui" ? <em class="badge">No UI</em> : null);
+
+interface TabProps {
+  gameId: string;
+  online?: boolean;
+  variants?: Variant[];
+  /** Request poll interval; tests shorten it. */
+  pollMs?: number;
+}
+
+export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }: TabProps) {
   const [shots, setShots] = useState<Shot[] | null>(null);
   const [cap, setCap] = useState<Record<Kind, number>>({ auto: DEFAULT_MAX, manual: DEFAULT_MAX });
   const [kind, setKind] = useState<Kind>("auto");
   const [open, setOpen] = useState<Shot | null>(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    api.screenshots(gameId).then(
-      ({ shots, quota }) => {
-        setShots(shots);
-        setCap(capacityOf(shots, quota));
-      },
-      (e) => {
-        setShots([]);
-        setError(e instanceof ApiError ? "Could not load screenshots." : "Screenshots need a connection.");
-      },
-    );
+  const known = useRef<Set<string> | null>(null);
+  const alive = useRef(true);
+  useEffect(() => () => void (alive.current = false), []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const { shots, quota } = await api.screenshots(gameId);
+      if (!alive.current) return;
+      const fresh = known.current ? shots.find((s) => !known.current!.has(s.id)) : undefined;
+      known.current = new Set(shots.map((s) => s.id));
+      setShots(shots);
+      setCap(capacityOf(shots, quota));
+      if (fresh) setKind(fresh.kind);
+    } catch (e) {
+      if (!alive.current) return;
+      setShots((s) => s ?? []);
+      setError(e instanceof ApiError ? "Could not load screenshots." : "Screenshots need a connection.");
+    }
   }, [gameId]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const [picked, setPicked] = useState<string | null>(null);
+  const variant = picked ?? (variants.some((v) => v.id === "full") ? "full" : variants[0]?.id ?? "full");
+  const [taking, setTaking] = useState(false);
+  const [note, setNote] = useState("");
+
+  const take = async () => {
+    setTaking(true);
+    setError("");
+    setNote("");
+    try {
+      await ask(gameId, "screenshot", { variant }, { intervalMs: pollMs });
+      await refresh();
+      setNote("Screenshot saved.");
+      // The upload can land just after the game's answer.
+      setTimeout(() => alive.current && void refresh(), 2000);
+    } catch (e) {
+      if (alive.current) setError(askMessage(e));
+    } finally {
+      if (alive.current) setTaking(false);
+    }
+  };
 
   const byKind = useMemo(() => {
     const all = (shots ?? []).slice().sort((a, b) => b.taken_at - a.taken_at);
@@ -67,6 +116,18 @@ export function ShotsTab({ gameId }: { gameId: string }) {
           </button>
         ))}
       </div>
+      <div class="row" style={{ margin: "0 0 12px" }}>
+        <button class="btn primary sm" disabled={taking || !online} onClick={take}>
+          {taking ? "Waiting for the game…" : "Take screenshot"}
+        </button>
+        {variants.length > 1 && (
+          <select aria-label="Screenshot variant" value={variant} onChange={(e) => setPicked((e.target as HTMLSelectElement).value)} class="btn sm">
+            {variants.map((v) => <option value={v.id} key={v.id}>{v.label}</option>)}
+          </select>
+        )}
+        {!online && <span class="muted small">The game is not online.</span>}
+        {note && <span class="muted small" role="status">{note}</span>}
+      </div>
       <p class="muted small" style={{ margin: "0 4px 12px" }} data-testid="quota">
         {kind === "auto" ? "Auto" : "Manual"}: {left} left of {cap[kind]}. New screenshots replace the oldest.
       </p>
@@ -81,7 +142,7 @@ export function ShotsTab({ gameId }: { gameId: string }) {
           {list.map((s) => (
             <button class="shot" key={s.id} onClick={() => setOpen(s)} aria-label={s.caption || `Screenshot ${formatDate(s.taken_at)}`}>
               <img src={s.url} alt="" loading="lazy" width={s.width} height={s.height} referrerpolicy="no-referrer" />
-              <span>{s.caption || formatDate(s.taken_at)}</span>
+              <span>{s.caption || formatDate(s.taken_at)} {tag(s)}</span>
             </button>
           ))}
         </div>
@@ -105,7 +166,7 @@ function Lightbox({ shot, onClose, onDelete }: { shot: Shot; onClose: () => void
       </div>
       <div class="bar2">
         <div class="grow">
-          <div>{shot.caption}</div>
+          <div>{shot.caption} {tag(shot)}</div>
           <div class="small" style={{ opacity: 0.7 }}>
             {new Date(shot.taken_at * 1000).toLocaleString()} · {shot.width}×{shot.height} · {formatBytes(shot.bytes)}
           </div>

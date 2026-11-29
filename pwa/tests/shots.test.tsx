@@ -46,3 +46,58 @@ describe("ShotsTab", () => {
     expect(screen.queryByRole("button", { name: "cap a1" })).toBeNull();
   });
 });
+
+describe("Take screenshot", () => {
+  const withRequests = (answer: (n: number) => Response, post: Response | null = null) => {
+    let polls = 0;
+    let listed = shots.slice();
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}${init?.body ? " " + init.body : ""}`);
+      if (url.endsWith("/requests")) return Promise.resolve(post ?? new Response(JSON.stringify({ ok: true, id: "r1" }), { status: 200 }));
+      if (url.includes("/requests/")) {
+        const r = answer(++polls);
+        if (polls >= 2) listed = [{ ...shot("n1", "manual", 9), variant: "no_ui" }, ...shots];
+        return Promise.resolve(r);
+      }
+      return json({ ok: true, screenshots: listed, quota: { auto_left: 10, manual_left: 10 } });
+    });
+  };
+  const done = (n: number) =>
+    new Response(JSON.stringify(n < 2 ? { ok: true, status: "sent" } : { ok: true, status: "done", data: {} }), { status: 200 });
+
+  it("asks the game with the chosen variant, then refreshes the gallery and tags No UI", async () => {
+    withRequests(done);
+    render(<ShotsTab gameId="g" variants={[{ id: "full", label: "Full" }, { id: "no_ui", label: "No UI" }]} pollMs={1} />);
+    await screen.findByTestId("quota");
+    fireEvent.change(screen.getByLabelText("Screenshot variant"), { target: { value: "no_ui" } });
+    fireEvent.click(screen.getByRole("button", { name: "Take screenshot" }));
+    await waitFor(() => expect(calls.some((c) => c.startsWith('POST /api/v1/games/g/requests {"type":"screenshot","params":{"variant":"no_ui"}}'))).toBe(true));
+    // new manual shot appears and its tab is selected
+    expect(await screen.findByRole("button", { name: "cap n1" })).toBeTruthy();
+    expect(document.querySelector("em.badge")?.textContent).toBe("No UI");
+  });
+
+  it("hides the picker without variants and defaults to full", async () => {
+    withRequests(done);
+    render(<ShotsTab gameId="g" pollMs={1} />);
+    await screen.findByTestId("quota");
+    expect(screen.queryByLabelText("Screenshot variant")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Take screenshot" }));
+    await waitFor(() => expect(calls.some((c) => c.includes('"variant":"full"'))).toBe(true));
+  });
+
+  it("explains when the game is offline", async () => {
+    withRequests(done, new Response(JSON.stringify({ ok: false, error: "offline" }), { status: 409 }));
+    render(<ShotsTab gameId="g" pollMs={1} />);
+    await screen.findByTestId("quota");
+    fireEvent.click(screen.getByRole("button", { name: "Take screenshot" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/not online/);
+  });
+
+  it("disables the button while the game is offline", async () => {
+    withRequests(done);
+    render(<ShotsTab gameId="g" online={false} />);
+    await screen.findByTestId("quota");
+    expect((screen.getByRole("button", { name: "Take screenshot" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

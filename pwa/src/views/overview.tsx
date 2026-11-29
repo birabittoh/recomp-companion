@@ -1,9 +1,93 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { AskError, ask, askMessage } from "../ask";
+import { asLocation, partyMembers, partySupport } from "../party";
 import { achievementTotals, achievementViews, milestoneViews, milestoneTitle, overall } from "../catalogue";
 import { formatDate, formatStat } from "../format";
-import type { GameData } from "../types";
+import type { GameData, Location } from "../types";
 import { Bar, Ring } from "../ui";
 
-export function Overview({ data, gameId }: { data: GameData; gameId: string }) {
+function PartyPanel({ gameId }: { gameId: string }) {
+  const [data, setData] = useState<unknown>(undefined);
+  const [busy, setBusy] = useState(false);
+  const live = useRef(true);
+  useEffect(() => () => void (live.current = false), []);
+
+  const run = async () => {
+    setBusy(true);
+    try {
+      const d = await ask(gameId, "party");
+      partySupport.set(gameId, true);
+      if (live.current) setData(d);
+    } catch (e) {
+      // "failed" or silence means the game has no party query; hide the panel.
+      if (e instanceof AskError && e.reason !== "offline") partySupport.set(gameId, false);
+      if (live.current && e instanceof AskError && e.reason !== "offline") setData(undefined);
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (partySupport.get(gameId) !== false) void run();
+  }, [gameId]);
+
+  if (data === undefined) return null;
+  const members = partyMembers(data);
+  return (
+    <div class="card">
+      <div class="row" style={{ marginBottom: "10px" }}>
+        <b class="grow">Party</b>
+        <button class="btn sm" disabled={busy} onClick={run}>{busy ? "Asking…" : "Refresh"}</button>
+      </div>
+      {members ? (
+        <div class="list">
+          {members.map((m) => (
+            <div key={m.name}>
+              <div class="row">
+                <b class="grow">{m.name}</b>
+                {m.level !== undefined && <span class="counter">Lv {m.level}</span>}
+                {m.hp !== undefined && m.hp_max ? <span class="counter">{m.hp}/{m.hp_max} HP</span> : null}
+              </div>
+              {m.hp !== undefined && m.hp_max ? <Bar value={m.hp} max={m.hp_max} /> : null}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <pre class="small" style={{ margin: 0, overflow: "auto" }}>{JSON.stringify(data, null, 2)}</pre>
+      )}
+    </div>
+  );
+}
+
+function WhereAmI({ gameId, onLocation }: { gameId: string; onLocation: (l: Location) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  return (
+    <div class="row">
+      <button
+        class="btn sm"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setErr("");
+          try {
+            const loc = asLocation(await ask(gameId, "location"));
+            if (loc) onLocation(loc);
+          } catch (e) {
+            setErr(askMessage(e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Asking the game…" : "Where am I?"}
+      </button>
+      {err && <span class="small" style={{ color: "var(--danger)" }} role="alert">{err}</span>}
+    </div>
+  );
+}
+
+export function Overview({ data, gameId, onLocation }: { data: GameData; gameId: string; onLocation: (l: Location) => void }) {
   const base = `/games/${encodeURIComponent(gameId)}`;
   const { catalogue: cat, state } = data;
   const prog = overall(data);
@@ -50,6 +134,9 @@ export function Overview({ data, gameId }: { data: GameData; gameId: string }) {
           <span class="muted">View map</span>
         </a>
       )}
+
+      {data.presence?.online && <WhereAmI gameId={gameId} onLocation={onLocation} />}
+      {data.presence?.online && <PartyPanel gameId={gameId} />}
 
       {at.total > 0 && (
         <a class="card" href={`${base}/achievements`}>
