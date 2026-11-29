@@ -1,19 +1,28 @@
-# syntax=docker/dockerfile:1
+# SRC lets a deployment repo build this from a submodule (e.g. ext/recomp-companion);
+# BRAND_DIR, relative to the context, holds a brand.json for a single-game build.
+ARG SRC=.
+ARG BRAND_DIR=${SRC}/pwa/brand.none
+
 FROM node:24-alpine AS pwa
+ARG SRC
+ARG BRAND_DIR
 WORKDIR /pwa
-COPY pwa/package*.json ./
+COPY ${SRC}/pwa/package*.json ./
 RUN npm ci
-COPY pwa/ ./
-RUN npm run build
+COPY ${SRC}/pwa/ ./
+COPY ${BRAND_DIR}/ /brand/
+RUN if [ -f /brand/brand.json ]; then RCOMP_BRAND_DIR=/brand npm run build; else npm run build; fi
 
 FROM node:24-alpine AS server
+ARG SRC
 WORKDIR /server
-COPY server/package*.json ./
+COPY ${SRC}/server/package*.json ./
 RUN npm ci
-COPY server/ ./
+COPY ${SRC}/server/ ./
 RUN npm run build && npm prune --omit=dev
 
 FROM node:24-alpine
+ARG SRC
 ENV NODE_ENV=production \
     RCOMP_PORT=8787 \
     RCOMP_DATA_DIR=/data \
@@ -24,7 +33,7 @@ COPY --from=server /server/node_modules ./node_modules
 COPY --from=server /server/dist ./dist
 COPY --from=server /server/package.json ./
 COPY --from=pwa /pwa/dist ./pwa
-COPY packs ./packs
+COPY ${SRC}/packs ./packs
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data
