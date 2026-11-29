@@ -58,14 +58,14 @@ export function Breakdown(props: {
   );
 }
 
-export function TierProgress({ tier, delta = 0 }: { tier: Tier; delta?: number }) {
+export function TierProgress({ tier, delta = 0, unit }: { tier: Tier; delta?: number; unit?: string }) {
   const b = tierBar(tier, delta);
   const pct = (f: number) => `${(f * 100).toFixed(2)}%`;
   return (
     <div class="tier" data-testid="tier">
       <div class="row">
         <span class="grow">{b.remaining === null ? "All medals earned" : "To the next medal:"}</span>
-        {b.remaining !== null && <b>{formatStat(b.remaining, "count")}</b>}
+        {b.remaining !== null && <b>{formatStat(b.remaining, unit)}</b>}
       </div>
       <div class="tier-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((b.base + b.gain) * 100)}>
         <i class="base" style={{ width: pct(b.base) }} />

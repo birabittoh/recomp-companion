@@ -199,7 +199,7 @@ export function mockPlugin(): Plugin {
     return {
       ok: true, date, updated_at: base + 4 * 3600, events: ev,
       stats: [
-        { id: "play_time", title: "Total play time", unit: "seconds", value: 148000, delta: 3900 },
+        { id: "play_time", title: "Total play time", unit: "seconds", value: 148000, delta: 3900, tier: { prev: 144000, next: 154900, value: 148000 } },
         { id: "area_time", title: "Time in each area", unit: "seconds", value: 55000, delta: rows.reduce((a, r) => a + r.delta, 0), breakdown: rows },
         { id: "battles", title: "Battles won", unit: "count", value: 312, delta: 55, tier: { prev: 250, next: 500, value: 312 } },
         { id: "gold", title: "Gold", unit: "currency", value: 128450, delta: 4200 },

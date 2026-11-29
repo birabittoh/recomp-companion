@@ -166,7 +166,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
                 {s.breakdown && s.breakdown.length > 0 && (
                   <Breakdown rows={s.breakdown} unit={s.unit} delta groupTitles={def?.breakdown?.groups} />
                 )}
-                {s.tier && <TierProgress tier={s.tier} delta={s.delta} />}
+                {s.tier && <TierProgress tier={s.tier} delta={s.delta} unit={s.unit} />}
               </section>
             );
           })}

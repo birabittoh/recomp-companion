@@ -75,6 +75,10 @@ describe("tiers", () => {
     // gain cannot exceed progress inside the tier
     expect(tierBar({ prev: 100, next: 200, value: 110 }, 50).gain).toBeCloseTo(0.1);
   });
+  it("formats the remaining amount with the stat unit", () => {
+    render(<TierProgress tier={{ prev: 3600, next: 10800, value: 3900 }} unit="seconds" />);
+    expect(screen.getByText("1h 55m")).toBeTruthy();
+  });
   it("renders the remaining count", () => {
     render(<TierProgress tier={{ prev: 250, next: 500, value: 312 }} delta={55} />);
     expect(screen.getByText("To the next medal:")).toBeTruthy();

@@ -70,7 +70,7 @@ export function StatsTab({ data, agg }: { data: GameData; agg: Aggregate | null 
                   />
                 )}
                 {s.tiers && statTotal(data.state.stats?.[s.id]) !== undefined && (
-                  <TierProgress tier={tierOf(s.tiers, statTotal(data.state.stats?.[s.id])!)!} />
+                  <TierProgress tier={tierOf(s.tiers, statTotal(data.state.stats?.[s.id])!)!} unit={s.unit} />
                 )}
                 {ok && <Versus value={statTotal(data.state.stats?.[s.id])} stat={s} agg={agg!} />}
               </div>
