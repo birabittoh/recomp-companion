@@ -168,6 +168,27 @@ the value from the most recently synced device.
 * `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
   `{ discord_enabled, dev_login, public_url }`.
 
+### 3.7 Presence and requests
+
+* `POST /api/v1/device/ping` `{ device_token, playing?: bool, responses?: [...] }`
+  → `{ ok, requests: [{ id, type, params }], live, next_ping_in }`. The client
+  sends it every `next_ping_in` seconds (default 30; the server answers 3 while
+  `live`), unless a sync already carried the same data. `sync` accepts
+  `responses` and returns `requests`, `live` and `next_ping_in` too.
+* `responses` is `[{ id, ok, data }]`, at most 10 per call, `data` any JSON
+  value with the serialised `{ok, data}` at most 4 KiB (the client limits `data`
+  to 4000 bytes and answers `{"error":"too_large"}` with `ok:false` otherwise).
+  Responses stay queued until a call succeeds and are dropped after 90 s.
+* Built-in request types answered by the client: `state` (state snapshot
+  document, shrunk to stats, location and session when over the limit),
+  `location` (`{location, session}`), `screenshot` (`params.variant`; answers
+  `{shot_id}` after the upload, or `ok:false` with `error` one of `unpaired`,
+  `rate_limited`, `busy`, `bad_variant`, `rejected`, `dropped`, `timeout`).
+  Unknown types get `ok:false`, `{"error":"unsupported"}`. Hosts add types.
+* Backoff: failed pings wait 15 s doubling to 5 min on their own counter; a 4xx
+  other than 401 or 429 discards the responses it carried. 401 unpairs.
+* The screenshot upload (3.4) may carry `"variant"` (`^[a-z0-9_-]{1,16}$`).
+
 ## 4. Game pack format (`packs/<game_id>/pack.json`)
 
 ```json
@@ -300,6 +321,29 @@ typedef struct rcomp_status { int paired; int online; int64_t last_sync;
 int rcomp_get_status(rcomp_status* out);
 ```
 `RCOMP_SHOT_MANUAL = 0`, `RCOMP_SHOT_AUTO = 1`. Errors are negative.
+
+ABI additions, `RCOMP_ABI_MINOR = 1` (additive; `RCOMP_ABI_VERSION` stays 1,
+`rcomp_status` keeps its layout):
+
+```c
+int  rcomp_abi_minor(void);
+typedef void (*rcomp_request_fn)(void* user, const char* request_id,
+                                 const char* type, const char* params_json);
+int  rcomp_set_request_handler(const char* type, rcomp_request_fn fn, void* user);
+int  rcomp_respond(const char* request_id, int ok, const char* data_json);
+int  rcomp_set_playing(int playing);
+int  rcomp_get_live(int* live, int* playing);
+int  rcomp_request_screenshot_ex(int kind, const char* trigger, const char* caption,
+                                 const char* variant);
+int  rcomp_poll_capture_request_ex(int* kind, char* trigger, size_t tlen,
+                                   char* caption, size_t clen, char* variant, size_t vlen);
+int  rcomp_submit_screenshot_rgba_ex(const uint8_t* rgba, int w, int h, int stride,
+                                     int kind, const char* trigger, const char* caption,
+                                     const char* variant);
+```
+Handlers run on the worker thread (must not block or touch game-thread state;
+use snapshots or answer later with `rcomp_respond` from any thread). The old
+screenshot functions call the `_ex` ones with a NULL variant. See 3.7.
 
 Mods: when built with `RCOMP_EXPORT_SYMBOLS` the library marks every `rcomp_*`
 function exported from the host executable, so a mod resolves them with

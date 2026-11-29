@@ -64,6 +64,59 @@ on the worker. Limits: 1 auto shot per 30 s, 1 manual per 5 s (`RCOMP_ERR_RATE`)
 the sync reply may lower `max_bytes` and `max_dim`; `auto_left`/`manual_left` are
 informational (the server evicts the oldest instead of refusing).
 
+### Presence, requests and screenshot variants (ABI 1.1)
+
+`RCOMP_ABI_MINOR` is 1 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
+because every addition is a new function. The worker pings
+`/api/v1/device/ping` every `next_ping_in` seconds from the last ping or sync
+reply (30 by default, 3 while `live`); a sync reply counts as a heartbeat, so a
+busy game pings only when idle. Nothing is sent while unpaired. While `live`
+(a PWA is watching) a delta sync also follows at the fast cadence instead of
+waiting out `next_sync_in`. Ping failures back off like sync (15 s doubling to
+5 min) on their own counter.
+
+* `rcomp_set_playing(int)`: tell the library when the game is in gameplay (1,
+  the default) or in menus and loading (0). It rides on the next ping and
+  triggers one immediately, and keeps the synced `session.playing` in step.
+* `rcomp_get_live(int* live, int* playing)`: `rcomp_status` has no size field,
+  so its layout stays frozen and the new values come from here.
+* Requests arrive as `{id, type, params}` and run on the worker thread. Built in:
+  `state` (the in-memory state as JSON, at most 4000 bytes: it falls back to
+  stats, location and session, then to location and session only), `location`
+  (`{location, session}`), and `screenshot` (queues a manual capture with
+  trigger `remote` and `params.variant`, answers `{shot_id}` once uploaded, or
+  `{error}` with `unpaired`, `rate_limited`, `busy`, `bad_variant`, `rejected`,
+  `dropped` or `timeout` after 45 s). Anything else is answered
+  `{"error":"unsupported"}`.
+* `rcomp_set_request_handler(type, fn, user)` adds a host handler (it overrides a
+  built-in of the same name; NULL `fn` removes it). It runs on the worker
+  thread, so it must not block and must not touch game state that needs the game
+  thread: answer from a snapshot, or queue the work for the game thread and call
+  `rcomp_respond(request_id, ok, data_json)` later from any thread. The id and
+  params strings are only valid during the call. An answer is one JSON value of
+  at most 4000 bytes (larger gives `RCOMP_ERR_LIMIT` and an `ok:false`
+  `{"error":"too_large"}` answer; invalid JSON gives `RCOMP_ERR_ARG`). Answers
+  trigger an immediate ping and go out at most 10 per call; the server expires
+  a request after 60 s.
+* Variants: `rcomp_request_screenshot_ex`, `rcomp_poll_capture_request_ex` (also
+  returns the requested variant) and `rcomp_submit_screenshot_rgba_ex` carry a
+  host-defined `^[a-z0-9_-]{1,16}$` string into the upload as `"variant"`. For
+  a remote request the host captures what `variant` asks for (for example
+  `no_ui` without UI layers) and submits it with the same trigger and variant.
+
+```c
+static void on_loc(void* u, const char* id, const char* type, const char* params) {
+  rcomp_respond(id, 1, "{\"chapter\":3}");        // or later, from the game thread
+}
+rcomp_set_request_handler("chapter", on_loc, NULL);
+...
+while (rcomp_poll_capture_request_ex(&kind, trig, sizeof trig, cap, sizeof cap, var, sizeof var))
+  capture_and_submit(kind, trig, cap, var);      // render thread, as before
+```
+
+Mods get the same functions as optional members of `rcomp_mod_api` (NULL when the
+host's rcomp is older); `rcomp_mod_resolve` still only requires the original set.
+
 ### Pairing UI
 
 The host draws it. `rcomp_pair_begin()`, then poll `rcomp_pair_get()`:
@@ -106,7 +159,8 @@ acknowledged state; `<data_dir>/spool/` holds at most 4 unsent shots (atomic
 temp + rename). The first sync after start is full (cached state is merged in, so
 an unset key is not wiped), then deltas every `next_sync_in` seconds only when
 something changed; failures back off to 5 minutes and force a full resync. A 401
-drops the token. `rcomp_shutdown()` flushes one delta within 2 s.
+drops the token. `rcomp_shutdown()` flushes one delta within 2 s. Spooled shots
+keep their variant across restarts.
 
 ## ReXGlue adapter (`adapters/rexglue/`)
 
