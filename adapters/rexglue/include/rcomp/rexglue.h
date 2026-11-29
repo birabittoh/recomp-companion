@@ -35,6 +35,14 @@ struct CapturedFrame {
   int height = 0;
   int stride = 0;
   std::vector<uint8_t> storage;
+
+  // In: true on the first call for a request. Out: set `retry` (and return
+  // false) when the pixels are not ready yet; the call is repeated each frame
+  // for a bounded number of frames. Set `use_presenter` (and return false) to
+  // fall back to the Presenter capture for this request.
+  bool fresh = false;
+  bool retry = false;
+  bool use_presenter = false;
 };
 using CaptureFn = std::function<bool(CapturedFrame& out)>;
 
@@ -61,6 +69,13 @@ struct Options {
 
   // Optional log sink (levels follow RCOMP_LOG_*). Default: discarded.
   std::function<void(int level, const char* msg)> log;
+
+  // The host's own catalogue (a pack) defines achievements: skip the
+  // rcomp_define_achievement calls and only send unlock state.
+  bool define_achievements = true;
+  // Ids above this are not mirrored (mod added achievements have unstable
+  // ids); 0 mirrors everything.
+  uint32_t achievement_id_max = 0;
 
   bool auto_screenshots = true;  // shoot on achievement unlock
   // Diffs the unlocked set from OnFrame, for hosts whose unlock callback does

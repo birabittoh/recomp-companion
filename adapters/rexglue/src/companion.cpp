@@ -156,12 +156,16 @@ struct Companion::Impl {
     }
   }
 
+  bool Mirrored(uint32_t id) const { return opt.achievement_id_max == 0 || id <= opt.achievement_id_max; }
+
   void DefineAndMirrorAll(rex::system::AchievementManager& mgr) {
     for (const auto& a : mgr.ListAchievements()) {
+      if (!Mirrored(a.id)) continue;
       const std::string sid = std::to_string(a.id);
       const bool secret = (a.flags & rex::system::kAchievementFlagShowUnachieved) == 0;
-      rcomp_define_achievement(sid.c_str(), a.label.c_str(), a.description.c_str(),
-                               static_cast<int>(a.gamerscore), secret ? 1 : 0);
+      if (opt.define_achievements)
+        rcomp_define_achievement(sid.c_str(), a.label.c_str(), a.description.c_str(),
+                                 static_cast<int>(a.gamerscore), secret ? 1 : 0);
       const bool unlocked = mgr.IsUnlocked(a.id);
       rcomp_set_achievement(sid.c_str(), unlocked ? 1 : 0, unlocked ? FileTimeToUnix(mgr.GetUnlockTime(a.id)) : 0);
     }
@@ -169,6 +173,7 @@ struct Companion::Impl {
 
   // Unlock callback: may fire on a guest thread.
   void OnUnlockEvent(const rex::system::AchievementEvent& e) {
+    if (!Mirrored(e.achievement.id)) return;
     {
       std::lock_guard lock(ach_mu);
       if (!seen.insert(e.achievement.id).second) return;  // the poll got it first
@@ -196,7 +201,7 @@ struct Companion::Impl {
         baseline_pending = false;
       }
       for (const auto& a : list) {
-        if (!mgr->IsUnlocked(a.id)) continue;
+        if (!Mirrored(a.id) || !mgr->IsUnlocked(a.id)) continue;
         if (seen.insert(a.id).second && !baseline) fresh.push_back(&a);
       }
     }
@@ -209,17 +214,16 @@ struct Companion::Impl {
 
   // Capture --------------------------------------------------------------
 
-  void ServeCaptureRequest() {
+  struct PendingCapture {
+    bool active = false;
     int kind = 0;
-    char trigger[96], caption[256];
-    if (!rcomp_poll_capture_request(&kind, trigger, sizeof(trigger), caption, sizeof(caption))) return;
-    if (opt.capture) {
-      CapturedFrame f;
-      if (opt.capture(f) && f.rgba && f.width > 0 && f.height > 0)
-        rcomp_submit_screenshot_rgba(f.rgba, f.width, f.height, f.stride ? f.stride : f.width * 4, kind, trigger,
-                                     caption);
-      return;
-    }
+    int tries = 0;
+    char trigger[96] = {};
+    char caption[256] = {};
+  };
+  PendingCapture pending_capture;
+
+  void SubmitPresenterCapture(const PendingCapture& r) {
     auto* gfx = runtime ? runtime->graphics_system() : nullptr;
     auto* presenter = gfx ? gfx->presenter() : nullptr;
     if (!presenter) return;
@@ -227,7 +231,39 @@ struct Companion::Impl {
     if (!presenter->CaptureGuestOutput(img) || img.data.empty() || !img.width || !img.height) return;
     // R8 G8 B8 X8: the unused byte is ignored by rcomp.
     rcomp_submit_screenshot_rgba(img.data.data(), static_cast<int>(img.width), static_cast<int>(img.height),
-                                 static_cast<int>(img.stride), kind, trigger, caption);
+                                 static_cast<int>(img.stride), r.kind, r.trigger, r.caption);
+  }
+
+  void ServeCaptureRequest() {
+    PendingCapture& r = pending_capture;
+    bool fresh = false;
+    if (!r.active) {
+      if (!rcomp_poll_capture_request(&r.kind, r.trigger, sizeof(r.trigger), r.caption, sizeof(r.caption))) return;
+      r.active = true;
+      r.tries = 0;
+      fresh = true;
+    }
+    if (!opt.capture) {
+      r.active = false;
+      SubmitPresenterCapture(r);
+      return;
+    }
+    CapturedFrame f;
+    f.fresh = fresh;
+    const bool ok = opt.capture(f);
+    if (ok && f.rgba && f.width > 0 && f.height > 0) {
+      r.active = false;
+      rcomp_submit_screenshot_rgba(f.rgba, f.width, f.height, f.stride ? f.stride : f.width * 4, r.kind, r.trigger,
+                                   r.caption);
+      return;
+    }
+    if (f.use_presenter) {
+      r.active = false;
+      SubmitPresenterCapture(r);
+      return;
+    }
+    // Bounded, so a capture that never completes does not block later requests.
+    if (!f.retry || ++r.tries > 120) r.active = false;
   }
 
   void OpenUrl(const std::string& url) const {
@@ -393,7 +429,7 @@ void Companion::OnModuleLaunched(rex::Runtime* runtime) {
     std::lock_guard lock(d.ach_mu);
     d.seen.clear();
     for (const auto& a : mgr->ListAchievements())
-      if (mgr->IsUnlocked(a.id)) d.seen.insert(a.id);
+      if (d.Mirrored(a.id) && mgr->IsUnlocked(a.id)) d.seen.insert(a.id);
     d.baseline_pending = false;
   }
 }
@@ -416,7 +452,7 @@ void Companion::ResetAchievementBaseline() {
   }
   d.seen.clear();  // no poll to do it: rebuild right away
   for (const auto& a : mgr->ListAchievements())
-    if (mgr->IsUnlocked(a.id)) d.seen.insert(a.id);
+    if (d.Mirrored(a.id) && mgr->IsUnlocked(a.id)) d.seen.insert(a.id);
 }
 
 void Companion::ToggleDialog() {
