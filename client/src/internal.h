@@ -61,6 +61,8 @@ size_t rc_b64_decode(const char* in, size_t n, uint8_t* out);
 void rc_sleep_ms(int ms);
 int64_t rc_mono_ms(void);
 int64_t rc_unix_time(void);
+/* Minutes east of UTC right now, DST included; 0 when unknown. */
+int rc_tz_offset_min(void);
 int rc_random(void* buf, size_t n);
 void rc_hostname(char* out, size_t n);
 int rc_mkdir_p(const char* path);

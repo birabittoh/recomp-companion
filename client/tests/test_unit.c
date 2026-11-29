@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -191,6 +192,98 @@ static void test_state_diff(void) {
   CHECK(rcomp_set_stat_i64("kills", 1) == RCOMP_ERR_STATE);
 }
 
+static void test_breakdown(void) {
+  rcomp_transport tp = {null_post, NULL, NULL};
+  rcomp_config c;
+  memset(&c, 0, sizeof(c));
+  c.struct_size = sizeof(c);
+  c.server_url = "http://127.0.0.1:1";
+  c.game_id = "testgame";
+  c.transport = &tp;
+  CHECK(rcomp_set_stat_breakdown("area_time", "a", 1) == RCOMP_ERR_STATE); /* before init */
+  CHECK(rcomp_init(&c) == RCOMP_OK);
+
+  /* validation */
+  CHECK(rcomp_set_stat_breakdown("Bad Id", "a", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_stat_breakdown("area_time", NULL, 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_stat_breakdown("area_time", "", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_stat_breakdown("area_time", "Bad Key", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_stat_breakdown("area_time", "a/b/c", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_stat_breakdown("area_time", "/b", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_stat_breakdown("area_time", "a/", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_stat_breakdown("area_time", "A/b", 1) == RCOMP_ERR_ARG);
+
+  CHECK(rcomp_set_stat_breakdown("area_time", "forte_village", 10) == RCOMP_OK);
+  CHECK(rcomp_set_stat_breakdown("area_time", "encore/forte_village", 2.5) == RCOMP_OK);
+  CHECK(rcomp_set_stat_breakdown("area_time", "first/forte_village", 7) == RCOMP_OK);
+  CHECK(rcomp_set_stat_i64("kills", 1) == RCOMP_OK);
+
+  /* a stat is scalar or breakdown, never both */
+  CHECK(rcomp_set_stat_i64("area_time", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_stat_f64("area_time", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_add_stat_i64("area_time", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_stat_breakdown("kills", "a", 1) == RCOMP_ERR_ARG);
+  CHECK(rcomp_add_stat_breakdown("kills", "a", 1) == RCOMP_ERR_ARG);
+
+  rc_buf b;
+  rc_buf_init(&b);
+  CHECK(rc__build_sync(1, &b) == RCOMP_OK);
+  rj* j = rj_parse(b.p, b.len);
+  const rj* bd = rj_get(rj_get(rj_get(j, "state"), "stats"), "area_time");
+  CHECK(bd && bd->t == RJ_OBJ && bd->n == 3);
+  CHECK(rj_num(bd, "forte_village", 0) == 10 && rj_num(bd, "encore/forte_village", 0) == 2.5);
+  CHECK(rj_num(bd, "first/forte_village", 0) == 7);
+  CHECK(rj_int(j, "tz_offset_min", 9999) != 9999);
+  rj_free(j);
+  rc_buf_free(&b);
+
+  /* delta: only the changed keys */
+  CHECK(rcomp_add_stat_breakdown("area_time", "forte_village", 5) == RCOMP_OK);
+  CHECK(rcomp_set_stat_breakdown("area_time", "first/forte_village", 7) == RCOMP_OK); /* same value */
+  CHECK(rcomp_add_stat_breakdown("area_time", "new_area", 1.5) == RCOMP_OK);
+  rc_buf_init(&b);
+  CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+  j = rj_parse(b.p, b.len);
+  bd = rj_get(rj_get(rj_get(j, "state"), "stats"), "area_time");
+  CHECK(bd && bd->n == 2 && rj_num(bd, "forte_village", 0) == 15 && rj_num(bd, "new_area", 0) == 1.5);
+  CHECK(rj_get(bd, "encore/forte_village") == NULL);
+  rj_free(j);
+  rc_buf_free(&b);
+
+  /* nothing changed: the stat is not sent */
+  rc_buf_init(&b);
+  CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+  j = rj_parse(b.p, b.len);
+  CHECK(j && rj_get(j, "state")->n == 0);
+  rj_free(j);
+  rc_buf_free(&b);
+
+  /* key cap */
+  char key[32];
+  for (int i = 0; i < 1000 - 4; i++) {
+    snprintf(key, sizeof(key), "k%d", i);
+    if (rcomp_set_stat_breakdown("area_time", key, i) != RCOMP_OK) {
+      CHECK(0 && "cap reached too early");
+      break;
+    }
+  }
+  CHECK(rcomp_set_stat_breakdown("area_time", "one_too_many", 1) == RCOMP_ERR_LIMIT);
+  CHECK(rcomp_add_stat_breakdown("area_time", "one_too_many", 1) == RCOMP_ERR_LIMIT);
+  CHECK(rcomp_set_stat_breakdown("area_time", "k0", 99) == RCOMP_OK); /* existing keys still update */
+  rcomp_shutdown();
+
+  /* the offset follows the process time zone, minutes east of UTC */
+  CHECK(setenv("TZ", "UTC-5:30", 1) == 0);
+  tzset();
+  CHECK(rc_tz_offset_min() == 330);
+  CHECK(setenv("TZ", "EST5EDT", 1) == 0);
+  tzset();
+  CHECK(rc_tz_offset_min() == -300 || rc_tz_offset_min() == -240); /* DST dependent */
+  CHECK(setenv("TZ", "UTC0", 1) == 0);
+  tzset();
+  CHECK(rc_tz_offset_min() == 0);
+}
+
 static void test_dump(void) {
   const char* src = "{\"a\":[1,-2,3.5,true,null,\"x\\ny\"],\"b\":{\"c\":\"d\"},\"e\":{}}";
   rj* j = rj_parse(src, strlen(src));
@@ -246,6 +339,7 @@ int main(void) {
   test_image();
   test_qr();
   test_state_diff();
+  test_breakdown();
   test_dump();
   test_spool();
   return FINISH();

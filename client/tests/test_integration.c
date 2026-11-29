@@ -20,13 +20,17 @@ static int sync_status = 200;
 /* Scripted live data for ping and sync replies; requests are delivered once. */
 static int fake_live = 0, fake_ping_in = 30, fake_sync_in = 1;
 static char fake_reqs[1024];
+static char fake_cat_ver[20];            /* empty: replies carry no catalogue_version */
+static int fake_ign[3] = {-1, 0, 0};     /* first < 0: no "ignored" object */
 
 static int fake_post(void* user, const char* url, const char* body, size_t len, char** out, size_t* outlen) {
   (void)user;
   const char* p = strstr(url, "/api/v1/");
   const char* resp = "{\"ok\":true}";
   int status = 200;
-  char live_resp[1400];
+  char live_resp[1800];
+  char extra[200] = "";
+  char big[2048];
   pthread_mutex_lock(&mu);
   if (nrecs < MAXREC) {
     snprintf(recs[nrecs].path, sizeof(recs[0].path), "%s", p ? p : "?");
@@ -43,21 +47,37 @@ static int fake_post(void* user, const char* url, const char* body, size_t len, 
     resp = ++polls < 2 ? "{\"ok\":true,\"status\":\"pending\"}"
                        : "{\"ok\":true,\"status\":\"claimed\",\"device_token\":\"TOKEN123\","
                          "\"user\":{\"id\":\"1\",\"name\":\"Marco\",\"avatar_url\":\"\"}}";
+  } else if (p && strcmp(p, "/api/v1/device/catalogue") == 0) {
+    snprintf(big, sizeof(big),
+             "{\"ok\":true,\"version\":\"%s\",\"categories\":[],\"milestones\":[],\"stats\":["
+             "{\"id\":\"area_time\",\"title\":\"Time in each area\",\"unit\":\"seconds\"}],"
+             "\"achievements\":[]}",
+             fake_cat_ver);
+    resp = big;
+  } else if (p && strcmp(p, "/api/v1/device/state") == 0) {
+    resp = "{\"ok\":true,\"state\":{\"stats\":{\"kills\":5,\"area_time\":{\"a\":1}}}}";
   } else if (p && strcmp(p, "/api/v1/device/sync") == 0) {
     if (sync_status == 401) {
       status = 401;
       resp = "{\"ok\":false,\"error\":\"unpaired\"}";
     } else {
+      if (fake_cat_ver[0]) snprintf(extra, sizeof(extra), ",\"catalogue_version\":\"%s\"", fake_cat_ver);
+      if (fake_ign[0] >= 0) {
+        size_t n = strlen(extra);
+        snprintf(extra + n, sizeof(extra) - n, ",\"ignored\":{\"milestones\":%d,\"stats\":%d,\"achievements\":%d}",
+                 fake_ign[0], fake_ign[1], fake_ign[2]);
+      }
       snprintf(live_resp, sizeof(live_resp),
                "{\"ok\":true,\"next_sync_in\":%d,\"screenshots\":{\"auto_left\":5,\"manual_left\":6,"
-               "\"max_bytes\":100000,\"max_dim\":800},\"requests\":[%s],\"live\":%s,\"next_ping_in\":%d}",
-               fake_sync_in, fake_reqs, fake_live ? "true" : "false", fake_ping_in);
+               "\"max_bytes\":100000,\"max_dim\":800},\"requests\":[%s],\"live\":%s,\"next_ping_in\":%d%s}",
+               fake_sync_in, fake_reqs, fake_live ? "true" : "false", fake_ping_in, extra);
       fake_reqs[0] = 0;
       resp = live_resp;
     }
   } else if (p && strcmp(p, "/api/v1/device/ping") == 0) {
-    snprintf(live_resp, sizeof(live_resp), "{\"ok\":true,\"requests\":[%s],\"live\":%s,\"next_ping_in\":%d}",
-             fake_reqs, fake_live ? "true" : "false", fake_ping_in);
+    if (fake_cat_ver[0]) snprintf(extra, sizeof(extra), ",\"catalogue_version\":\"%s\"", fake_cat_ver);
+    snprintf(live_resp, sizeof(live_resp), "{\"ok\":true,\"requests\":[%s],\"live\":%s,\"next_ping_in\":%d%s}",
+             fake_reqs, fake_live ? "true" : "false", fake_ping_in, extra);
     fake_reqs[0] = 0;
     resp = live_resp;
   } else if (p && strcmp(p, "/api/v1/device/screenshot") == 0) {
@@ -127,6 +147,13 @@ static int find_rec(const char* path, const char* substr, int from) {
     if (strcmp(recs[i].path, path) == 0 && (!substr || strstr(recs[i].body, substr))) r = i;
   pthread_mutex_unlock(&mu);
   return r;
+}
+
+static int rec_now(void) {
+  pthread_mutex_lock(&mu);
+  int n = nrecs;
+  pthread_mutex_unlock(&mu);
+  return n;
 }
 
 static int wait_rec(const char* path, const char* substr, int from, int timeout_ms) {
@@ -205,6 +232,78 @@ static void* responder(void* arg) {
 static int paired(void) { return rcomp_is_paired(); }
 static int unpaired(void) { return !rcomp_is_paired(); }
 
+static struct {
+  int n, what[16], ok[16], off_thread;
+} cb;
+static pthread_t main_thread;
+static int ignored_logged;
+
+static void fetch_cb(void* user, int what, int ok) {
+  (void)user;
+  char probe[8];
+  size_t need = 0;
+  /* the library lock must be free here, so a getter cannot deadlock */
+  (void)rcomp_get_catalogue_json(probe, sizeof(probe), &need);
+  pthread_mutex_lock(&mu);
+  if (cb.n < 16) {
+    cb.what[cb.n] = what;
+    cb.ok[cb.n] = ok;
+    cb.n++;
+  }
+  if (!pthread_equal(pthread_self(), main_thread)) cb.off_thread++;
+  pthread_mutex_unlock(&mu);
+}
+
+static int cb_count(void) {
+  pthread_mutex_lock(&mu);
+  int n = cb.n;
+  pthread_mutex_unlock(&mu);
+  return n;
+}
+static int cb_count_ge1(void) { return cb_count() >= 1; }
+static int cb_count_ge2(void) { return cb_count() >= 2; }
+static int cb_count_ge3(void) { return cb_count() >= 3; }
+static int cb_count_ge4(void) { return cb_count() >= 4; }
+
+static void log_cb(void* user, int level, const char* msg) {
+  (void)user;
+  if (level == RCOMP_LOG_INFO && strstr(msg, "ignored")) ignored_logged = 1;
+}
+
+static void set_fake_cat(const char* ver) {
+  pthread_mutex_lock(&mu);
+  snprintf(fake_cat_ver, sizeof(fake_cat_ver), "%s", ver);
+  pthread_mutex_unlock(&mu);
+}
+
+static void set_fake_ign(int a, int b, int c) {
+  pthread_mutex_lock(&mu);
+  fake_ign[0] = a;
+  fake_ign[1] = b;
+  fake_ign[2] = c;
+  pthread_mutex_unlock(&mu);
+}
+
+static int ign_is(int a, int b, int c) {
+  int x = -1, y = -1, z = -1;
+  return rcomp_get_ignored(&x, &y, &z) == RCOMP_OK && x == a && y == b && z == c;
+}
+static int ign_2_3_4(void) { return ign_is(2, 3, 4); }
+static int ign_zero(void) { return ign_is(0, 0, 0); }
+
+/* Copies a getter result using the needed-length retry; caller frees. */
+static char* get_json(int (*fn)(char*, size_t, size_t*)) {
+  size_t need = 0;
+  char small[4];
+  if (fn(small, sizeof(small), &need) != RCOMP_ERR_LIMIT || need <= sizeof(small)) return NULL;
+  char* buf = (char*)malloc(need);
+  if (!buf || fn(buf, need, &need) != RCOMP_OK || strlen(buf) + 1 != need) {
+    free(buf);
+    return NULL;
+  }
+  return buf;
+}
+
 static rcomp_transport tp = {fake_post, fake_free, NULL};
 static char dir[] = "/tmp/rcomp_int_XXXXXX";
 
@@ -219,6 +318,7 @@ static void start(void) {
   c.device_name = "testbox";
   c.data_dir = dir;
   c.transport = &tp;
+  c.log = log_cb;
   CHECK(rcomp_init(&c) == RCOMP_OK);
 }
 
@@ -232,6 +332,7 @@ static char* read_file(const char* name) {
 }
 
 int main(void) {
+  main_thread = pthread_self();
   CHECK(mkdtemp(dir) != NULL);
   start();
   rcomp_define_stat("kills", "Kills", "count", NULL, 0);
@@ -476,6 +577,127 @@ int main(void) {
   }
   fake_set(0, 30, 1, "");
   rcomp_set_request_handler("echo", NULL, NULL);
+
+  /* --- breakdowns on the wire, tz, ignored, catalogue and server state --- */
+  {
+    char vbuf[32];
+    size_t need = 0;
+    CHECK(rcomp_get_catalogue_json(NULL, 0, &need) == RCOMP_ERR_STATE);
+    CHECK(rcomp_get_server_state_json(NULL, 0, &need) == RCOMP_ERR_STATE);
+    CHECK(rcomp_get_catalogue_version(vbuf, sizeof(vbuf)) == RCOMP_ERR_STATE);
+    CHECK(rcomp_set_fetch_callback(fetch_cb, NULL) == RCOMP_OK);
+
+    /* a held catalogue is not needed for versions to be tracked: nothing fetched yet */
+    set_fake_cat("aaaaaaaaaaaaaaaa");
+    int from = rec_now();
+    CHECK(rcomp_set_stat_breakdown("area_time", "encore/forte_village", 12.5) == RCOMP_OK);
+    CHECK(rcomp_set_stat_breakdown("area_time", "forte_village", 3) == RCOMP_OK);
+    CHECK(rcomp_set_stat_i64("area_time", 1) == RCOMP_ERR_ARG);
+    int r1 = wait_rec("/api/v1/device/sync", "\"area_time\"", from, 8000);
+    CHECK(r1 >= 0);
+    if (r1 >= 0) {
+      rj* sj = parse_rec(r1);
+      const rj* bd = rj_get(rj_get(rj_get(sj, "state"), "stats"), "area_time");
+      CHECK(bd && bd->t == RJ_OBJ && bd->n == 2 && rj_num(bd, "encore/forte_village", 0) == 12.5);
+      CHECK(rj_get(sj, "tz_offset_min") != NULL && rj_int(sj, "tz_offset_min", 9999) >= -1440 &&
+            rj_int(sj, "tz_offset_min", 9999) <= 1440);
+      rj_free(sj);
+    }
+    /* delta carries only the changed key */
+    rc_sleep_ms(1200);
+    from = rec_now();
+    CHECK(rcomp_add_stat_breakdown("area_time", "forte_village", 2) == RCOMP_OK);
+    r1 = wait_rec("/api/v1/device/sync", "\"area_time\"", from, 8000);
+    CHECK(r1 >= 0);
+    if (r1 >= 0) {
+      rj* sj = parse_rec(r1);
+      const rj* bd = rj_get(rj_get(rj_get(sj, "state"), "stats"), "area_time");
+      CHECK(rj_bool(sj, "full", 1) == 0 && bd && bd->n == 1 && rj_num(bd, "forte_village", 0) == 5);
+      rj_free(sj);
+    }
+    CHECK(count_path("/api/v1/device/catalogue") == 0); /* no refetch without a held catalogue */
+
+    /* explicit fetches */
+    CHECK(rcomp_fetch_catalogue() == RCOMP_OK);
+    CHECK(wait_cond(cb_count_ge1, 5000));
+    CHECK(cb.what[0] == 0 && cb.ok[0] == 1);
+    char* cj = get_json(rcomp_get_catalogue_json);
+    rj* cat = cj ? rj_parse(cj, strlen(cj)) : NULL;
+    CHECK(cat && strcmp(rj_str(cat, "version", ""), "aaaaaaaaaaaaaaaa") == 0 && rj_get(cat, "stats")->n == 1);
+    rj_free(cat);
+    free(cj);
+    CHECK(rcomp_get_catalogue_version(vbuf, sizeof(vbuf)) == RCOMP_OK && strcmp(vbuf, "aaaaaaaaaaaaaaaa") == 0);
+    CHECK(rcomp_get_catalogue_version(vbuf, 5) == RCOMP_ERR_LIMIT);
+    char* body = wait_req("/api/v1/device/catalogue", 1, 100);
+    CHECK(body && strstr(body, "\"device_token\":\"TOKEN123\""));
+    free(body);
+
+    CHECK(rcomp_fetch_server_state() == RCOMP_OK);
+    CHECK(wait_cond(cb_count_ge2, 5000));
+    CHECK(cb.what[1] == 1 && cb.ok[1] == 1);
+    cj = get_json(rcomp_get_server_state_json);
+    cat = cj ? rj_parse(cj, strlen(cj)) : NULL;
+    CHECK(cat && rj_int(rj_get(rj_get(cat, "state"), "stats"), "kills", 0) == 5);
+    rj_free(cat);
+    free(cj);
+
+    /* the callback ran on the worker thread; the catalogue was cached on disk */
+    CHECK(cb.off_thread == cb.n);
+    rc_sleep_ms(300);
+    char* cache = read_file("catalogue.json");
+    CHECK(cache && strstr(cache, "\"game_id\":\"testgame\"") && strstr(cache, "aaaaaaaaaaaaaaaa"));
+    free(cache);
+
+    /* a new version in a sync reply makes the client refetch by itself */
+    set_fake_cat("bbbbbbbbbbbbbbbb");
+    CHECK(rcomp_add_stat_i64("kills", 1) == RCOMP_OK);
+    CHECK(wait_cond(cb_count_ge3, 8000));
+    CHECK(cb.what[2] == 0 && cb.ok[2] == 1);
+    CHECK(count_path("/api/v1/device/catalogue") == 2);
+    CHECK(rcomp_get_catalogue_version(vbuf, sizeof(vbuf)) == RCOMP_OK && strcmp(vbuf, "bbbbbbbbbbbbbbbb") == 0);
+    rc_sleep_ms(2500); /* the same version must not be refetched again */
+    CHECK(count_path("/api/v1/device/catalogue") == 2);
+
+    /* ignored counts */
+    CHECK(ign_zero());
+    set_fake_ign(2, 3, 4);
+    CHECK(rcomp_add_stat_i64("kills", 1) == RCOMP_OK);
+    CHECK(wait_cond(ign_2_3_4, 8000));
+    CHECK(ignored_logged);
+    set_fake_ign(-1, 0, 0);
+    CHECK(rcomp_add_stat_i64("kills", 1) == RCOMP_OK);
+    CHECK(wait_cond(ign_zero, 8000));
+    CHECK(rcomp_get_ignored(NULL, NULL, NULL) == RCOMP_OK);
+
+    /* fetch needs a pairing: after a restart the cache is readable right away */
+    set_fake_cat("cccccccccccccccc");
+    rcomp_shutdown();
+    CHECK(rcomp_get_catalogue_json(NULL, 0, &need) == RCOMP_ERR_STATE);
+    int nfull_idx = -1;
+    for (int i = find_rec("/api/v1/device/sync", "\"full\":true", 0); i >= 0;
+         i = find_rec("/api/v1/device/sync", "\"full\":true", i + 1))
+      nfull_idx = i;
+    start();
+    char* cached = get_json(rcomp_get_catalogue_json);
+    CHECK(cached && strstr(cached, "bbbbbbbbbbbbbbbb"));
+    free(cached);
+    CHECK(rcomp_get_catalogue_version(vbuf, sizeof(vbuf)) == RCOMP_OK && strcmp(vbuf, "bbbbbbbbbbbbbbbb") == 0);
+    CHECK(rcomp_get_server_state_json(NULL, 0, &need) == RCOMP_ERR_STATE); /* user state is not cached */
+    /* the cached version is older than the server's: refetched after the first sync */
+    CHECK(wait_cond(cb_count_ge4, 10000));
+    CHECK(rcomp_get_catalogue_version(vbuf, sizeof(vbuf)) == RCOMP_OK && strcmp(vbuf, "cccccccccccccccc") == 0);
+    /* breakdown values survived the restart in companion.json: the first full sync has them */
+    {
+      int rf = wait_rec("/api/v1/device/sync", "\"full\":true", nfull_idx + 1, 10000);
+      CHECK(rf >= 0);
+      if (rf >= 0) {
+        rj* sj = parse_rec(rf);
+        const rj* bd = rj_get(rj_get(rj_get(sj, "state"), "stats"), "area_time");
+        CHECK(bd && bd->n == 2 && rj_num(bd, "forte_village", 0) == 5);
+        rj_free(sj);
+      }
+    }
+  }
 
   /* restart: token and cached state survive, first sync is full again */
   rcomp_shutdown();

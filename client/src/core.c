@@ -28,6 +28,9 @@
 #define RC_RESP_TTL_MS 90000
 #define RC_SHOT_REQ_TIMEOUT_MS 45000
 #define RC_MAX_HANDLERS 16
+#define RC_MAX_BD_KEYS 1000
+#define RC_FETCH_CAT 1
+#define RC_FETCH_STATE 2
 
 /* ---- small helpers ---- */
 
@@ -95,7 +98,16 @@ typedef struct { char id[65], title[129], desc[513]; int gamerscore, secret; } a
 typedef struct { int done, progress; int64_t at; } ms_v;
 typedef struct { char id[65]; ms_v cur, ack; int ack_valid; } ms_st;
 typedef struct { int isf; int64_t i; double f; } stat_v;
-typedef struct { char id[65]; stat_v cur, ack; int ack_valid; } stat_st;
+/* One key of a breakdown stat; "group/key" when grouped. */
+typedef struct { char key[130]; double cur, ack; int ack_valid; } bd_ent;
+typedef struct {
+  char id[65];
+  stat_v cur, ack;
+  int ack_valid;
+  int isbd; /* breakdown stats use bd instead of cur/ack */
+  bd_ent* bd;
+  int nbd, cbd;
+} stat_st;
 typedef struct { int unlocked; int64_t at; } ach_v;
 typedef struct { char id[65]; ach_v cur, ack; int ack_valid; } ach_st;
 typedef struct { char map_id[65]; double x, y; char label[129]; } loc_v;
@@ -142,6 +154,9 @@ typedef struct {
 static handler_t HND[RC_MAX_HANDLERS]; /* guarded by MU; survives init/shutdown */
 static int NHND;
 
+static rcomp_fetch_fn FETCH_FN; /* guarded by MU; survives init/shutdown */
+static void* FETCH_USER;
+
 static rc_mutex MU = RC_MUTEX_INIT;
 static rc_cond CV = RC_COND_INIT;
 
@@ -150,7 +165,7 @@ static struct G {
   rc_thread th;
 
   char server_url[256], game_id[65], game_version[64], platform[64], device_name[128];
-  char data_dir[400], spool_dir[420], file_path[420];
+  char data_dir[400], spool_dir[420], file_path[420], cat_path[420];
   int persist;
   rcomp_transport tp;
   void (*log)(void*, int, const char*);
@@ -195,11 +210,31 @@ static struct G {
   char trash[16][400];
   int ntrash;
 
+  /* catalogue and server state as last fetched (raw reply bodies) */
+  char* cat_json;
+  size_t cat_len;
+  char cat_ver[24];
+  char* st_json;
+  size_t st_len;
+  char srv_cat_ver[24], auto_ver[24];
+  int fetch_req, fetch_fail, cat_persist_req;
+  int64_t next_fetch_at;
+  int ign_ms, ign_st, ign_ach;
+
   int online;
   int64_t last_sync;
   int auto_left, manual_left;
   char last_error[128];
 } G;
+
+static void free_state(void) {
+  for (int i = 0; i < G.stats.n; i++) free(VEC_AT(stat_st, G.stats, i)->bd);
+  free(G.ms.p);
+  free(G.stats.p);
+  free(G.achs.p);
+  free(G.cat_json);
+  free(G.st_json);
+}
 
 static void logmsg(int level, const char* fmt, ...) {
   char msg[256];
@@ -305,6 +340,30 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
   rc_buf_init(&g);
   for (int i = 0; i < G.stats.n; i++) {
     stat_st* e = VEC_AT(stat_st, G.stats, i);
+    if (e->isbd) {
+      rc_buf kb;
+      if (!(groups & GRP_ST)) continue;
+      rc_buf_init(&kb);
+      for (int k = 0; k < e->nbd; k++) {
+        bd_ent* be = &e->bd[k];
+        int ksel = full || (mode == M_ACKED ? be->ack_valid : (!be->ack_valid || be->cur != be->ack));
+        if (!ksel) continue;
+        member_key(&kb, be->key);
+        rc_buf_json_f64(&kb, mode == M_ACKED ? be->ack : be->cur);
+        if (commit && mode != M_ACKED) {
+          be->ack = be->cur;
+          be->ack_valid = 1;
+        }
+      }
+      if (kb.len) {
+        member_key(&g, e->id);
+        rc_buf_putc(&g, '{');
+        rc_buf_append(&g, kb.p, kb.len);
+        rc_buf_putc(&g, '}');
+      }
+      rc_buf_free(&kb);
+      continue;
+    }
     int sel = (groups & GRP_ST) && (full || (mode == M_ACKED ? e->ack_valid : (!e->ack_valid || !stat_eq(&e->cur, &e->ack))));
     if (!sel) continue;
     const stat_v* v = mode == M_ACKED ? &e->ack : &e->cur;
@@ -476,6 +535,7 @@ static void build_sync_locked(int full, rc_buf* b) {
   rc_buf_puts(b, ",\"game_version\":");
   rc_buf_json_str(b, G.game_version);
   rc_buf_printf(b, ",\"full\":%s", full ? "true" : "false");
+  rc_buf_printf(b, ",\"tz_offset_min\":%d", rc_tz_offset_min());
   if (full) {
     rc_buf_puts(b, ",\"definitions\":");
     emit_defs(b);
@@ -500,6 +560,31 @@ int rc__build_sync(int full, rc_buf* out) {
 
 /* ---- persistence ---- */
 
+/* "key" or "group/key", each part a valid id. */
+static int bd_valid_key(const char* key) {
+  const char* slash;
+  char grp[66];
+  size_t n;
+  if (!key) return 0;
+  slash = strchr(key, '/');
+  if (!slash) return valid_id(key);
+  n = (size_t)(slash - key);
+  if (n < 1 || n > 64 || strchr(slash + 1, '/')) return 0;
+  memcpy(grp, key, n);
+  grp[n] = 0;
+  return valid_id(grp) && valid_id(slash + 1);
+}
+
+static int bd_grow(stat_st* e) {
+  if (e->nbd < e->cbd) return 1;
+  int nc = e->cbd ? e->cbd * 2 : 8;
+  bd_ent* np = (bd_ent*)realloc(e->bd, (size_t)nc * sizeof(bd_ent));
+  if (!np) return 0;
+  e->bd = np;
+  e->cbd = nc;
+  return 1;
+}
+
 static void load_state(const rj* st) {
   const rj* grp;
   if (!st) return;
@@ -520,9 +605,26 @@ static void load_state(const rj* st) {
     for (size_t i = 0; i < grp->n; i++) {
       const rj* k = &grp->kids[i];
       stat_st* e;
-      if (k->t != RJ_NUM || !valid_id(k->key) || G.stats.n >= RC_MAX_STAT ||
+      if ((k->t != RJ_NUM && k->t != RJ_OBJ) || !valid_id(k->key) || G.stats.n >= RC_MAX_STAT ||
           !(e = (stat_st*)vec_add(&G.stats, sizeof(stat_st))))
         continue;
+      if (k->t == RJ_OBJ) {
+        cpy(e->id, sizeof(e->id), k->key);
+        e->isbd = 1;
+        for (size_t j = 0; j < k->n && e->nbd < RC_MAX_BD_KEYS; j++) {
+          const rj* kv = &k->kids[j];
+          if (kv->t != RJ_NUM || !bd_valid_key(kv->key) || !bd_grow(e)) continue;
+          bd_ent* be = &e->bd[e->nbd++];
+          cpy(be->key, sizeof(be->key), kv->key);
+          be->cur = be->ack = kv->num;
+          be->ack_valid = 1;
+        }
+        if (!e->nbd) { /* nothing usable */
+          free(e->bd);
+          G.stats.n--;
+        }
+        continue;
+      }
       cpy(e->id, sizeof(e->id), k->key);
       e->cur.isf = !k->is_int;
       e->cur.i = k->i;
@@ -573,6 +675,33 @@ static void load_companion_file(void) {
     cpy(G.token, sizeof(G.token), rj_str(j, "device_token", ""));
     cpy(G.user_name, sizeof(G.user_name), rj_str(j, "user_name", ""));
     load_state(rj_get(j, "state"));
+  }
+  rj_free(j);
+}
+
+/* catalogue.json: {"server_url","game_id","catalogue":<last fetched reply>} */
+static void load_catalogue_cache(void) {
+  uint8_t* data = NULL;
+  size_t len = 0;
+  rj* j;
+  const rj* c;
+  rc_buf b;
+  if (!G.persist || rc_file_read(G.cat_path, &data, &len) != 0) return;
+  j = rj_parse((const char*)data, len);
+  free(data);
+  if (!j) return;
+  c = rj_get(j, "catalogue");
+  if (c && c->t == RJ_OBJ && strcmp(rj_str(j, "server_url", ""), G.server_url) == 0 &&
+      strcmp(rj_str(j, "game_id", ""), G.game_id) == 0) {
+    rc_buf_init(&b);
+    rj_dump(c, &b);
+    if (!b.oom && b.len) {
+      G.cat_json = b.p;
+      G.cat_len = b.len;
+      cpy(G.cat_ver, sizeof(G.cat_ver), rj_str(c, "version", ""));
+    } else {
+      rc_buf_free(&b);
+    }
   }
   rj_free(j);
 }
@@ -859,6 +988,9 @@ static void drop_token_locked(const char* why) {
   G.token[0] = 0;
   G.user_name[0] = 0;
   G.live = 0;
+  free(G.st_json);
+  G.st_json = NULL;
+  G.st_len = 0;
   sreq_fail_all("unpaired");
   if (G.pair_state == RCOMP_PAIR_PAIRED) G.pair_state = RCOMP_PAIR_NONE;
   G.persist_req = 1;
@@ -1057,6 +1189,8 @@ static void do_encode(int idx) {
   it->state = ITEM_READY;
 }
 
+static void note_catalogue_version(const rj* json);
+
 static void do_sync(int final) {
   rc_buf b;
   reply r;
@@ -1085,6 +1219,16 @@ static void do_sync(int final) {
     G.last_sync_mono = now;
     resp_ack();
     process_live(r.json);
+    note_catalogue_version(r.json);
+    {
+      const rj* ig = rj_get(r.json, "ignored");
+      G.ign_ms = (int)rj_int(ig, "milestones", 0);
+      G.ign_st = (int)rj_int(ig, "stats", 0);
+      G.ign_ach = (int)rj_int(ig, "achievements", 0);
+      if (G.ign_ms || G.ign_st || G.ign_ach)
+        logmsg(RCOMP_LOG_INFO, "server ignored %d milestones, %d stats, %d achievements", G.ign_ms, G.ign_st,
+               G.ign_ach);
+    }
     if (sh) {
       G.auto_left = (int)rj_int(sh, "auto_left", -1);
       G.manual_left = (int)rj_int(sh, "manual_left", -1);
@@ -1129,6 +1273,7 @@ static void do_ping(void) {
     G.pfail = 0;
     resp_ack();
     process_live(r.json);
+    note_catalogue_version(r.json);
   } else {
     G.pfail++;
     G.next_ping_at = now + backoff_ms_for(G.pfail);
@@ -1137,6 +1282,94 @@ static void do_ping(void) {
     if (r.status >= 400 && r.status < 500 && r.status != 429) resp_ack();
   }
   reply_free(&r);
+}
+
+static void call_fetch_cb(int what, int ok) {
+  rcomp_fetch_fn fn = FETCH_FN;
+  void* user = FETCH_USER;
+  if (!fn) return;
+  rc_unlock(&MU);
+  fn(user, what, ok);
+  rc_lock(&MU);
+}
+
+static void do_fetch(int what) {
+  rc_buf b;
+  reply r;
+  int ok = 0;
+  G.fetch_req &= ~(what == 0 ? RC_FETCH_CAT : RC_FETCH_STATE);
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"device_token\":");
+  rc_buf_json_str(&b, G.token);
+  rc_buf_putc(&b, '}');
+  rc_unlock(&MU);
+  do_post(what == 0 ? "/api/v1/device/catalogue" : "/api/v1/device/state", b.p, b.len, &r);
+  rc_buf_free(&b);
+  rc_lock(&MU);
+  G.online = r.status > 0;
+  if (r.status == 401) {
+    drop_token_locked("unpaired by server");
+    logmsg(RCOMP_LOG_WARN, "device token rejected, unpaired");
+  } else if (r.ok && r.body && r.len) {
+    char* copy = (char*)malloc(r.len + 1);
+    if (copy) {
+      memcpy(copy, r.body, r.len);
+      copy[r.len] = 0;
+      if (what == 0) {
+        free(G.cat_json);
+        G.cat_json = copy;
+        G.cat_len = r.len;
+        cpy(G.cat_ver, sizeof(G.cat_ver), rj_str(r.json, "version", ""));
+        G.cat_persist_req = 1;
+      } else {
+        free(G.st_json);
+        G.st_json = copy;
+        G.st_len = r.len;
+      }
+      G.fetch_fail = 0;
+      ok = 1;
+    }
+  }
+  if (!ok) {
+    G.next_fetch_at = rc_mono_ms() + backoff_ms_for(++G.fetch_fail);
+    G.auto_ver[0] = 0; /* let the next version check retry */
+    set_error("%s fetch failed (HTTP %d)", what == 0 ? "catalogue" : "state", r.status);
+    logmsg(RCOMP_LOG_WARN, "%s fetch failed: HTTP %d", what == 0 ? "catalogue" : "state", r.status);
+  }
+  reply_free(&r);
+  call_fetch_cb(what, ok);
+}
+
+static void do_persist_catalogue(void) {
+  rc_buf b;
+  G.cat_persist_req = 0;
+  if (!G.persist || !G.cat_json) return;
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"server_url\":");
+  rc_buf_json_str(&b, G.server_url);
+  rc_buf_puts(&b, ",\"game_id\":");
+  rc_buf_json_str(&b, G.game_id);
+  rc_buf_puts(&b, ",\"catalogue\":");
+  rc_buf_append(&b, G.cat_json, G.cat_len);
+  rc_buf_puts(&b, "}\n");
+  rc_unlock(&MU);
+  if (!b.oom && rc_file_write_atomic(G.cat_path, b.p, b.len) != 0) logmsg(RCOMP_LOG_WARN, "cannot write %s", G.cat_path);
+  rc_buf_free(&b);
+  rc_lock(&MU);
+}
+
+/* Remembers the server's catalogue version and refetches when it moved away
+   from the one we hold. Called from sync and ping replies, lock held. */
+static void note_catalogue_version(const rj* json) {
+  const char* v = rj_str(json, "catalogue_version", NULL);
+  if (!v || !*v) return;
+  cpy(G.srv_cat_ver, sizeof(G.srv_cat_ver), v);
+  if (G.cat_json && strcmp(G.srv_cat_ver, G.cat_ver) != 0 && strcmp(G.srv_cat_ver, G.auto_ver) != 0 &&
+      rc_mono_ms() >= G.next_fetch_at) {
+    cpy(G.auto_ver, sizeof(G.auto_ver), G.srv_cat_ver);
+    G.fetch_req |= RC_FETCH_CAT;
+    logmsg(RCOMP_LOG_INFO, "catalogue version changed to %s, refetching", G.srv_cat_ver);
+  }
 }
 
 static int find_ready(void) {
@@ -1231,6 +1464,10 @@ static void worker_main(void* arg) {
       do_persist();
       continue;
     }
+    if (G.cat_persist_req) {
+      do_persist_catalogue();
+      continue;
+    }
     if (G.unpair_req) {
       do_unpair();
       continue;
@@ -1256,6 +1493,10 @@ static void worker_main(void* arg) {
     }
     if (G.token[0]) {
       sreq_expire(now);
+      if (G.fetch_req) {
+        do_fetch(G.fetch_req & RC_FETCH_CAT ? 0 : 1);
+        continue;
+      }
       if (now >= G.next_sync_at && (G.need_full || G.dirty)) {
         do_sync(0);
         continue;
@@ -1278,6 +1519,7 @@ static void worker_main(void* arg) {
     while ((idx = find_raw()) >= 0) do_encode(idx);
     if (G.token[0] && (G.need_full || G.dirty)) do_sync(1);
     if (G.persist_req) do_persist();
+    if (G.cat_persist_req) do_persist_catalogue();
     flush_trash();
   }
   G.worker_done = 1;
@@ -1289,7 +1531,7 @@ static void worker_main(void* arg) {
     }
     free(G.cats.p); free(G.mdefs.p); free(G.sdefs.p); free(G.adefs.p);
     for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
-    free(G.ms.p); free(G.stats.p); free(G.achs.p);
+    free_state();
     G.inited = 0;
   }
   rc_unlock(&MU);
@@ -1350,10 +1592,12 @@ int rcomp_init(const rcomp_config* cfg) {
     cpy(G.data_dir, sizeof(G.data_dir), c.data_dir);
     snprintf(G.spool_dir, sizeof(G.spool_dir), "%s/spool", G.data_dir);
     snprintf(G.file_path, sizeof(G.file_path), "%s/companion.json", G.data_dir);
+    snprintf(G.cat_path, sizeof(G.cat_path), "%s/catalogue.json", G.data_dir);
     G.persist = rc_mkdir_p(G.spool_dir) == 0;
     if (!G.persist) logmsg(RCOMP_LOG_WARN, "data_dir not writable, running without persistence");
   }
   load_companion_file();
+  load_catalogue_cache();
   if (!G.install_id[0]) {
     uint8_t raw[16];
     if (rc_random(raw, sizeof(raw)) != 0) {
@@ -1387,7 +1631,7 @@ int rcomp_init(const rcomp_config* cfg) {
   if (rc_thread_start(&G.th, worker_main, NULL) != 0) {
     for (int i = 0; i < G.nq; i++) free(G.q[i].s.jpg);
     for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
-    free(G.ms.p); free(G.stats.p); free(G.achs.p);
+    free_state();
     memset(&G, 0, sizeof(G));
     rc_unlock(&MU);
     return RCOMP_ERR_STATE;
@@ -1427,7 +1671,7 @@ void rcomp_shutdown(void) {
   }
   free(G.cats.p); free(G.mdefs.p); free(G.sdefs.p); free(G.adefs.p);
   for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
-    free(G.ms.p); free(G.stats.p); free(G.achs.p);
+    free_state();
   memset(&G, 0, sizeof(G));
   rc_unlock(&MU);
 }
@@ -1487,6 +1731,9 @@ int rcomp_unpair(void) {
   G.token[0] = 0;
   G.user_name[0] = 0;
   G.live = 0;
+  free(G.st_json);
+  G.st_json = NULL;
+  G.st_len = 0;
   sreq_fail_all("unpaired");
   G.pair_state = RCOMP_PAIR_NONE;
   G.persist_req = 1;
@@ -1618,6 +1865,9 @@ static int set_stat(const char* id, const stat_v* nv, int64_t add) {
       return RCOMP_ERR_LIMIT;
     }
     cpy(e->id, sizeof(e->id), id);
+  } else if (e->isbd) {
+    rc_unlock(&MU);
+    return RCOMP_ERR_ARG;
   } else if (add) {
     v = e->cur;
     if (v.isf) v.f += (double)add;
@@ -1645,6 +1895,57 @@ int rcomp_add_stat_i64(const char* id, int64_t delta) {
   stat_v nv = {0, delta, 0};
   return set_stat(id, &nv, delta);
 }
+
+static int set_bd(const char* id, const char* key, double value, int add) {
+  stat_st* e;
+  bd_ent* be = NULL;
+  if (!valid_id(id) || !bd_valid_key(key)) return RCOMP_ERR_ARG;
+  if (!isfinite(value)) value = 0;
+  ENTER(RCOMP_ERR_STATE)
+  e = (stat_st*)vec_find(&G.stats, sizeof(stat_st), id);
+  if (!e) {
+    if (G.stats.n >= RC_MAX_STAT || !(e = (stat_st*)vec_add(&G.stats, sizeof(stat_st)))) {
+      rc_unlock(&MU);
+      return RCOMP_ERR_LIMIT;
+    }
+    cpy(e->id, sizeof(e->id), id);
+    e->isbd = 1;
+  } else if (!e->isbd) {
+    rc_unlock(&MU);
+    return RCOMP_ERR_ARG;
+  }
+  for (int i = 0; i < e->nbd; i++)
+    if (strcmp(e->bd[i].key, key) == 0) {
+      be = &e->bd[i];
+      break;
+    }
+  if (!be) {
+    if (e->nbd >= RC_MAX_BD_KEYS) {
+      rc_unlock(&MU);
+      return RCOMP_ERR_LIMIT;
+    }
+    if (!bd_grow(e)) {
+      rc_unlock(&MU);
+      return RCOMP_ERR_NOMEM;
+    }
+    be = &e->bd[e->nbd++];
+    memset(be, 0, sizeof(*be));
+    cpy(be->key, sizeof(be->key), key);
+    be->cur = value;
+    G.dirty = 1;
+  } else {
+    double nv = add ? be->cur + value : value;
+    if (nv != be->cur || !be->ack_valid) {
+      be->cur = nv;
+      G.dirty = 1;
+    }
+  }
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_set_stat_breakdown(const char* id, const char* key, double value) { return set_bd(id, key, value, 0); }
+int rcomp_add_stat_breakdown(const char* id, const char* key, double delta) { return set_bd(id, key, delta, 1); }
 
 int rcomp_set_achievement(const char* id, int unlocked, int64_t unlocked_at) {
   if (!valid_id(id)) return RCOMP_ERR_ARG;
@@ -1930,4 +2231,78 @@ int rcomp_respond(const char* request_id, int ok, const char* data_json) {
   rc = respond_locked(request_id, ok, data_json, n);
   rc_unlock(&MU);
   return rc;
+}
+
+/* ---- catalogue and server state ---- */
+
+static int fetch_req(int bit) {
+  ENTER(RCOMP_ERR_STATE)
+  if (!G.token[0]) {
+    rc_unlock(&MU);
+    return RCOMP_ERR_STATE;
+  }
+  G.fetch_req |= bit;
+  rc_cond_broadcast(&CV);
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_fetch_catalogue(void) { return fetch_req(RC_FETCH_CAT); }
+int rcomp_fetch_server_state(void) { return fetch_req(RC_FETCH_STATE); }
+
+/* Lock held; releases it. */
+static int copy_out_unlock(const char* src, size_t n, char* buf, size_t len, size_t* needed) {
+  int rc = RCOMP_OK;
+  if (needed) *needed = n + 1;
+  if (!buf || len < n + 1) rc = RCOMP_ERR_LIMIT;
+  else {
+    memcpy(buf, src, n);
+    buf[n] = 0;
+  }
+  rc_unlock(&MU);
+  return rc;
+}
+
+int rcomp_get_catalogue_json(char* buf, size_t len, size_t* needed) {
+  ENTER(RCOMP_ERR_STATE)
+  if (!G.cat_json) {
+    rc_unlock(&MU);
+    return RCOMP_ERR_STATE;
+  }
+  return copy_out_unlock(G.cat_json, G.cat_len, buf, len, needed);
+}
+
+int rcomp_get_server_state_json(char* buf, size_t len, size_t* needed) {
+  ENTER(RCOMP_ERR_STATE)
+  if (!G.st_json) {
+    rc_unlock(&MU);
+    return RCOMP_ERR_STATE;
+  }
+  return copy_out_unlock(G.st_json, G.st_len, buf, len, needed);
+}
+
+int rcomp_get_catalogue_version(char* buf, size_t len) {
+  ENTER(RCOMP_ERR_STATE)
+  if (!G.cat_json) {
+    rc_unlock(&MU);
+    return RCOMP_ERR_STATE;
+  }
+  return copy_out_unlock(G.cat_ver, strlen(G.cat_ver), buf, len, NULL);
+}
+
+int rcomp_set_fetch_callback(rcomp_fetch_fn fn, void* user) {
+  rc_lock(&MU);
+  FETCH_FN = fn;
+  FETCH_USER = user;
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_get_ignored(int* milestones, int* stats, int* achievements) {
+  ENTER(RCOMP_ERR_STATE)
+  if (milestones) *milestones = G.ign_ms;
+  if (stats) *stats = G.ign_st;
+  if (achievements) *achievements = G.ign_ach;
+  rc_unlock(&MU);
+  return RCOMP_OK;
 }

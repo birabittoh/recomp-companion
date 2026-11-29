@@ -13,8 +13,9 @@ extern "C" {
 #endif
 
 #define RCOMP_ABI_VERSION 1
-/* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants. */
-#define RCOMP_ABI_MINOR 1
+/* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
+   2: breakdown stats, catalogue and server state fetch, ignored counts. */
+#define RCOMP_ABI_MINOR 2
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -184,6 +185,38 @@ typedef struct rcomp_status {
   char last_error[128];
 } rcomp_status;
 RCOMP_API int rcomp_get_status(rcomp_status* out); /* new fields go through rcomp_get_live */
+
+/* Breakdown stats, catalogue and server state (ABI minor 2).
+   A stat id is either scalar (rcomp_set_stat_*) or a breakdown; mixing the two
+   on one id is RCOMP_ERR_ARG. `key` is "name" or "group/name" (one '/' at most),
+   each part matching the id regex; at most 1000 keys per stat (RCOMP_ERR_LIMIT).
+   A full sync sends the whole object, a delta only the changed keys. */
+RCOMP_API int rcomp_set_stat_breakdown(const char* id, const char* key, double value);
+RCOMP_API int rcomp_add_stat_breakdown(const char* id, const char* key, double delta);
+
+/* Asynchronous: the worker POSTs /api/v1/device/catalogue or /state. Both need a
+   pairing (RCOMP_ERR_STATE otherwise). The catalogue is also cached in
+   data_dir/catalogue.json and loaded at init, and refetched by itself when the
+   server's catalogue_version moves away from the one held. */
+RCOMP_API int rcomp_fetch_catalogue(void);
+RCOMP_API int rcomp_fetch_server_state(void);
+/* Copies the last fetched reply (a JSON object). RCOMP_ERR_STATE until one
+   arrived; RCOMP_ERR_LIMIT when len is too small, with *needed (may be NULL)
+   set to the full length including the NUL so the caller can retry. A NULL buf
+   only queries the length. */
+RCOMP_API int rcomp_get_catalogue_json(char* buf, size_t len, size_t* needed);
+RCOMP_API int rcomp_get_server_state_json(char* buf, size_t len, size_t* needed);
+/* Version (16 hex chars) of the catalogue returned by rcomp_get_catalogue_json. */
+RCOMP_API int rcomp_get_catalogue_version(char* buf, size_t len);
+/* what: 0 catalogue, 1 server state. Called on the WORKER thread after each
+   fetch attempt, with no library lock held (the getters are safe to call), and
+   must not call rcomp_shutdown. May be set before rcomp_init; NULL clears it. */
+typedef void (*rcomp_fetch_fn)(void* user, int what, int ok);
+RCOMP_API int rcomp_set_fetch_callback(rcomp_fetch_fn fn, void* user);
+/* Counts of milestones, stats and achievements the server dropped from the last
+   successful sync because the game's authoritative pack does not list them.
+   Any pointer may be NULL. */
+RCOMP_API int rcomp_get_ignored(int* milestones, int* stats, int* achievements);
 
 #ifdef __cplusplus
 }

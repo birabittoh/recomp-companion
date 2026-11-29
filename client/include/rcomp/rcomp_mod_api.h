@@ -62,6 +62,14 @@ typedef int (*rcomp_set_request_handler_fn)(const char* type, rcomp_request_fn f
 typedef int (*rcomp_respond_fn)(const char* request_id, int ok, const char* data_json);
 typedef int (*rcomp_set_playing_fn)(int playing);
 typedef int (*rcomp_get_live_fn)(int* live, int* playing);
+typedef int (*rcomp_set_stat_breakdown_fn)(const char* id, const char* key, double value);
+typedef int (*rcomp_add_stat_breakdown_fn)(const char* id, const char* key, double delta);
+typedef int (*rcomp_fetch_catalogue_fn)(void);
+typedef int (*rcomp_fetch_server_state_fn)(void);
+typedef int (*rcomp_get_json_fn)(char* buf, size_t len, size_t* needed);
+typedef int (*rcomp_get_catalogue_version_fn)(char* buf, size_t len);
+typedef int (*rcomp_set_fetch_callback_fn)(rcomp_fetch_fn fn, void* user);
+typedef int (*rcomp_get_ignored_fn)(int* milestones, int* stats, int* achievements);
 
 typedef struct rcomp_mod_api {
   rcomp_abi_version_fn abi_version;
@@ -97,6 +105,16 @@ typedef struct rcomp_mod_api {
   rcomp_respond_fn respond;
   rcomp_set_playing_fn set_playing;
   rcomp_get_live_fn get_live;
+  /* ABI minor 2: NULL when the host's rcomp is older, check before calling. */
+  rcomp_set_stat_breakdown_fn set_stat_breakdown;
+  rcomp_add_stat_breakdown_fn add_stat_breakdown;
+  rcomp_fetch_catalogue_fn fetch_catalogue;
+  rcomp_fetch_server_state_fn fetch_server_state;
+  rcomp_get_json_fn get_catalogue_json;
+  rcomp_get_json_fn get_server_state_json;
+  rcomp_get_catalogue_version_fn get_catalogue_version;
+  rcomp_set_fetch_callback_fn set_fetch_callback;
+  rcomp_get_ignored_fn get_ignored;
 } rcomp_mod_api;
 
 /* Returns 0 when every symbol resolved and the ABI version matches. On
@@ -144,6 +162,15 @@ static inline int rcomp_mod_resolve(rcomp_mod_api* out) {
   RC_MOD_OPT(out->respond, "rcomp_respond");
   RC_MOD_OPT(out->set_playing, "rcomp_set_playing");
   RC_MOD_OPT(out->get_live, "rcomp_get_live");
+  RC_MOD_OPT(out->set_stat_breakdown, "rcomp_set_stat_breakdown");
+  RC_MOD_OPT(out->add_stat_breakdown, "rcomp_add_stat_breakdown");
+  RC_MOD_OPT(out->fetch_catalogue, "rcomp_fetch_catalogue");
+  RC_MOD_OPT(out->fetch_server_state, "rcomp_fetch_server_state");
+  RC_MOD_OPT(out->get_catalogue_json, "rcomp_get_catalogue_json");
+  RC_MOD_OPT(out->get_server_state_json, "rcomp_get_server_state_json");
+  RC_MOD_OPT(out->get_catalogue_version, "rcomp_get_catalogue_version");
+  RC_MOD_OPT(out->set_fetch_callback, "rcomp_set_fetch_callback");
+  RC_MOD_OPT(out->get_ignored, "rcomp_get_ignored");
 #undef RC_MOD_OPT
   if (missing || out->abi_version() != RCOMP_ABI_VERSION) {
     memset(out, 0, sizeof(*out));

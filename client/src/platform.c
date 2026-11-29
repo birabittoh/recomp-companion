@@ -325,3 +325,40 @@ int rc_dir_foreach(const char* dir, void (*cb)(void*, const char*), void* user) 
 }
 
 #endif
+
+/* ---- local time zone ---- */
+
+#ifdef _WIN32
+int rc_tz_offset_min(void) {
+  DYNAMIC_TIME_ZONE_INFORMATION tz;
+  DWORD id = GetDynamicTimeZoneInformation(&tz);
+  LONG bias = tz.Bias;
+  if (id == TIME_ZONE_ID_DAYLIGHT) bias += tz.DaylightBias;
+  else if (id == TIME_ZONE_ID_STANDARD) bias += tz.StandardBias;
+  else if (id == TIME_ZONE_ID_INVALID) return 0;
+  return (int)-bias;
+}
+#else
+/* Seconds since the epoch of a broken down time read as if it were UTC. */
+static int64_t civil_secs(const struct tm* t) {
+  int64_t y = (int64_t)t->tm_year + 1900, m = t->tm_mon + 1, d = t->tm_mday;
+  int64_t era, yoe, doy, doe;
+  y -= m <= 2;
+  era = (y >= 0 ? y : y - 399) / 400;
+  yoe = y - era * 400;
+  doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return (era * 146097 + doe - 719468) * 86400 + t->tm_hour * 3600 + t->tm_min * 60 + t->tm_sec;
+}
+
+/* localtime minus gmtime of the same instant; includes DST, and avoids
+   tm_gmtoff which strict POSIX modes hide. */
+int rc_tz_offset_min(void) {
+  time_t now = time(NULL);
+  struct tm lt, gt;
+  int64_t off;
+  if (!localtime_r(&now, &lt) || !gmtime_r(&now, &gt)) return 0;
+  off = (civil_secs(&lt) - civil_secs(&gt)) / 60;
+  return off < -1440 ? -1440 : off > 1440 ? 1440 : (int)off;
+}
+#endif
