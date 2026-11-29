@@ -17,7 +17,7 @@ npm run build        # tsc --noEmit, then vite build into pwa/dist
 ```
 
 The server serves `pwa/dist` same-origin. Routing uses real paths (`/`,
-`/games/:id` (home), `/games/:id/<view>` (`overview`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
+`/games/:id` (home), `/games/:id/<view>` (`overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
 non-API paths with `index.html` (the PWA's `/pair?code=` link depends on it).
 
 ## Screenshot harness
@@ -78,11 +78,33 @@ square framed `tiles`. Every field is optional:
 Frame images are painted with `border-image` (slice 64, filled centre, corner
 width `--corner` in `styles.css`), so a full tile image or a frame with a
 transparent centre both work. Tile `view` values: `overview`, `goals`, `stats`,
-`trophies`, `photos`, `map`, `community`, `party`, `settings`; `goals` accepts
+`trophies`, `photos`, `map`, `community`, `party`, `timeline`, `settings`; `goals` accepts
 `params.category`. The header has a "Games" button (hidden for single game
 brands) and a kebab menu (settings, devices, log out). Each view shows a back
 arrow to the home. The server rewrites `home` paths to absolute `/packs/<id>/`
 URLs; `mock/` generates placeholder art.
+
+## Daily progress and saving images
+
+The `timeline` view (tile title "Daily progress") has a Timeline tab (vertical
+ornament line, diamond markers, time, title, the attached auto screenshot) and
+a Data tab (one card per stat with a big delta such as "+65 minutes", an
+expandable breakdown list with a group toggle, and a "To the next medal"
+progress bar from `tier`). The header shows the day in the browser locale
+(calendar days are never shifted by the time zone), a "last updated" line, a
+refresh button (pull down also works) and a day picker (arrows plus a list
+from `/days`). `?date=YYYY-MM-DD&tab=data` deep links. Cards use the pack
+colours; the ornate look is CSS only, so it follows whatever theme the pack
+sets.
+
+Stats with `breakdown` or `tiers` show the same list and bar on the Stats
+view, using the label tables from `catalogue.labels` (or `pack.labels`).
+Breakdown keys may be `group/key`; `groups` in the stat titles the toggle.
+
+Images get a Save button (lightbox and timeline): `src/save.ts` shares the
+file through the Web Share API when `navigator.canShare({files})` allows it
+(phones offer "Save to gallery"), otherwise it downloads via `?download=1`.
+Nothing blocks the context menu, so long press works as well.
 
 ## Presence, live data and requests
 

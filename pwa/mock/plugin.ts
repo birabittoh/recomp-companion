@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import { GAME_ID, SHOT_MAX, catalogue, frameLightSvg, homeBgSvg, iconSvg, iconSvg2, logoSvg, initialShots, initialState, mapSvg, pack, shotSvg } from "./fixtures.ts";
+import { AREAS, GAME_ID, SHOT_MAX, catalogue, frameLightSvg, homeBgSvg, iconSvg, iconSvg2, logoSvg, initialShots, initialState, mapSvg, pack, shotSvg } from "./fixtures.ts";
 
 // In-memory stand-in for the real server: enough surface for UI work.
 export function mockPlugin(): Plugin {
@@ -113,7 +113,10 @@ export function mockPlugin(): Plugin {
 
         // Screenshot bytes stay public so plain <img> works, like a presigned URL.
         const raw = /^\/api\/v1\/screenshots\/(\w+)\/raw$/.exec(p);
-        if (raw) return send(res, 200, shotSvg(raw[1]), "image/svg+xml");
+        if (raw) {
+          if (url.searchParams.get("download") === "1") res.setHeader("Content-Disposition", `attachment; filename="${GAME_ID}-20261124-120000-auto.svg"`);
+          return send(res, 200, shotSvg(raw[1]), "image/svg+xml");
+        }
 
         if (!loggedIn) return err(res, 401, "unauthorized");
 
@@ -129,7 +132,7 @@ export function mockPlugin(): Plugin {
         if (p === "/api/v1/games") return send(res, 200, [summary()]);
         if (p === `/api/v1/games/${GAME_ID}`) {
           state.stats!.play_time = 41 * 3600 + 12 * 60 + 9 + Math.floor((Date.now() - started) / 1000);
-          return send(res, 200, { ok: true, pack, catalogue: redact(url.searchParams.get("spoilers") === "1" || spoilers), state, presence: presence(), summary: summary() });
+          return send(res, 200, { ok: true, pack, catalogue: { ...redact(url.searchParams.get("spoilers") === "1" || spoilers), labels: { areas: AREAS } }, state, presence: presence(), summary: summary() });
         }
         if (p === `/api/v1/games/${GAME_ID}/screenshots`) return send(res, 200, { ok: true, screenshots: shots, quota: quota() });
         const del = /^\/api\/v1\/screenshots\/(\w+)$/.exec(p);
@@ -152,6 +155,8 @@ export function mockPlugin(): Plugin {
           if (url.searchParams.get("empty") === "1" || userName === "empty") return send(res, 200, { ok: true, available: false, min_players: 5 });
           return send(res, 200, aggregate());
         }
+        if (p === `/api/v1/games/${GAME_ID}/days`) return send(res, 200, { ok: true, days: dayList().map((d, i) => ({ date: d, events: 3 + (i % 2), play_seconds: 3900 - i * 600 })) });
+        if (p === `/api/v1/games/${GAME_ID}/timeline`) return send(res, 200, timeline(url.searchParams.get("date") ?? dayList()[0]));
         if (p === "/api/v1/devices") return send(res, 200, devices);
         const dd = /^\/api\/v1\/devices\/(\w+)$/.exec(p);
         if (dd && m === "DELETE") { devices = devices.filter((d) => d.id !== dd[1]); return send(res, 200, { ok: true }); }
@@ -169,6 +174,39 @@ export function mockPlugin(): Plugin {
       });
     },
   };
+
+  function dayList() {
+    return Array.from({ length: 5 }, (_, i) => new Date(Date.now() - i * 86400000 - 3600000).toISOString().slice(0, 10));
+  }
+
+  function timeline(date: string) {
+    const base = Math.floor(Date.parse(`${date}T12:00:00Z`) / 1000);
+    const ev = [
+      { kind: "achievement", id: "3", title: "Collector", description: "Find 24 shards.", at: base + 3 * 3600, shot: 3 },
+      { kind: "milestone", id: "dungeon_2", title: "Clear Tidewater Keep", description: "", at: base + 1.5 * 3600, shot: 5 },
+      { kind: "milestone", id: "story_3", title: "Harbour of Echoes", description: "Chapter 3 of the main story.", at: base - 2 * 3600 },
+    ].map((e) => ({
+      at: e.at, kind: e.kind, id: e.id, title: e.title, description: e.description,
+      ...(e.shot ? { shot: { id: `s${e.shot}`, url: `/api/v1/screenshots/s${e.shot}/raw`, width: 960, height: 540, variant: "full" } } : {}),
+    }));
+    const rows = [
+      ["first/glass", 1200], ["first/harbour", 720], ["first/hearth", 360], ["first/moss", 360], ["first/tide", 300], ["first/clock", 240], ["first/ember", 120],
+      ["encore/hearth", 600], ["encore/glass", 180],
+    ].map(([k, d]) => {
+      const [group, key] = String(k).split("/");
+      return { key, group, label: AREAS[key] ?? key, delta: d as number, value: (d as number) * 6 };
+    });
+    return {
+      ok: true, date, updated_at: base + 4 * 3600, events: ev,
+      stats: [
+        { id: "play_time", title: "Total play time", unit: "seconds", value: 148000, delta: 3900 },
+        { id: "area_time", title: "Time in each area", unit: "seconds", value: 55000, delta: rows.reduce((a, r) => a + r.delta, 0), breakdown: rows },
+        { id: "battles", title: "Battles won", unit: "count", value: 312, delta: 55, tier: { prev: 250, next: 500, value: 312 } },
+        { id: "gold", title: "Gold", unit: "currency", value: 128450, delta: 4200 },
+        { id: "steps", title: "Distance travelled", unit: "distance", value: 482130, delta: 5400 },
+      ],
+    };
+  }
 
   function aggregate() {
     const milestones: Record<string, number> = {};

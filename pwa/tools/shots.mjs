@@ -13,7 +13,7 @@ const SIZES = [
 ];
 const g = `/games/${GAME}`;
 const LOGGED_IN = [
-  ["games", "/"], ["home", g], ["overview", `${g}/overview`], ["goals", `${g}/goals`],
+  ["games", "/"], ["home", g], ["overview", `${g}/overview`], ["timeline", `${g}/timeline`], ["timeline-data", `${g}/timeline?tab=data`], ["goals", `${g}/goals`],
   ["goals-category", `${g}/goals?category=${process.env.CATEGORY ?? "story"}`], ["stats", `${g}/stats`],
   ["trophies", `${g}/trophies`], ["photos", `${g}/photos`], ["map", `${g}/map`], ["community", `${g}/community`],
   ["party", `${g}/party`], ["settings", "/settings"], ["pair", `/pair?code=${CODE}`],

@@ -59,7 +59,8 @@ const stats: Stat[] = [
   { id: "play_time", title: "Play time", unit: "seconds", category: "general", order: 0 },
   { id: "gold", title: "Gold", unit: "currency", category: "general", order: 1 },
   { id: "steps", title: "Distance travelled", unit: "distance", category: "general", order: 2 },
-  { id: "battles", title: "Battles won", unit: "count", category: "combat", order: 0 },
+  { id: "battles", title: "Battles won", unit: "count", category: "combat", order: 0, tiers: [10, 50, 100, 250, 500, 1000] },
+  { id: "area_time", title: "Time in each area", unit: "seconds", category: "general", order: 3, breakdown: { labels: "areas", groups: { first: "First play", encore: "Encore" } } },
   { id: "accuracy", title: "Hit rate", unit: "percent", category: "combat", order: 1 },
   { id: "luck", title: "Luck factor", unit: "raw", category: "combat", order: 2 },
 ];
@@ -80,6 +81,11 @@ const maps: GameMap[] = [
   { id: "cave", title: "The Underlight", image: "maps/cave.svg", width: 1200, height: 800, markers: [] },
 ];
 
+export const AREAS: Record<string, string> = {
+  hearth: "Hearth Inn", glass: "Glass Fields", harbour: "Harbour of Echoes", moss: "Moss Cellar", tide: "Tidewater Keep",
+  clock: "Clockwork Vault", under: "The Underlight", ember: "Ember Gate",
+};
+
 export const pack: Pack = {
   schema: 1,
   id: GAME_ID,
@@ -88,6 +94,7 @@ export const pack: Pack = {
   icon: "icon.svg",
   theme: { primary: "#2f8f83", accent: "#ffcf5c", background: "#0b1f24", surface: "#12303a", text: "#e8fbf6", font: "Georgia" },
   maps,
+  labels: { areas: AREAS },
   screenshot_variants: ["full", "no_ui"],
   // Same shape the server sends: absolute pack URLs. The dark frame is left out on purpose
   // so the CSS drawn fallback gets exercised next to the image frame.
@@ -105,6 +112,7 @@ export const pack: Pack = {
       { view: "community", title: "Community", style: "dark" },
       { view: "party", title: "Party", style: "light" },
       { view: "overview", title: "Progress", style: "light" },
+      { view: "timeline", title: "Daily progress", style: "dark" },
       { view: "settings", title: "Settings", style: "dark" },
     ],
   },
@@ -124,7 +132,7 @@ export const initialState = (): GameState => {
   ms.fish = { done: false, progress: 7 };
   return {
     milestones: ms,
-    stats: { play_time: 41 * 3600 + 12 * 60 + 9, gold: 128450, steps: 482130, battles: 312, accuracy: 87.35, luck: 1.618 },
+    stats: { play_time: 41 * 3600 + 12 * 60 + 9, gold: 128450, steps: 482130, area_time: { "first/hearth": 9000, "first/glass": 22000, "first/harbour": 15000, "first/moss": 6000, "first/tide": 4000, "first/clock": 2500, "encore/hearth": 3600, "encore/glass": 1800 }, battles: 312, accuracy: 87.35, luck: 1.618 },
     achievements: { "1": { unlocked: true, at: 1764000100 }, "2": { unlocked: true, at: 1764100100 }, "3": { unlocked: true, at: 1764200100 }, "m1": { unlocked: true, at: 1764250000 } },
     location: { map_id: "world", x: 1180, y: 860, label: "Glass Fields" },
     session: { playing: true, label: "Chapter 4" },
