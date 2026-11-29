@@ -209,11 +209,25 @@ the value from the most recently synced device.
   "achievements": [ { "id": "1", "title": "...", "description": "...",
                       "gamerscore": 10, "secret": false, "icon": "ach/1.png" } ],
   "screenshot_variants": ["full", "no_ui"],
+  "home": {
+    "background": "assets/home_bg.webp",
+    "logo": "assets/logo.png",
+    "tile_frame": { "light": "assets/frame_light.png", "dark": "assets/frame_dark.png" },
+    "tiles": [ { "view": "goals", "title": "Story", "icon": "assets/icons/goals.png",
+                 "style": "light", "params": { "category": "story" } } ]
+  },
   "maps":         [ { "id": "world", "title": "World", "image": "maps/world.webp",
                       "width": 2048, "height": 2048, "markers": [] } ]
 }
 ```
-Paths are relative to the pack folder. Everything except `schema`, `id`,
+`home` describes the PWA's landing screen: a full-bleed background, a logo and
+a grid of tiles. `tiles[].view` is one of `overview`, `goals`, `stats`,
+`trophies`, `photos`, `map`, `community`, `party`, `settings`;
+`params.category` opens `goals` filtered to that category; `style` is `light`
+or `dark`. Every `home` field is optional and the PWA falls back to the theme,
+the title, a CSS frame, built-in icons and a default tile set. The server
+rewrites `home` paths to absolute `/packs/<id>/...` URLs and drops any that
+escape the pack folder. Paths are relative to the pack folder. Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
 developer. A pack folder may also hold `strings/<lang>.json` overrides (later).
 
