@@ -1,0 +1,37 @@
+services:
+  companion:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    env_file:
+      - path: server/.env
+        required: false
+    environment:
+      RCOMP_DATA_DIR: /data
+      # Behind a reverse proxy: set the public https URL and trust X-Forwarded-For.
+      RCOMP_PUBLIC_URL: ${RCOMP_PUBLIC_URL:-http://localhost:8787}
+      RCOMP_TRUST_PROXY: ${RCOMP_TRUST_PROXY:-0}
+    volumes:
+      - companion-data:/data
+      # Edit packs without rebuilding; send SIGHUP to reload:
+      #   docker compose kill -s HUP companion
+      - ./packs:/app/packs:ro
+
+  # Optional S3 for local use: docker compose --profile minio up
+  # then set RCOMP_S3_ENDPOINT=http://minio:9000, RCOMP_S3_BUCKET=companion,
+  # RCOMP_S3_FORCE_PATH_STYLE=1, RCOMP_S3_CREATE_BUCKET=1 and the two keys below.
+  minio:
+    profiles: ["minio"]
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${RCOMP_S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${RCOMP_S3_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio-data:/data
+
+volumes:
+  companion-data:
+  minio-data:
