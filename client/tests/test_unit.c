@@ -191,6 +191,17 @@ static void test_state_diff(void) {
   CHECK(rcomp_set_stat_i64("kills", 1) == RCOMP_ERR_STATE);
 }
 
+static void test_dump(void) {
+  const char* src = "{\"a\":[1,-2,3.5,true,null,\"x\\ny\"],\"b\":{\"c\":\"d\"},\"e\":{}}";
+  rj* j = rj_parse(src, strlen(src));
+  rc_buf b;
+  rc_buf_init(&b);
+  rj_dump(j, &b);
+  CHECK(strcmp(rc_buf_cstr(&b), src) == 0);
+  rc_buf_free(&b);
+  rj_free(j);
+}
+
 static void test_spool(void) {
   char dir[] = "/tmp/rcomp_spool_XXXXXX";
   CHECK(mkdtemp(dir) != NULL);
@@ -201,6 +212,7 @@ static void test_spool(void) {
   s.kind = RCOMP_SHOT_AUTO;
   snprintf(s.trigger, sizeof(s.trigger), "achievement:12");
   snprintf(s.caption, sizeof(s.caption), "Unlocked: \"Prelude\"\n");
+  snprintf(s.variant, sizeof(s.variant), "no_ui");
   s.taken_at = 1764400000;
   s.w = 960;
   s.h = 540;
@@ -218,6 +230,7 @@ static void test_spool(void) {
   CHECK(loaded[0].taken_at == 1764400002 && loaded[3].taken_at == 1764400005);
   CHECK(loaded[0].kind == RCOMP_SHOT_AUTO && strcmp(loaded[0].trigger, "achievement:12") == 0);
   CHECK(strcmp(loaded[0].caption, "Unlocked: \"Prelude\"\n") == 0);
+  CHECK(strcmp(loaded[0].variant, "no_ui") == 0);
   CHECK(loaded[0].w == 960 && loaded[0].h == 540);
   CHECK(loaded[0].jpg_len == 300 && memcmp(loaded[0].jpg, jpg, 300) == 0);
   for (int i = 0; i < n; i++) {
@@ -233,6 +246,7 @@ int main(void) {
   test_image();
   test_qr();
   test_state_diff();
+  test_dump();
   test_spool();
   return FINISH();
 }

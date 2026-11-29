@@ -7,27 +7,33 @@
 #include "check.h"
 #include "internal.h"
 
-#define MAXREC 64
+#define MAXREC 256
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static struct {
   char path[96];
   char* body;
+  int64_t ts;
 } recs[MAXREC];
 static int nrecs;
 static int polls;
 static int sync_status = 200;
+/* Scripted live data for ping and sync replies; requests are delivered once. */
+static int fake_live = 0, fake_ping_in = 30, fake_sync_in = 1;
+static char fake_reqs[1024];
 
 static int fake_post(void* user, const char* url, const char* body, size_t len, char** out, size_t* outlen) {
   (void)user;
   const char* p = strstr(url, "/api/v1/");
   const char* resp = "{\"ok\":true}";
   int status = 200;
+  char live_resp[1400];
   pthread_mutex_lock(&mu);
   if (nrecs < MAXREC) {
     snprintf(recs[nrecs].path, sizeof(recs[0].path), "%s", p ? p : "?");
     recs[nrecs].body = (char*)malloc(len + 1);
     memcpy(recs[nrecs].body, body, len);
     recs[nrecs].body[len] = 0;
+    recs[nrecs].ts = rc_mono_ms();
     nrecs++;
   }
   if (p && strcmp(p, "/api/v1/device/pair/start") == 0) {
@@ -42,9 +48,18 @@ static int fake_post(void* user, const char* url, const char* body, size_t len, 
       status = 401;
       resp = "{\"ok\":false,\"error\":\"unpaired\"}";
     } else {
-      resp = "{\"ok\":true,\"next_sync_in\":1,\"screenshots\":{\"auto_left\":5,\"manual_left\":6,"
-             "\"max_bytes\":100000,\"max_dim\":800}}";
+      snprintf(live_resp, sizeof(live_resp),
+               "{\"ok\":true,\"next_sync_in\":%d,\"screenshots\":{\"auto_left\":5,\"manual_left\":6,"
+               "\"max_bytes\":100000,\"max_dim\":800},\"requests\":[%s],\"live\":%s,\"next_ping_in\":%d}",
+               fake_sync_in, fake_reqs, fake_live ? "true" : "false", fake_ping_in);
+      fake_reqs[0] = 0;
+      resp = live_resp;
     }
+  } else if (p && strcmp(p, "/api/v1/device/ping") == 0) {
+    snprintf(live_resp, sizeof(live_resp), "{\"ok\":true,\"requests\":[%s],\"live\":%s,\"next_ping_in\":%d}",
+             fake_reqs, fake_live ? "true" : "false", fake_ping_in);
+    fake_reqs[0] = 0;
+    resp = live_resp;
   } else if (p && strcmp(p, "/api/v1/device/screenshot") == 0) {
     resp = "{\"ok\":true,\"id\":\"s1\",\"evicted\":[]}";
   }
@@ -93,6 +108,98 @@ static int wait_cond(int (*fn)(void), int timeout_ms) {
     rc_sleep_ms(50);
   }
   return 0;
+}
+
+static void fake_set(int live, int ping_in, int sync_in, const char* reqs) {
+  pthread_mutex_lock(&mu);
+  fake_live = live;
+  fake_ping_in = ping_in;
+  fake_sync_in = sync_in;
+  snprintf(fake_reqs, sizeof(fake_reqs), "%s", reqs);
+  pthread_mutex_unlock(&mu);
+}
+
+/* Index of the first record at or after `from` for path whose body contains substr; -1 if none. */
+static int find_rec(const char* path, const char* substr, int from) {
+  int r = -1;
+  pthread_mutex_lock(&mu);
+  for (int i = from; i < nrecs && r < 0; i++)
+    if (strcmp(recs[i].path, path) == 0 && (!substr || strstr(recs[i].body, substr))) r = i;
+  pthread_mutex_unlock(&mu);
+  return r;
+}
+
+static int wait_rec(const char* path, const char* substr, int from, int timeout_ms) {
+  for (int w = 0; w <= timeout_ms; w += 25) {
+    int i = find_rec(path, substr, from);
+    if (i >= 0) return i;
+    rc_sleep_ms(25);
+  }
+  return -1;
+}
+
+static int rec_count(void) {
+  pthread_mutex_lock(&mu);
+  int n = nrecs;
+  pthread_mutex_unlock(&mu);
+  return n;
+}
+
+static int64_t rec_ts(int i) {
+  pthread_mutex_lock(&mu);
+  int64_t t = recs[i].ts;
+  pthread_mutex_unlock(&mu);
+  return t;
+}
+
+/* Parses the response with the given request id out of a ping or sync body. */
+static rj* parse_rec(int i) {
+  pthread_mutex_lock(&mu);
+  rj* j = rj_parse(recs[i].body, strlen(recs[i].body));
+  pthread_mutex_unlock(&mu);
+  return j;
+}
+
+static const rj* resp_for(const rj* body, const char* id) {
+  const rj* arr = rj_get(body, "responses");
+  for (size_t k = 0; arr && k < arr->n; k++)
+    if (strcmp(rj_str(&arr->kids[k], "id", ""), id) == 0) return &arr->kids[k];
+  return NULL;
+}
+
+/* Host handler that answers later from another thread. */
+static pthread_mutex_t hmu = PTHREAD_MUTEX_INITIALIZER;
+static char h_id[64], h_params[256];
+static int h_called, h_on_worker_thread;
+static pthread_t main_tid;
+
+static void echo_handler(void* user, const char* id, const char* type, const char* params) {
+  (void)user;
+  pthread_mutex_lock(&hmu);
+  snprintf(h_id, sizeof(h_id), "%s", id);
+  snprintf(h_params, sizeof(h_params), "%s", params);
+  h_on_worker_thread = !pthread_equal(pthread_self(), main_tid) && strcmp(type, "echo") == 0;
+  h_called = 1;
+  pthread_mutex_unlock(&hmu);
+}
+
+static void* responder(void* arg) {
+  (void)arg;
+  for (int i = 0; i < 400; i++) {
+    char id[64];
+    int called;
+    pthread_mutex_lock(&hmu);
+    called = h_called;
+    snprintf(id, sizeof(id), "%s", h_id);
+    pthread_mutex_unlock(&hmu);
+    if (called) {
+      rc_sleep_ms(100); /* answer after the handler returned */
+      rcomp_respond(id, 1, "{\"n\":7}");
+      return NULL;
+    }
+    rc_sleep_ms(25);
+  }
+  return NULL;
 }
 
 static int paired(void) { return rcomp_is_paired(); }
@@ -221,6 +328,154 @@ int main(void) {
   free(raw);
   rj_free(j);
   free(b);
+
+
+  /* ---- presence and requests ---- */
+  main_tid = pthread_self();
+  fake_set(0, 30, 1, "");
+  rcomp_set_playing(0);
+  int pi0 = wait_rec("/api/v1/device/ping", "\"playing\":false", 0, 3000);
+  CHECK(pi0 >= 0);
+  {
+    int live = -1, playing = -1;
+    CHECK(rcomp_get_live(&live, &playing) == RCOMP_OK && live == 0 && playing == 0);
+  }
+  /* idle: a 30 s cadence means no further ping soon */
+  rc_sleep_ms(1500);
+  CHECK(find_rec("/api/v1/device/ping", NULL, pi0 + 1) < 0);
+
+  /* a state request arrives with live:true, is answered in the next ping, which then repeats every 3 s */
+  fake_set(1, 3, 15, "{\"id\":\"r_state\",\"type\":\"state\",\"params\":{}}");
+  rcomp_set_playing(1);
+  int p_resp = wait_rec("/api/v1/device/ping", "\"id\":\"r_state\"", pi0 + 1, 4000);
+  CHECK(p_resp >= 0);
+  if (p_resp >= 0) {
+    rj* pj = parse_rec(p_resp);
+    const rj* r = resp_for(pj, "r_state");
+    const rj* data = rj_get(r, "data");
+    CHECK(r && rj_bool(r, "ok", 0) == 1);
+    CHECK(rj_int(rj_get(data, "stats"), "steps", 0) == 100);
+    CHECK(rj_bool(rj_get(data, "session"), "playing", 0) == 1);
+    CHECK(rj_get(data, "milestones") != NULL);
+    CHECK(rj_bool(pj, "playing", 0) == 1);
+    rj_free(pj);
+    int next = wait_rec("/api/v1/device/ping", NULL, p_resp + 1, 6000);
+    CHECK(next >= 0);
+    if (next >= 0) {
+      int64_t dt = rec_ts(next) - rec_ts(p_resp);
+      CHECK(dt >= 2500 && dt <= 4500);
+    }
+    int live = 0;
+    rcomp_get_live(&live, NULL);
+    CHECK(live == 1);
+  }
+
+  /* live: a delta sync follows at the fast cadence although next_sync_in is 15 s */
+  {
+    int sbase = count_path("/api/v1/device/sync");
+    rcomp_set_stat_i64("steps", 101);
+    char* first = wait_req("/api/v1/device/sync", sbase + 1, 6000);
+    CHECK(first != NULL);
+    free(first);
+    sbase = count_path("/api/v1/device/sync");
+    int64_t t0 = rc_mono_ms();
+    rcomp_set_stat_i64("steps", 102);
+    char* sb = wait_req("/api/v1/device/sync", sbase + 1, 9000);
+    CHECK(sb != NULL);
+    free(sb);
+    CHECK(rc_mono_ms() - t0 < 6000);
+  }
+
+  /* host handler registered late, answers asynchronously from another thread */
+  CHECK(rcomp_set_request_handler("echo", echo_handler, NULL) == RCOMP_OK);
+  CHECK(rcomp_set_request_handler("Bad Type", echo_handler, NULL) == RCOMP_ERR_ARG);
+  pthread_t rt;
+  CHECK(pthread_create(&rt, NULL, responder, NULL) == 0);
+  int from = rec_count();
+  fake_set(1, 3, 15, "{\"id\":\"r_echo\",\"type\":\"echo\",\"params\":{\"a\":[1,2],\"b\":\"x\"}}");
+  int p_echo = wait_rec("/api/v1/device/ping", "\"id\":\"r_echo\"", from, 8000);
+  CHECK(p_echo >= 0);
+  pthread_join(rt, NULL);
+  pthread_mutex_lock(&hmu);
+  CHECK(h_called == 1 && h_on_worker_thread);
+  CHECK(strcmp(h_params, "{\"a\":[1,2],\"b\":\"x\"}") == 0);
+  pthread_mutex_unlock(&hmu);
+  if (p_echo >= 0) {
+    rj* pj = parse_rec(p_echo);
+    const rj* r = resp_for(pj, "r_echo");
+    CHECK(r && rj_bool(r, "ok", 0) == 1 && rj_int(rj_get(r, "data"), "n", 0) == 7);
+    rj_free(pj);
+  }
+  CHECK(rcomp_respond("r_x", 1, "{not json") == RCOMP_ERR_ARG);
+  CHECK(rcomp_respond("", 1, NULL) == RCOMP_ERR_ARG);
+
+  /* unsupported, bad variant and a remote screenshot in one batch */
+  from = rec_count();
+  fake_set(1, 3, 15,
+           "{\"id\":\"r_unk\",\"type\":\"nope\"},{\"id\":\"r_badv\",\"type\":\"screenshot\",\"params\":{\"variant\":\"Bad!\"}},"
+           "{\"id\":\"r_shot\",\"type\":\"screenshot\",\"params\":{\"variant\":\"no_ui\"}}");
+  int p_unk = wait_rec("/api/v1/device/ping", "\"id\":\"r_unk\"", from, 8000);
+  CHECK(p_unk >= 0);
+  if (p_unk >= 0) {
+    rj* pj = parse_rec(p_unk);
+    const rj* r = resp_for(pj, "r_unk");
+    CHECK(r && rj_bool(r, "ok", 1) == 0 && strcmp(rj_str(rj_get(r, "data"), "error", ""), "unsupported") == 0);
+    r = resp_for(pj, "r_badv");
+    CHECK(r && rj_bool(r, "ok", 1) == 0 && strcmp(rj_str(rj_get(r, "data"), "error", ""), "bad_variant") == 0);
+    CHECK(resp_for(pj, "r_shot") == NULL); /* still waiting for the capture */
+    rj_free(pj);
+  }
+  {
+    int k2 = -1;
+    char t2[32], c2[32], v2[32];
+    int got = 0;
+    for (int w = 0; w < 200 && !got; w++) {
+      got = rcomp_poll_capture_request_ex(&k2, t2, sizeof(t2), c2, sizeof(c2), v2, sizeof(v2));
+      if (!got) rc_sleep_ms(25);
+    }
+    CHECK(got == 1);
+    CHECK(k2 == RCOMP_SHOT_MANUAL && strcmp(t2, "remote") == 0 && strcmp(v2, "no_ui") == 0);
+    CHECK(rcomp_submit_screenshot_rgba_ex(NULL, 1, 1, 4, k2, t2, c2, v2) == RCOMP_ERR_ARG);
+    CHECK(rcomp_submit_screenshot_rgba_ex((const uint8_t*)"\0\0\0\xff", 1, 1, 4, k2, t2, c2, "Bad!") == RCOMP_ERR_ARG);
+    uint8_t px[64 * 64 * 4];
+    for (size_t i = 0; i < sizeof(px); i++) px[i] = (uint8_t)(i * 7);
+    CHECK(rcomp_submit_screenshot_rgba_ex(px, 64, 64, 64 * 4, k2, t2, c2, v2) == RCOMP_OK);
+  }
+  fake_set(1, 3, 15, "");
+  int up = wait_rec("/api/v1/device/screenshot", "\"variant\":\"no_ui\"", 0, 20000);
+  CHECK(up >= 0);
+  CHECK(find_rec("/api/v1/device/screenshot", "\"trigger\":\"remote\"", 0) >= 0);
+  int p_shot = wait_rec("/api/v1/device/ping", "\"id\":\"r_shot\"", from, 8000);
+  CHECK(p_shot >= 0);
+  if (p_shot >= 0) {
+    rj* pj = parse_rec(p_shot);
+    const rj* r = resp_for(pj, "r_shot");
+    CHECK(r && rj_bool(r, "ok", 0) == 1 && strcmp(rj_str(rj_get(r, "data"), "shot_id", ""), "s1") == 0);
+    rj_free(pj);
+  }
+  /* a plain screenshot carries no variant */
+  CHECK(find_rec("/api/v1/device/screenshot", "\"variant\"", 0) == up);
+
+  /* a remote screenshot that is never captured times out */
+  from = rec_count();
+  rc_sleep_ms(5200); /* manual rate gap */
+  fake_set(1, 3, 15, "{\"id\":\"r_late\",\"type\":\"screenshot\",\"params\":{}}");
+  CHECK(wait_rec("/api/v1/device/ping", NULL, from, 5000) >= 0);
+  int p_late = wait_rec("/api/v1/device/ping", "\"id\":\"r_late\"", from, 50000);
+  CHECK(p_late >= 0);
+  if (p_late >= 0) {
+    rj* pj = parse_rec(p_late);
+    const rj* r = resp_for(pj, "r_late");
+    CHECK(r && rj_bool(r, "ok", 1) == 0 && strcmp(rj_str(rj_get(r, "data"), "error", ""), "timeout") == 0);
+    rj_free(pj);
+  }
+  {
+    int k2;
+    char t2[16];
+    CHECK(rcomp_poll_capture_request(&k2, t2, sizeof(t2), NULL, 0) == 0); /* timed-out capture dropped */
+  }
+  fake_set(0, 30, 1, "");
+  rcomp_set_request_handler("echo", NULL, NULL);
 
   /* restart: token and cached state survive, first sync is full again */
   rcomp_shutdown();
