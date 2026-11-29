@@ -48,7 +48,7 @@ export interface Pack {
   catalogue_version: string;
 }
 
-export const HOME_VIEWS = ["overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings"];
+export const HOME_VIEWS = ["overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings", "timeline"];
 
 export interface HomeOut {
   background?: string;
