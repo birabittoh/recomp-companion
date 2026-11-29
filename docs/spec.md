@@ -44,8 +44,8 @@ docs/       this spec, protocol.md, integration guides
   `distance`, `raw`. Shown, not judged.
 * **Achievement**: native platform achievements (e.g. Xbox 360) plus
   mod-added ones. `id` is a string (stringify numeric ids).
-* **Location**: optional `{map_id, x, y}` in map pixel space, shown as a "you
-  are here" pin.
+* **Location**: optional `{map_id, x, y, label}` in map pixel space, shown as
+  a "you are here" pin. An empty `map_id` is a label-only location.
 * **Screenshot**: kind `manual` (user pressed the bind) or `auto` (taken on
   an achievement or milestone). Tiny JPEG, see §5.
 
@@ -145,7 +145,12 @@ the value from the most recently synced device.
 * `GET  /auth/discord/login?next=/path` → 302 to Discord (scope `identify`,
   `state` CSRF cookie). `GET /auth/discord/callback`. `POST /auth/logout`.
 * `GET  /auth/dev/login?name=x` only when `RCOMP_DEV_LOGIN=1` (tests, local).
-* `GET  /api/v1/me` → `{ ok, user: {id, name, avatar_url} }` or 401.
+* `GET  /api/v1/me` → `{ ok, user: {id, name, avatar_url}, settings: { spoilers } }`
+  or 401. `PATCH /api/v1/me { settings }`. `DELETE /api/v1/me` deletes the
+  account and every blob.
+* `GET /api/v1/games/:game_id?spoilers=1` returns secret undone entries in
+  full (still `secret: true`); without the param the stored preference
+  applies.
 * `GET  /api/v1/pair/:code` → device name/game title/platform for the
   confirmation screen. `POST /api/v1/pair/claim {pair_code}`.
 * `GET  /api/v1/games` → `[{ game_id, title, icon, last_seen, percent,
@@ -155,7 +160,9 @@ the value from the most recently synced device.
   state, summary }`
 * `GET  /api/v1/games/:game_id/screenshots` → `[{ id, kind, caption,
   trigger, taken_at, width, height, bytes, url }]` (url is a short-lived
-  presigned S3 GET, or `/api/v1/screenshots/:id/raw` for the fs driver).
+  presigned S3 GET when `RCOMP_S3_PROXY=0`, otherwise the authenticated
+  `/api/v1/screenshots/:id/raw`, which streams from the blob store; that is
+  the default, so the S3 service can stay internal).
 * `DELETE /api/v1/screenshots/:id`
 * `GET  /api/v1/devices`, `DELETE /api/v1/devices/:id`
 * `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
