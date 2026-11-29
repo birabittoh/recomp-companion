@@ -130,7 +130,12 @@ export function summarize(cat: Catalogue, s: StateDoc): Summary {
 export function redact(cat: Catalogue, s: StateDoc): Catalogue {
   const hide = (e: Entry, done: boolean): Entry => {
     if (!e.secret || done) return e;
-    return { id: e.id, secret: true, title: "Secret" };
+    // Category, order and source stay so a hidden entry keeps its place and badge.
+    const stub: Entry = { id: e.id, secret: true, title: "Secret" };
+    if (e.category !== undefined) stub.category = e.category;
+    if (e.order !== undefined) stub.order = e.order;
+    if (e.source !== undefined) stub.source = e.source;
+    return stub;
   };
   return {
     ...cat,
