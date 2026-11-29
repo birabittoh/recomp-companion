@@ -1,0 +1,259 @@
+import type { Context, Hono } from "hono";
+import { tx } from "./db.js";
+import {
+  type Ctx, type DeviceRow, SESSION_COOKIE, clearCookie, clientIp, endSession, loadBase, mergedState, nowS,
+  publicUser, readJson, readTempCookie, removeDevice, requireUser, setTempCookie, startSession, userByDiscord,
+} from "./ctx.js";
+import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex } from "./util.js";
+import { mergeCatalogue, publicState, redact, summarize } from "./state.js";
+import { deleteShotRows } from "./shots.js";
+
+const safeNext = (n: unknown): string => (typeof n === "string" && /^\/(?![/\\])/.test(n) && n.length < 512 ? n : "/");
+
+function discordAvatar(id: string, hash: string | null | undefined): string {
+  if (hash) return `https://cdn.discordapp.com/avatars/${id}/${hash}.${hash.startsWith("a_") ? "gif" : "png"}?size=128`;
+  return `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(id) >> 22n) % 6n)}.png`;
+}
+
+export function registerWeb(app: Hono, c: Ctx): void {
+  const redirectUri = `${c.cfg.publicUrl}/auth/discord/callback`;
+  const discordOn = !!(c.cfg.discordClientId && c.cfg.discordClientSecret);
+  const user = (h: Context) => requireUser(c, h);
+
+  app.get("/api/v1/config", (h) =>
+    h.json({ ok: true, discord_enabled: discordOn, dev_login: c.cfg.devLogin, public_url: c.cfg.publicUrl }),
+  );
+
+  app.get("/auth/discord/login", async (h) => {
+    if (!discordOn) throw new HttpError(503, "discord_disabled");
+    const state = randomB64u(24);
+    const u = new URL("https://discord.com/oauth2/authorize");
+    u.search = new URLSearchParams({
+      client_id: c.cfg.discordClientId,
+      response_type: "code",
+      scope: "identify",
+      redirect_uri: redirectUri,
+      state,
+      prompt: "none",
+    }).toString();
+    await setTempCookie(c, h, "rcomp_state", state);
+    await setTempCookie(c, h, "rcomp_next", safeNext(h.req.query("next")));
+    return h.redirect(u.toString(), 302);
+  });
+
+  app.get("/auth/discord/callback", async (h) => {
+    if (!discordOn) throw new HttpError(503, "discord_disabled");
+    const state = await readTempCookie(c, h, "rcomp_state");
+    const next = safeNext(await readTempCookie(c, h, "rcomp_next"));
+    const qs = h.req.query("state");
+    if (!qs || !state || qs !== state) throw new HttpError(400, "bad_state");
+    clearCookie(h, "rcomp_state");
+    clearCookie(h, "rcomp_next");
+    const code = h.req.query("code");
+    if (h.req.query("error") || !code) return h.redirect(`${next}${next.includes("?") ? "&" : "?"}login=denied`, 302);
+    let me: { id: string; username: string; global_name?: string | null; avatar?: string | null };
+    try {
+      const tok = await c.fetch("https://discord.com/api/oauth2/token", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          client_id: c.cfg.discordClientId,
+          client_secret: c.cfg.discordClientSecret,
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: redirectUri,
+        }),
+      });
+      if (!tok.ok) throw new Error(`token ${tok.status}`);
+      const { access_token } = (await tok.json()) as { access_token: string };
+      const r = await c.fetch("https://discord.com/api/users/@me", { headers: { authorization: `Bearer ${access_token}` } });
+      if (!r.ok) throw new Error(`users/@me ${r.status}`);
+      me = (await r.json()) as typeof me;
+      if (!me?.id || !/^\d+$/.test(me.id)) throw new Error("bad profile");
+    } catch (e) {
+      c.log("warn", `discord login failed: ${(e as Error).message}`);
+      throw new HttpError(502, "discord_failed");
+    }
+    const u = userByDiscord(c, me.id, (me.global_name || me.username || "player").slice(0, 64), discordAvatar(me.id, me.avatar));
+    await startSession(c, h, u.id);
+    return h.redirect(next, 302);
+  });
+
+  app.get("/auth/dev/login", async (h) => {
+    if (!c.cfg.devLogin) throw new HttpError(404, "not_found");
+    const name = (h.req.query("name")?.trim() || "dev").slice(0, 32);
+    const u = userByDiscord(c, `dev:${name}`, name, discordAvatar("0", null));
+    await startSession(c, h, u.id);
+    return h.redirect(safeNext(h.req.query("next")), 302);
+  });
+
+  app.post("/auth/logout", async (h) => {
+    await endSession(c, h);
+    return h.json({ ok: true });
+  });
+
+  app.get("/api/v1/me", async (h) => h.json({ ok: true, user: publicUser(await user(h)) }));
+
+  app.delete("/api/v1/me", async (h) => {
+    const u = await user(h);
+    const keys = new Set<string>(
+      (c.db.prepare("SELECT blob_key FROM screenshots WHERE user_id = ?").all(u.id) as { blob_key: string }[]).map((r) => r.blob_key),
+    );
+    try {
+      for (const k of await c.blobs.list(`shots/${u.id}/`)) keys.add(k);
+    } catch (e) {
+      c.log("warn", `blob list failed during account delete: ${(e as Error).message}`);
+    }
+    for (const k of keys) {
+      try {
+        await c.blobs.delete(k);
+      } catch (e) {
+        c.log("warn", `blob delete failed: ${(e as Error).message}`);
+      }
+    }
+    tx(c.db, () => {
+      c.db.prepare("DELETE FROM pairs WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?)").run(u.id);
+      c.db.prepare("DELETE FROM users WHERE id = ?").run(u.id);
+    });
+    clearCookie(h, SESSION_COOKIE);
+    return h.json({ ok: true });
+  });
+
+  const pairRow = (h: Context, raw: unknown) => {
+    if (!c.limiter.allow(`pairlookup:${clientIp(c, h)}`, 30)) throw new HttpError(429, "rate_limited");
+    const code = normalizePairCode(raw);
+    if (!code) throw new HttpError(400, "bad_code");
+    const p = c.db.prepare("SELECT * FROM pairs WHERE code = ?").get(code) as
+      | { code: string; game_id: string; game_version: string; platform: string; device_name: string; expires_at: number; device_id: string | null }
+      | undefined;
+    if (!p || p.expires_at < nowS(c)) throw new HttpError(404, "expired");
+    return p;
+  };
+
+  app.get("/api/v1/pair/:code", async (h) => {
+    await user(h);
+    const p = pairRow(h, h.req.param("code"));
+    return h.json({
+      ok: true,
+      device_name: p.device_name,
+      platform: p.platform,
+      game_id: p.game_id,
+      game_title: c.packs.get(p.game_id)?.title ?? p.game_id,
+      game_version: p.game_version,
+      expires_in: Math.max(0, p.expires_at - nowS(c)),
+      claimed: !!p.device_id,
+    });
+  });
+
+  app.post("/api/v1/pair/claim", async (h) => {
+    const u = await user(h);
+    const p = pairRow(h, (await readJson(h)).pair_code);
+    const id = `d_${randomHex(8)}`;
+    tx(c.db, () => {
+      const r = c.db.prepare("UPDATE pairs SET device_id = ? WHERE code = ? AND device_id IS NULL").run(id, p.code);
+      if (r.changes !== 1) throw new HttpError(409, "already_claimed");
+      c.db
+        .prepare("INSERT INTO devices (id, user_id, game_id, game_version, platform, name, pair_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(id, u.id, p.game_id, p.game_version, p.platform, p.device_name, p.code, nowS(c));
+    });
+    return h.json({ ok: true, device: { id, name: p.device_name, game_id: p.game_id, platform: p.platform } });
+  });
+
+  const gameTitle = (id: string): string => c.packs.get(id)?.title ?? id;
+  const packIcon = (id: string): string | null => {
+    const i = c.packs.get(id)?.icon;
+    return i ? `/packs/${id}/${i}` : null;
+  };
+  const gameView = (userId: string, gameId: string) => {
+    const pack = c.packs.get(gameId);
+    const state = mergedState(c, userId, gameId);
+    const cat = mergeCatalogue(pack, loadBase(c, userId, gameId).defs);
+    return { pack, state, cat, summary: summarize(cat, state) };
+  };
+
+  app.get("/api/v1/games", async (h) => {
+    const u = await user(h);
+    const rows = c.db
+      .prepare(
+        `SELECT game_id, MAX(last_seen) AS last_seen FROM devices WHERE user_id = ? AND token_hash IS NOT NULL GROUP BY game_id
+         UNION SELECT game_id, 0 FROM game_state WHERE user_id = ? AND game_id NOT IN (SELECT game_id FROM devices WHERE user_id = ? AND token_hash IS NOT NULL)`,
+      )
+      .all(u.id, u.id, u.id) as { game_id: string; last_seen: number }[];
+    const games = rows.map((r) => ({
+      game_id: r.game_id, title: gameTitle(r.game_id), icon: packIcon(r.game_id), last_seen: r.last_seen, ...gameView(u.id, r.game_id).summary,
+    }));
+    games.sort((a, b) => b.last_seen - a.last_seen);
+    return h.json({ ok: true, games });
+  });
+
+  app.get("/api/v1/games/:game_id", async (h) => {
+    const u = await user(h);
+    const gid = h.req.param("game_id");
+    if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
+    const known = c.db
+      .prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL UNION SELECT 1 FROM game_state WHERE user_id = ? AND game_id = ?")
+      .get(u.id, gid, u.id, gid);
+    if (!known) throw new HttpError(404, "not_found");
+    const { pack, state, cat, summary } = gameView(u.id, gid);
+    return h.json({
+      ok: true,
+      pack: pack
+        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, maps: pack.maps }
+        : null,
+      catalogue: redact(cat, state),
+      state: publicState(state),
+      summary,
+    });
+  });
+
+  app.get("/api/v1/games/:game_id/screenshots", async (h) => {
+    const u = await user(h);
+    const rows = c.db
+      .prepare("SELECT * FROM screenshots WHERE user_id = ? AND game_id = ? ORDER BY taken_at DESC, seq DESC")
+      .all(u.id, h.req.param("game_id")) as unknown as {
+      id: string; kind: string; caption: string; trig: string; taken_at: number; width: number; height: number; bytes: number; blob_key: string;
+    }[];
+    const screenshots = [];
+    for (const r of rows) {
+      const url = (await c.blobs.signedGetUrl(r.blob_key)) ?? `/api/v1/screenshots/${r.id}/raw`;
+      screenshots.push({ id: r.id, kind: r.kind, caption: r.caption, trigger: r.trig, taken_at: r.taken_at, width: r.width, height: r.height, bytes: r.bytes, url });
+    }
+    return h.json({ ok: true, screenshots });
+  });
+
+  app.get("/api/v1/screenshots/:id/raw", async (h) => {
+    const u = await user(h);
+    const r = c.db.prepare("SELECT blob_key, mime FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
+      | { blob_key: string; mime: string }
+      | undefined;
+    const buf = r ? await c.blobs.get(r.blob_key) : null;
+    if (!r || !buf) throw new HttpError(404, "not_found");
+    return h.body(new Uint8Array(buf), 200, { "content-type": r.mime, "cache-control": "private, max-age=31536000, immutable" });
+  });
+
+  app.delete("/api/v1/screenshots/:id", async (h) => {
+    const u = await user(h);
+    const r = c.db.prepare("SELECT id, blob_key FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
+      | { id: string; blob_key: string }
+      | undefined;
+    if (!r) throw new HttpError(404, "not_found");
+    await deleteShotRows(c, [r]);
+    return h.json({ ok: true });
+  });
+
+  app.get("/api/v1/devices", async (h) => {
+    const u = await user(h);
+    const rows = c.db
+      .prepare("SELECT id, name, game_id, platform, game_version, created_at, last_seen FROM devices WHERE user_id = ? AND token_hash IS NOT NULL ORDER BY last_seen DESC")
+      .all(u.id) as { game_id: string }[];
+    return h.json({ ok: true, devices: rows.map((d) => ({ ...d, game_title: gameTitle(d.game_id) })) });
+  });
+
+  app.delete("/api/v1/devices/:id", async (h) => {
+    const u = await user(h);
+    const d = c.db.prepare("SELECT * FROM devices WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as DeviceRow | undefined;
+    if (!d) throw new HttpError(404, "not_found");
+    removeDevice(c, d);
+    return h.json({ ok: true });
+  });
+}

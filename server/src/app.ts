@@ -1,0 +1,175 @@
+import fs from "node:fs";
+import path from "node:path";
+import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { csrf } from "hono/csrf";
+import { etag } from "hono/etag";
+import { secureHeaders } from "hono/secure-headers";
+import { serveStatic } from "@hono/node-server/serve-static";
+import type { Config } from "./config.js";
+import { loadConfig } from "./config.js";
+import { openDb } from "./db.js";
+import { type BlobStore, blobImgOrigins, createBlobStore } from "./blob.js";
+import { PackRegistry } from "./packs.js";
+import { type Ctx, resolveSecret } from "./ctx.js";
+import { HttpError, RateLimiter } from "./util.js";
+import { registerDevice } from "./device.js";
+import { registerWeb } from "./web.js";
+import { sweepOrphans } from "./shots.js";
+
+export interface AppDeps {
+  blobs?: BlobStore;
+  now?: () => number;
+  fetch?: typeof fetch;
+}
+
+export interface Built {
+  app: Hono;
+  ctx: Ctx;
+  close: () => void;
+}
+
+const fail = (h: Context, status: 400 | 403 | 404 | 413 | 500 | 502, error: string) => h.json({ ok: false, error }, status);
+
+export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built {
+  const app = new Hono();
+  const quiet = cfg.logLevel === "silent";
+  const log = (level: "info" | "warn" | "error", msg: string): void => {
+    if (!quiet) console[level === "info" ? "log" : level](`[${level}] ${msg}`);
+  };
+  const now = deps.now ?? Date.now;
+  const ctx: Ctx = {
+    cfg,
+    db: openDb(cfg.dataDir),
+    blobs: deps.blobs ?? createBlobStore(cfg),
+    packs: new PackRegistry(cfg.packsDir, log),
+    now,
+    fetch: deps.fetch ?? fetch,
+    limiter: new RateLimiter(now),
+    secret: resolveSecret(cfg),
+    log,
+  };
+
+  // SVGs from packs are only ever shown via <img>; sandbox them if opened directly.
+  // Registered first so its post-processing runs after secureHeaders.
+  app.use("*", async (h, next) => {
+    await next();
+    if (h.res.headers.get("content-type")?.startsWith("image/svg+xml"))
+      h.res.headers.set("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  });
+
+  const https = cfg.publicUrl.startsWith("https://");
+  app.use(
+    "*",
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        imgSrc: ["'self'", "data:", "blob:", "https://cdn.discordapp.com", ...blobImgOrigins(cfg)],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
+        connectSrc: ["'self'"],
+        manifestSrc: ["'self'"],
+        workerSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        frameAncestors: ["'none'"],
+        formAction: ["'self'"],
+      },
+      xFrameOptions: "DENY",
+      referrerPolicy: "no-referrer",
+      strictTransportSecurity: https ? "max-age=15552000" : false,
+      permissionsPolicy: { camera: [], microphone: [], geolocation: [] },
+    }),
+  );
+  app.use("/api/*", async (h, next) => {
+    await next();
+    if (!h.res.headers.has("cache-control")) h.res.headers.set("cache-control", "no-store");
+  });
+
+  // Body caps by route; the device clients can send far more than the browser does.
+  const shotBody = Math.ceil((cfg.shotMaxBytes * 4) / 3) + 16 * 1024;
+  const limits = new Map<number, ReturnType<typeof bodyLimit>>();
+  app.use("*", async (h, next) => {
+    const p = h.req.path;
+    const max = p === "/api/v1/device/sync" ? 512 * 1024 : p === "/api/v1/device/screenshot" ? shotBody : 64 * 1024;
+    let mw = limits.get(max);
+    if (!mw) {
+      mw = bodyLimit({ maxSize: max, onError: (x) => fail(x, 413, "too_large") });
+      limits.set(max, mw);
+    }
+    return mw(h, next);
+  });
+
+  // Cookie-authenticated mutating routes must come from our own origin.
+  const csrfMw = csrf({ origin: new URL(cfg.publicUrl).origin });
+  for (const p of ["/api/v1/pair/*", "/api/v1/me", "/api/v1/screenshots/*", "/api/v1/devices/*", "/auth/logout"]) app.use(p, csrfMw);
+
+  app.get("/healthz", (h) => h.json({ ok: true }));
+  registerDevice(app, ctx);
+  registerWeb(app, ctx);
+
+  const rel = (p: string): string => path.relative(process.cwd(), p) || ".";
+  const cacheFor = (file: string, h: Context): void => {
+    const immutable = h.req.path.startsWith("/assets/");
+    h.header("cache-control", file.endsWith(".html") || file.endsWith("pack.json") || file.endsWith("sw.js") ? "no-cache" : immutable ? "public, max-age=31536000, immutable" : "public, max-age=3600");
+  };
+
+  // serveStatic already refuses dot-dot and percent-encoded paths; also hide dotfiles.
+  app.use("/packs/*", async (h, next) => {
+    if (h.req.path.split("/").some((s) => s.startsWith(".")) || h.req.path.includes("\\")) return fail(h, 404, "not_found");
+    return next();
+  });
+  app.use("/packs/*", etag());
+  app.get("/packs/*", serveStatic({ root: rel(ctx.packs.dirPath), rewriteRequestPath: (p) => p.replace(/^\/packs/, ""), onFound: (f, h) => cacheFor(f, h) }));
+
+  if (cfg.pwaDir) {
+    const index = path.join(cfg.pwaDir, "index.html");
+    const notApi = (p: string): boolean => !/^\/(api|auth|packs)(\/|$)/.test(p);
+    app.use("*", etag());
+    app.get("*", async (h, next) => (notApi(h.req.path) ? next() : fail(h, 404, "not_found")));
+    app.get("*", serveStatic({ root: rel(cfg.pwaDir), onFound: (f, h) => cacheFor(f, h) }));
+    // SPA fallback for client side routes (never for files that look like assets).
+    app.get("*", async (h, next) => (/\.[a-z0-9]{1,8}$/i.test(h.req.path) || !fs.existsSync(index) ? next() : serveStatic({ path: rel(index), onFound: (f, x) => cacheFor(f, x) })(h, next)));
+  }
+
+  app.notFound((h) => fail(h, 404, "not_found"));
+  app.onError((err, h) => {
+    if (err instanceof HttpError) return h.json({ ok: false, error: err.code }, err.status as 400);
+    if ("getResponse" in err && typeof err.getResponse === "function") return (err as { getResponse(): Response }).getResponse();
+    log("error", err.stack ?? String(err));
+    return fail(h, 500, "internal");
+  });
+
+  const maintenance = (): void => {
+    const t = Math.floor(now() / 1000);
+    ctx.limiter.prune();
+    ctx.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(t);
+    ctx.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NULL").run(t - 60);
+    // A claimed pair whose token was never fetched within a day is abandoned.
+    ctx.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NOT NULL").run(t - 86400);
+    ctx.db.prepare("DELETE FROM devices WHERE token_hash IS NULL AND (pair_code IS NULL OR pair_code NOT IN (SELECT code FROM pairs))").run();
+  };
+  maintenance();
+  const timer = setInterval(maintenance, 10 * 60_000);
+  timer.unref();
+
+  return {
+    app,
+    ctx,
+    close: () => {
+      clearInterval(timer);
+      ctx.db.close();
+    },
+  };
+}
+
+/** Startup sweep of blobs without rows and rows without blobs. */
+export async function startupSweep(ctx: Ctx): Promise<void> {
+  try {
+    const r = await sweepOrphans(ctx);
+    if (r.blobs || r.rows) ctx.log("warn", `sweeper removed ${r.blobs} orphan blob(s) and ${r.rows} row(s)`);
+  } catch (e) {
+    ctx.log("error", `orphan sweep failed: ${(e as Error).message}`);
+  }
+}
