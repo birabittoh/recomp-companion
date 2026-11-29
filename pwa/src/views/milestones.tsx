@@ -40,7 +40,7 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, categor
   const doneIn = (id: string) => views.filter((v) => (v.category ?? "") === id);
   const mapOf = (m: MilestoneView) =>
     m.marker && data.pack?.maps?.some((x) => x.id === m.marker!.map_id)
-      ? `/games/${encodeURIComponent(gameId)}/maps?map=${encodeURIComponent(m.marker.map_id ?? "")}&focus=${encodeURIComponent(m.id)}`
+      ? `/games/${encodeURIComponent(gameId)}/map?map=${encodeURIComponent(m.marker.map_id ?? "")}&focus=${encodeURIComponent(m.id)}`
       : undefined;
 
   return (
@@ -48,7 +48,7 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, categor
       {category && (
         <div class="row" style={{ margin: "4px 4px 0" }}>
           <span class="muted small grow">Showing {catTitle}</span>
-          <a class="chip" href={`/games/${encodeURIComponent(gameId)}/milestones`}>Show all</a>
+          <a class="chip" href={`/games/${encodeURIComponent(gameId)}/goals`}>Show all</a>
         </div>
       )}
       <div class="chips" role="group" aria-label="Filter">

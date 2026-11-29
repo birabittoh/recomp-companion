@@ -1,13 +1,13 @@
 import type { GameData, Home, HomeTile } from "./types";
 
-/** Home tile view name to the route segment under /games/:id. */
+/** Home tile view name to the route segment under /games/:id (identical today; kept as the single place to change it). */
 export const VIEW_ROUTE: Record<string, string> = {
   overview: "overview",
-  goals: "milestones",
+  goals: "goals",
   stats: "stats",
-  trophies: "achievements",
-  photos: "shots",
-  map: "maps",
+  trophies: "trophies",
+  photos: "photos",
+  map: "map",
   community: "community",
   party: "party",
 };
@@ -36,6 +36,9 @@ export interface Tile {
   style: "light" | "dark";
   href: string;
 }
+
+/** Segments used by earlier builds keep working. */
+export const LEGACY_ROUTE: Record<string, string> = { milestones: "goals", achievements: "trophies", shots: "photos", maps: "map" };
 
 const known = (v: string) => v === "settings" || v in VIEW_ROUTE;
 

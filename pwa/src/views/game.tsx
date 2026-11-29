@@ -6,7 +6,7 @@ import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import { applyTheme } from "../theme";
 import type { Aggregate, GameData, Location, User } from "../types";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
-import { ROUTE_TITLE } from "../home";
+import { LEGACY_ROUTE, ROUTE_TITLE } from "../home";
 import { AchievementsTab } from "./achievements";
 import { CommunityView } from "./community";
 import { GameHome } from "./gamehome";
@@ -38,8 +38,9 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
   const onlineRef = useRef(false);
+  const route = LEGACY_ROUTE[tab ?? ""] ?? tab ?? "";
   const [agg, setAgg] = useState<Aggregate | null>(null);
-  const wantsAgg = ["milestones", "achievements", "stats", "community"].includes(tab ?? "");
+  const wantsAgg = ["goals", "trophies", "stats", "community"].includes(route);
   // Community numbers are fetched once per game view, when a tab first needs them.
   useEffect(() => {
     setAgg(null);
@@ -87,7 +88,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
     return () => applyTheme(null);
   }, [pack, gameId]);
 
-  const view = tab && tab in ROUTE_TITLE && !(tab === "maps" && data && !(pack?.maps?.length)) ? tab : undefined;
+  const view = route in ROUTE_TITLE && !(route === "map" && data && !(pack?.maps?.length)) ? route : undefined;
   const base = `/games/${encodeURIComponent(gameId)}`;
   const title = pack?.title ?? data?.summary?.title ?? gameId;
 
@@ -148,13 +149,13 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
       ) : (
         <>
           {view === "overview" && <Overview data={data} gameId={gameId} onLocation={applyLocation} />}
-          {view === "milestones" && (
+          {view === "goals" && (
             <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} category={params.get("category")} />
           )}
           {view === "stats" && <StatsTab data={data} agg={agg} />}
-          {view === "achievements" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} />}
-          {view === "maps" && <MapsTab data={data} gameId={gameId} params={params} />}
-          {view === "shots" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
+          {view === "trophies" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} />}
+          {view === "map" && <MapsTab data={data} gameId={gameId} params={params} />}
+          {view === "photos" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
           {view === "community" && <CommunityView data={data} agg={agg} />}
           {view === "party" && <PartyPanel gameId={gameId} page />}
         </>

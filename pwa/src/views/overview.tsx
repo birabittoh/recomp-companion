@@ -131,7 +131,7 @@ export function Overview({ data, gameId, onLocation }: { data: GameData; gameId:
         <div class="card"><span class="muted small">Currently at</span> <b>{loc.label}</b></div>
       )}
       {loc && map && (
-        <a class="card row" style={{ flexWrap: "nowrap" }} href={`${base}/maps?map=${encodeURIComponent(loc.map_id)}&locate=1`}>
+        <a class="card row" style={{ flexWrap: "nowrap" }} href={`${base}/map?map=${encodeURIComponent(loc.map_id)}&locate=1`}>
           <div class="grow">
             <div class="muted small">You are here</div>
             <b>{loc.label || map.title || loc.map_id}</b>
@@ -144,7 +144,7 @@ export function Overview({ data, gameId, onLocation }: { data: GameData; gameId:
       {data.presence?.online && <PartyPanel gameId={gameId} />}
 
       {at.total > 0 && (
-        <a class="card" href={`${base}/achievements`}>
+        <a class="card" href={`${base}/trophies`}>
           <div class="row" style={{ marginBottom: "10px" }}>
             <b class="grow">Achievements</b>
             <span class="score">{at.score}/{at.scoreTotal} G</span>

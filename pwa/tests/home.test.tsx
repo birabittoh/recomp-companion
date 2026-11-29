@@ -29,7 +29,7 @@ describe("resolveTiles", () => {
   it("builds defaults from the views that have data", () => {
     const t = resolveTiles("g", null, base);
     expect(t.map((x) => x.view)).toEqual(["overview", "goals", "stats", "photos", "community", "settings"]);
-    expect(t.find((x) => x.view === "goals")!.href).toBe("/games/g/milestones");
+    expect(t.find((x) => x.view === "goals")!.href).toBe("/games/g/goals");
     expect(t.find((x) => x.view === "settings")!.href).toBe("/settings");
   });
   it("adds map and trophies only when they exist", () => {
@@ -47,11 +47,11 @@ describe("resolveTiles", () => {
     );
     expect(t.map((x) => x.view)).toEqual(["goals", "photos"]);
     expect(t[0].title).toBe("Story");
-    expect(t[0].href).toBe("/games/g/milestones?category=story");
-    expect(t[1]).toMatchObject({ title: "Pics", style: "dark", href: "/games/g/shots" });
+    expect(t[0].href).toBe("/games/g/goals?category=story");
+    expect(t[1]).toMatchObject({ title: "Pics", style: "dark", href: "/games/g/photos" });
   });
   it("encodes categories", () => {
-    expect(tileHref("g", { view: "goals", params: { category: "a b" } })).toBe("/games/g/milestones?category=a%20b");
+    expect(tileHref("g", { view: "goals", params: { category: "a b" } })).toBe("/games/g/goals?category=a%20b");
   });
 });
 
@@ -101,6 +101,6 @@ describe("goals category filter", () => {
     render(<MilestonesTab data={base} gameId="g" spoilers={false} onSpoilers={() => {}} agg={null} category="story" />);
     expect(screen.getByText("A")).toBeTruthy();
     expect(screen.queryByText("B")).toBeNull();
-    expect(screen.getByText("Show all").getAttribute("href")).toBe("/games/g/milestones");
+    expect(screen.getByText("Show all").getAttribute("href")).toBe("/games/g/goals");
   });
 });
