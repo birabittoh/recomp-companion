@@ -1,0 +1,89 @@
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs";
+import path from "node:path";
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  discord_id TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  avatar_url TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pairs (
+  code TEXT PRIMARY KEY,
+  secret_hash TEXT NOT NULL,
+  game_id TEXT NOT NULL,
+  game_version TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  device_name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  device_id TEXT
+);
+CREATE TABLE IF NOT EXISTS devices (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  game_version TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  token_hash TEXT UNIQUE,
+  pair_code TEXT,
+  state TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL DEFAULT 0,
+  last_sync INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS devices_user ON devices(user_id, game_id);
+CREATE TABLE IF NOT EXISTS game_state (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT '{}',
+  defs TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (user_id, game_id)
+);
+CREATE TABLE IF NOT EXISTS screenshots (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  device_id TEXT,
+  kind TEXT NOT NULL,
+  trig TEXT NOT NULL DEFAULT '',
+  caption TEXT NOT NULL DEFAULT '',
+  taken_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  mime TEXT NOT NULL,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  bytes INTEGER NOT NULL,
+  blob_key TEXT NOT NULL UNIQUE,
+  seq INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shots_user ON screenshots(user_id, game_id, kind, seq);
+`;
+
+export function openDb(dataDir: string): DatabaseSync {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const db = new DatabaseSync(path.join(dataDir, "companion.db"));
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+  db.exec(SCHEMA);
+  return db;
+}
+
+export function tx<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const r = fn();
+    db.exec("COMMIT");
+    return r;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
