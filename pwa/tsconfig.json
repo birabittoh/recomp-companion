@@ -19,5 +19,5 @@
       "react-dom": ["./node_modules/preact/compat"]
     }
   },
-  "include": ["src", "tests", "build", "mock", "vite.config.ts"]
+  "include": ["src", "tests", "tooling", "mock", "vite.config.ts"]
 }
