@@ -1,5 +1,5 @@
 import type {
-  Aggregate, AppConfig, Device, GameData, GameSummary, PairInfo, Quota, Shot, User,
+  Aggregate, AppConfig, Day, Device, GameData, GameSummary, PairInfo, Quota, Shot, Timeline, User,
 } from "./types";
 
 export class ApiError extends Error {
@@ -46,6 +46,9 @@ export const api = {
     return { ...v.user, settings: v.settings ?? v.user.settings };
   },
   setSettings: (settings: { spoilers?: boolean; share_stats?: boolean }) => call<unknown>("PATCH", "/api/v1/me", { settings }),
+  days: async (id: string, limit = 90) => list<Day>(await call("GET", `/api/v1/games/${enc(id)}/days?limit=${limit}`), "days"),
+  timeline: (id: string, date?: string) =>
+    call<Timeline>("GET", `/api/v1/games/${enc(id)}/timeline${date ? `?date=${enc(date)}` : ""}`),
   aggregate: (id: string) => call<Aggregate>("GET", `/api/v1/games/${enc(id)}/aggregate`),
   games: async () => list<GameSummary>(await call("GET", "/api/v1/games"), "games"),
   game: (id: string) => call<GameData>("GET", `/api/v1/games/${enc(id)}`),

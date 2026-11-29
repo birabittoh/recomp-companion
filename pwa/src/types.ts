@@ -50,7 +50,13 @@ export interface Stat {
   unit?: Unit | string;
   category?: string | null;
   order?: number;
+  /** The value is an object of keys (optionally "group/key") instead of a number. */
+  breakdown?: { labels?: string; groups?: Record<string, string> };
+  /** Ascending thresholds ("to the next medal"). */
+  tiers?: number[];
 }
+
+export type StatValue = number | Record<string, number>;
 
 export interface Achievement {
   id: string;
@@ -95,11 +101,15 @@ export interface Pack {
   icon?: string;
   theme?: Theme;
   maps?: GameMap[];
+  /** Label tables referenced by stat breakdowns: { areas: { key: "Title" } }. */
+  labels?: Record<string, Record<string, string>>;
   /** Variants the game can capture, e.g. ["full", "no_ui"]. */
   screenshot_variants?: (string | { id: string; label?: string })[];
 }
 
 export interface Catalogue {
+  /** Label tables for stat breakdowns, as {table: {key: text}}. */
+  labels?: Record<string, Record<string, string>>;
   categories: Category[];
   milestones: Milestone[];
   stats: Stat[];
@@ -115,7 +125,7 @@ export interface Location {
 
 export interface GameState {
   milestones?: Record<string, { done?: boolean; progress?: number; at?: number }>;
-  stats?: Record<string, number>;
+  stats?: Record<string, StatValue>;
   achievements?: Record<string, { unlocked?: boolean; at?: number }>;
   location?: Location | null;
   session?: { playing?: boolean; label?: string } | null;
@@ -217,4 +227,51 @@ export interface Aggregate {
   milestones?: Record<string, number>;
   achievements?: Record<string, number>;
   stats?: Record<string, StatDist>;
+}
+
+export interface Day {
+  date: string;
+  events: number;
+  play_seconds?: number;
+}
+
+export interface BreakdownRow {
+  key: string;
+  group?: string | null;
+  label?: string;
+  delta?: number;
+  value: number;
+}
+
+export interface Tier {
+  /** null before the first threshold is reached. */
+  prev: number | null;
+  next: number | null;
+  value: number;
+}
+
+export interface TimelineEvent {
+  at: number;
+  kind: "milestone" | "achievement";
+  id: string;
+  title: string;
+  description?: string;
+  shot?: { id: string; url: string; width: number; height: number; variant?: string };
+}
+
+export interface TimelineStat {
+  id: string;
+  title: string;
+  unit?: string;
+  value: number;
+  delta: number;
+  breakdown?: BreakdownRow[];
+  tier?: Tier;
+}
+
+export interface Timeline {
+  date: string;
+  updated_at?: number;
+  events: TimelineEvent[];
+  stats: TimelineStat[];
 }

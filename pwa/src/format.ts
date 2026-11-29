@@ -51,3 +51,42 @@ export function presenceLabel(p: { online?: boolean; playing?: boolean; last_see
   if (p?.online) return p.playing ? "Playing now" : "Online";
   return p?.last_seen ? `Last seen ${formatDate(p.last_seen, now)}` : "Not seen yet";
 }
+
+const nfInt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+/** Big number plus a small unit, for daily deltas ("+65" "minutes"). */
+export function deltaParts(delta: number, unit?: string): { num: string; unit: string } {
+  const sign = delta < 0 ? "-" : "+";
+  const a = Math.abs(delta);
+  switch (unit) {
+    case "seconds": {
+      if (a < 60) return { num: `${sign}${Math.round(a)}`, unit: "seconds" };
+      const m = Math.round(a / 60);
+      if (m < 600) return { num: `${sign}${m}`, unit: m === 1 ? "minute" : "minutes" };
+      return { num: `${sign}${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`, unit: "" };
+    }
+    case "distance":
+      return a >= 1000 ? { num: `${sign}${(a / 1000).toFixed(a >= 100000 ? 0 : 1)}`, unit: "km" } : { num: `${sign}${Math.round(a)}`, unit: "m" };
+    case "percent":
+      return { num: `${sign}${(+a.toFixed(1)).toString()}`, unit: "%" };
+    default:
+      return { num: `${sign}${nfInt.format(Math.round(a))}`, unit: "" };
+  }
+}
+
+/** "2026-11-24" as a long local date. Parsed as a calendar day, never shifted by the time zone. */
+export function formatDay(date: string, locale?: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(y, m - 1, d));
+}
+
+export function formatDayShort(date: string, locale?: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(Date.UTC(y, m - 1, d));
+}
+
+export const formatClock = (unix: number, locale?: string, timeZone?: string) =>
+  new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(unix * 1000);
+
+export const formatDateTime = (unix: number, locale?: string, timeZone?: string) =>
+  new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone }).format(unix * 1000);
