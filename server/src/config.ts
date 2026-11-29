@@ -20,6 +20,9 @@ export interface Config {
   shotClientDim: number;
   shotClientBytes: number;
   shotRatePerMin: number;
+  aggMinPlayers: number;
+  aggTtlS: number;
+  aggDefaultShare: boolean;
   pairStartPerMin: number;
   blobDriver: "fs" | "s3";
   s3Bucket: string;
@@ -66,6 +69,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     shotClientDim: num(env.RCOMP_SHOT_CLIENT_DIM, 960),
     shotClientBytes: num(env.RCOMP_SHOT_CLIENT_BYTES, 120 * 1024),
     shotRatePerMin: 6,
+    aggMinPlayers: Math.max(2, num(env.RCOMP_AGG_MIN_PLAYERS, 5)),
+    aggTtlS: Math.max(60, num(env.RCOMP_AGG_TTL, 3600)),
+    aggDefaultShare: env.RCOMP_AGG_DEFAULT_SHARE === undefined || env.RCOMP_AGG_DEFAULT_SHARE === "" ? true : flag(env.RCOMP_AGG_DEFAULT_SHARE),
     pairStartPerMin: 10,
     blobDriver: driver,
     s3Bucket: bucket,

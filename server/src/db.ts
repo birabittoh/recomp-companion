@@ -78,6 +78,11 @@ CREATE TABLE IF NOT EXISTS requests (
   result TEXT,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS aggregates (
+  game_id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  computed_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS requests_user ON requests(user_id, game_id, status);
 CREATE INDEX IF NOT EXISTS shots_user ON screenshots(user_id, game_id, kind, seq);
 `;

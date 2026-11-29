@@ -8,7 +8,7 @@ test("spoilers: query param, stored preference, secrets keep their flag", async 
   const t = mk();
   const cookie = await t.login();
   const me = await t.call("GET", "/api/v1/me", { cookie });
-  assert.deepEqual(me.json.settings, { spoilers: false });
+  assert.deepEqual(me.json.settings, { spoilers: false, share_stats: true });
   const { token } = await t.pair(cookie);
   await t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "example", full: true } });
 
@@ -23,8 +23,8 @@ test("spoilers: query param, stored preference, secrets keep their flag", async 
   assert.equal(find(g, "4").secret, true);
 
   const p = await t.call("PATCH", "/api/v1/me", { cookie, body: { settings: { spoilers: true } } });
-  assert.deepEqual(p.json.settings, { spoilers: true });
-  assert.deepEqual((await t.call("GET", "/api/v1/me", { cookie })).json.settings, { spoilers: true });
+  assert.deepEqual(p.json.settings, { spoilers: true, share_stats: true });
+  assert.equal((await t.call("GET", "/api/v1/me", { cookie })).json.settings.spoilers, true);
   g = (await t.call("GET", "/api/v1/games/example", { cookie })).json;
   assert.equal(find(g, "4").title, "The End");
   g = (await t.call("GET", "/api/v1/games/example?spoilers=0", { cookie })).json;

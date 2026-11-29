@@ -51,6 +51,7 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | `RCOMP_S3_ACCESS_KEY` / `_SECRET_KEY` | empty | Falls back to the AWS credential chain when empty. |
 | `RCOMP_S3_PROXY` | `1` | `1`: screenshot URLs point at the authenticated `/api/v1/screenshots/:id/raw`, which streams from S3 (for an S3 phones cannot reach). `0`: presigned GET URLs valid for 5 minutes (public S3; the S3 origin is added to the CSP `img-src`). |
 | `RCOMP_S3_CREATE_BUCKET` | `0` | `1` creates the bucket at startup if missing. Otherwise the bucket must exist. |
+| `RCOMP_AGG_MIN_PLAYERS` / `_TTL` / `_DEFAULT_SHARE` | `5` / `3600` / `1` | Aggregate stats privacy threshold, cache lifetime in seconds, default for the per-user `share_stats` setting. |
 | `RCOMP_LOG_LEVEL` | `info` | `silent` disables logging. |
 
 Hard limits that are not configurable: sync body 512 KiB, other JSON bodies
@@ -115,6 +116,27 @@ snapshot callbacks.
 * Screenshots take an optional `variant` string (for example `full` or
   `no_ui`, as produced by a renderer that can skip UI layers) which is stored and
   returned in the screenshot list.
+
+## Aggregated stats
+
+`GET /api/v1/games/:id/aggregate` returns community numbers for a game:
+`{ok, available, players, computed_at, milestones: {id: percent done},
+achievements: {id: percent unlocked}, stats: {id: {p25, median, p75, mean, sum, n}}}`.
+Stats are computed per stat id whatever the unit, so timers (seconds) and
+counters (count) both get a distribution, a mean and a community total.
+
+It is deliberately cheap and conservative:
+
+* Computed lazily, only when someone asks, at most once per
+  `RCOMP_AGG_TTL` seconds (default 3600) per game, and cached in SQLite. Concurrent
+  requests share one computation, which yields to the event loop every 100
+  players and samples at most 5000 players active in the last 90 days.
+* Nothing is shown (`available: false`) below `RCOMP_AGG_MIN_PLAYERS` sharing
+  players (default 5, minimum 2); a stat needs that many values too. No min or
+  max is ever exposed.
+* Players can opt out with `PATCH /api/v1/me {settings: {share_stats: false}}`
+  (default from `RCOMP_AGG_DEFAULT_SHARE`, on unless set to 0).
+* Undone secret milestones and achievements are left out unless spoilers are on.
 
 ## Storage budget
 

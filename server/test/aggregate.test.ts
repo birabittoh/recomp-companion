@@ -1,0 +1,58 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mk } from "./helpers.js";
+
+async function player(t: ReturnType<typeof mk>, name: string, state: Record<string, unknown>) {
+  const cookie = await t.login(name);
+  const { token } = await t.pair(cookie);
+  await t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "example", full: true, state } });
+  return cookie;
+}
+
+test("aggregates need a minimum number of sharing players and are cached", async () => {
+  const t = mk({ RCOMP_AGG_MIN_PLAYERS: "5", RCOMP_AGG_TTL: "3600" });
+  const cookies: string[] = [];
+  for (let i = 0; i < 4; i++)
+    cookies.push(await player(t, `p${i}`, { milestones: { ch1_clear: { done: i < 2 } }, achievements: { "4": { unlocked: i === 0 }, "1": { unlocked: true } }, stats: { steps: (i + 1) * 100 } }));
+  assert.deepEqual((await t.call("GET", "/api/v1/games/example/aggregate", { cookie: cookies[0] })).json, { ok: true, available: false, min_players: 5 });
+
+  t.clock.t += 3_600_000 + 1000;
+  cookies.push(await player(t, "p4", { milestones: { ch1_clear: { done: false } }, achievements: { "1": { unlocked: true } }, stats: { steps: 500 } }));
+  const a = (await t.call("GET", "/api/v1/games/example/aggregate", { cookie: cookies[0] })).json;
+  assert.equal(a.available, true);
+  assert.equal(a.players, 5);
+  assert.equal(a.milestones.ch1_clear, 40);
+  assert.equal(a.achievements["1"], 100);
+  assert.equal(a.achievements["4"], 20);
+  assert.equal(a.stats.steps.median, 300);
+  assert.equal(a.stats.steps.p25, 200);
+  assert.equal(a.stats.steps.mean, 300);
+  assert.equal(a.stats.steps.sum, 1500);
+
+  // Secret achievement "4": p0 unlocked it, p1 did not.
+  const other = (await t.call("GET", "/api/v1/games/example/aggregate", { cookie: cookies[1] })).json;
+  assert.equal(other.achievements["4"], undefined);
+  const spoil = (await t.call("GET", "/api/v1/games/example/aggregate?spoilers=1", { cookie: cookies[1] })).json;
+  assert.equal(spoil.achievements["4"], 20);
+
+  // Cached: new data does not change it until the TTL passes.
+  const before = a.computed_at;
+  await player(t, "p5", { milestones: { ch1_clear: { done: true } } });
+  assert.equal((await t.call("GET", "/api/v1/games/example/aggregate", { cookie: cookies[0] })).json.computed_at, before);
+  t.clock.t += 3_601_000;
+  assert.equal((await t.call("GET", "/api/v1/games/example/aggregate", { cookie: cookies[0] })).json.players, 6);
+  t.close();
+});
+
+test("opted-out players are excluded and unauthenticated access is refused", async () => {
+  const t = mk({ RCOMP_AGG_MIN_PLAYERS: "2" });
+  const a = await player(t, "a", { milestones: { cave: { done: true } } });
+  await player(t, "b", { milestones: { cave: { done: true } } });
+  const c = await player(t, "c", { milestones: { cave: { done: false } } });
+  await t.call("PATCH", "/api/v1/me", { cookie: c, body: { settings: { share_stats: false } } });
+  const r = (await t.call("GET", "/api/v1/games/example/aggregate", { cookie: a })).json;
+  assert.equal(r.players, 2);
+  assert.equal(r.milestones.cave, 100);
+  assert.equal((await t.call("GET", "/api/v1/games/example/aggregate")).status, 401);
+  t.close();
+});

@@ -8,6 +8,7 @@ import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex
 import { mergeCatalogue, publicState, redact, summarize } from "./state.js";
 import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
+import { aggregateFor, parseSettings } from "./aggregate.js";
 
 const safeNext = (n: unknown): string => (typeof n === "string" && /^\/(?![/\\])/.test(n) && n.length < 512 ? n : "/");
 
@@ -93,15 +94,9 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({ ok: true });
   });
 
-  const settingsOf = (userId: string): { spoilers: boolean } => {
+  const settingsOf = (userId: string): { spoilers: boolean; share_stats: boolean } => {
     const r = c.db.prepare("SELECT settings FROM users WHERE id = ?").get(userId) as { settings: string } | undefined;
-    let s: { spoilers?: unknown } = {};
-    try {
-      s = JSON.parse(r?.settings ?? "{}");
-    } catch {
-      /* default */
-    }
-    return { spoilers: s.spoilers === true };
+    return parseSettings(c, r?.settings);
   };
 
   app.get("/api/v1/me", async (h) => {
@@ -115,9 +110,11 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const s = b.settings;
     if (typeof s !== "object" || s === null || Array.isArray(s)) throw new HttpError(400, "bad_request");
     const next = { ...settingsOf(u.id) };
-    if ("spoilers" in s) {
-      if (typeof (s as { spoilers: unknown }).spoilers !== "boolean") throw new HttpError(400, "bad_request");
-      next.spoilers = (s as { spoilers: boolean }).spoilers;
+    for (const k of ["spoilers", "share_stats"] as const) {
+      if (!(k in s)) continue;
+      const v = (s as Record<string, unknown>)[k];
+      if (typeof v !== "boolean") throw new HttpError(400, "bad_request");
+      next[k] = v;
     }
     c.db.prepare("UPDATE users SET settings = ? WHERE id = ?").run(JSON.stringify(next), u.id);
     return h.json({ ok: true, user: publicUser(u), settings: next });
@@ -237,6 +234,32 @@ export function registerWeb(app: Hono, c: Ctx): void {
       state: publicState(state),
       summary,
       presence: presence(c, u.id, gid),
+    });
+  });
+
+  app.get("/api/v1/games/:game_id/aggregate", async (h) => {
+    const u = await user(h);
+    const gid = h.req.param("game_id");
+    if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
+    const known = c.db.prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL").get(u.id, gid);
+    if (!known) throw new HttpError(404, "not_found");
+    const q = h.req.query("spoilers");
+    const spoilers = q === undefined ? settingsOf(u.id).spoilers : q === "1" || q === "true";
+    const agg = await aggregateFor(c, gid);
+    const mine = mergedState(c, u.id, gid);
+    const cat = mergeCatalogue(c.packs.get(gid), loadBase(c, u.id, gid).defs);
+    // Never leak the existence of a secret the viewer has not found.
+    const hidden = new Set<string>();
+    if (!spoilers) {
+      for (const m of cat.milestones) if (m.secret && !mine.milestones[m.id]?.done) hidden.add(`m:${m.id}`);
+      for (const a of cat.achievements) if (a.secret && !mine.achievements[a.id]?.unlocked) hidden.add(`a:${a.id}`);
+    }
+    const pick = (o: Record<string, unknown>, p: string) => Object.fromEntries(Object.entries(o).filter(([k]) => !hidden.has(`${p}:${k}`)));
+    h.header("cache-control", "private, max-age=300");
+    if (!agg.available) return h.json({ ok: true, available: false, min_players: c.cfg.aggMinPlayers });
+    return h.json({
+      ok: true, available: true, players: agg.players, computed_at: agg.computed_at,
+      milestones: pick(agg.milestones, "m"), achievements: pick(agg.achievements, "a"), stats: agg.stats,
     });
   });
 
