@@ -117,6 +117,66 @@ while (rcomp_poll_capture_request_ex(&kind, trig, sizeof trig, cap, sizeof cap, 
 Mods get the same functions as optional members of `rcomp_mod_api` (NULL when the
 host's rcomp is older); `rcomp_mod_resolve` still only requires the original set.
 
+### Breakdowns, catalogue and server state (ABI 1.2)
+
+```c
+int rcomp_set_stat_breakdown(const char* id, const char* key, double value);
+int rcomp_add_stat_breakdown(const char* id, const char* key, double delta);
+int rcomp_fetch_catalogue(void);
+int rcomp_fetch_server_state(void);
+int rcomp_get_catalogue_json(char* buf, size_t len, size_t* needed);
+int rcomp_get_server_state_json(char* buf, size_t len, size_t* needed);
+int rcomp_get_catalogue_version(char* buf, size_t len);
+typedef void (*rcomp_fetch_fn)(void* user, int what /* 0 catalogue, 1 state */, int ok);
+int rcomp_set_fetch_callback(rcomp_fetch_fn fn, void* user);
+int rcomp_get_ignored(int* milestones, int* stats, int* achievements);
+```
+
+* **Breakdown stats** (spec 8.2) hold one number per key, for example time per
+  area. `key` is `name` or `group/name` (at most one `/`, for example
+  `encore/forte_village`); each part must match the id regex. A stat id is either
+  scalar (`rcomp_set_stat_*`) or a breakdown: mixing the two on one id returns
+  `RCOMP_ERR_ARG`. At most 1000 keys per stat (`RCOMP_ERR_LIMIT`). `add` starts
+  an unseen key at 0. A full sync sends the whole object, a delta only the keys
+  that changed. Breakdowns are cached in `companion.json` like other state.
+* **Time zone**: every sync body carries `tz_offset_min` (minutes east of UTC),
+  recomputed per sync so DST changes follow (`GetDynamicTimeZoneInformation` on
+  Windows, `localtime_r` against `gmtime_r` on POSIX and Android).
+* **Catalogue and state**: `rcomp_fetch_*` are asynchronous and need a pairing
+  (`RCOMP_ERR_STATE` otherwise); the worker POSTs `/api/v1/device/catalogue` or
+  `/state`. The getters copy the last reply (a JSON object, unredacted catalogue
+  or `{ok, state}`) and return `RCOMP_ERR_STATE` until one arrived. When `len` is
+  too small they return `RCOMP_ERR_LIMIT` and set `*needed` to the length
+  including the NUL; a NULL `buf` just queries it:
+
+  ```c
+  size_t need = 0;
+  rcomp_get_catalogue_json(NULL, 0, &need);
+  char* json = malloc(need);
+  if (rcomp_get_catalogue_json(json, need, &need) == RCOMP_OK) use(json);
+  ```
+* The fetch callback runs on the worker thread after every attempt, with no
+  library lock held (the getters are safe inside it); it must not block or call
+  `rcomp_shutdown`. It may be set before `rcomp_init`.
+* `catalogue_version` arrives in sync and ping replies. Once a catalogue is held
+  (fetched or loaded from the cache), a different version makes the client refetch
+  it by itself and fire the callback; a failed refetch retries with backoff. The
+  last catalogue is cached in `<data_dir>/catalogue.json` and loaded at init, so
+  `rcomp_get_catalogue_json` and `rcomp_get_catalogue_version` work offline right
+  after start. Server state is user data and is not cached; it is dropped on
+  unpair.
+* **Ignored counts**: for an authoritative pack the server drops keys that are not
+  in the pack and reports `ignored` in the sync reply. `rcomp_get_ignored` returns
+  the counts from the last successful sync (a delta that resends nothing unknown
+  reads 0 again); a non-zero reply is also logged at info.
+
+**Authoritative packs and mods.** A game whose pack is authoritative should keep
+`RCOMP_EXPORT_SYMBOLS` OFF. With it ON every `rcomp_*` function is exported from
+the executable, so any mod can report milestones and stats; the server then only
+discards what the pack does not list, it cannot tell real progress from a mod's.
+Mods get the new functions as optional members of `rcomp_mod_api` (NULL when the
+host's rcomp is older).
+
 ### Pairing UI
 
 The host draws it. `rcomp_pair_begin()`, then poll `rcomp_pair_get()`:
@@ -155,7 +215,7 @@ built-in one so a host can wrap it.
 ### Persistence and behaviour
 
 `<data_dir>/companion.json` holds the device token, install id and the last
-acknowledged state; `<data_dir>/spool/` holds at most 4 unsent shots (atomic
+acknowledged state; `<data_dir>/catalogue.json` the last fetched catalogue; `<data_dir>/spool/` holds at most 4 unsent shots (atomic
 temp + rename). The first sync after start is full (cached state is merged in, so
 an unset key is not wiped), then deltas every `next_sync_in` seconds only when
 something changed; failures back off to 5 minutes and force a full resync. A 401
