@@ -12,6 +12,7 @@ export interface Entry {
   secret?: boolean;
   total?: number;
   marker?: { map_id: string; x: number; y: number };
+  markers?: { map_id: string; x: number; y: number; detail?: string; variants?: string[] }[];
   unit?: string;
   gamerscore?: number;
   icon?: string;
@@ -126,6 +127,18 @@ function validateList(pack: Record<string, unknown>, key: string, errs: string[]
       const m = e.marker;
       if (!isObj(m) || typeof m.map_id !== "string" || typeof m.x !== "number" || typeof m.y !== "number")
         errs.push(`${key}[${i}]: bad marker`);
+    }
+    if (e.markers !== undefined) {
+      if (!Array.isArray(e.markers)) errs.push(`${key}[${i}]: markers must be an array`);
+      else
+        e.markers.forEach((m, j) => {
+          if (!isObj(m) || typeof m.map_id !== "string" || typeof m.x !== "number" || typeof m.y !== "number")
+            errs.push(`${key}[${i}].markers[${j}]: bad marker`);
+          else {
+            if (m.detail !== undefined && typeof m.detail !== "string") errs.push(`${key}[${i}].markers[${j}]: bad detail`);
+            if (m.variants !== undefined && badVariants(m.variants)) errs.push(`${key}[${i}].markers[${j}]: bad variants`);
+          }
+        });
     }
   });
 }

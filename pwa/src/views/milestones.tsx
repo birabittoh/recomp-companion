@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { counter, groupMilestones, milestoneProgress, milestoneTitle, milestoneViews } from "../catalogue";
+import { counter, groupMilestones, milestoneMarkers, milestoneProgress, milestoneTitle, milestoneViews } from "../catalogue";
 import type { MilestoneView } from "../catalogue";
 import { communityLine } from "../community";
 import type { Aggregate, GameData } from "../types";
@@ -38,10 +38,10 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, categor
   const shown = scoped.filter((v) => filter === "all" || (filter === "done" ? v.done : !v.done));
   const groups = groupMilestones(shown, data.catalogue);
   const doneIn = (id: string) => views.filter((v) => (v.category ?? "") === id);
-  const mapOf = (m: MilestoneView) =>
-    m.marker && data.pack?.maps?.some((x) => x.id === m.marker!.map_id)
-      ? `/games/${encodeURIComponent(gameId)}/map?map=${encodeURIComponent(m.marker.map_id ?? "")}&focus=${encodeURIComponent(m.id)}`
-      : undefined;
+  const mapOf = (m: MilestoneView) => {
+    const k = milestoneMarkers(m).find((x) => data.pack?.maps?.some((y) => y.id === x.map_id));
+    return k ? `/games/${encodeURIComponent(gameId)}/map?map=${encodeURIComponent(k.map_id ?? "")}&focus=${encodeURIComponent(m.id)}` : undefined;
+  };
 
   return (
     <div>

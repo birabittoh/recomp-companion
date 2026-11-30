@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { packUrl } from "../api";
-import { milestoneViews, milestoneTitle } from "../catalogue";
+import { milestoneMarkers, milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
 import type { GameData, GameMap, Marker } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
@@ -579,9 +579,10 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
     if (!map) return [];
     const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag).filter((p) => !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
     for (const m of milestoneViews(data.catalogue, data.state)) {
-      if (m.marker && (m.marker.map_id ?? map.id) === map.id) {
-        out.push({ key: `ms:${m.id}`, x: m.marker.x, y: m.marker.y, title: milestoneTitle(m), done: m.done, focusId: m.id });
-      }
+      milestoneMarkers(m).forEach((k, n) => {
+        if ((k.map_id ?? map.id) === map.id)
+          out.push({ key: `ms:${m.id}:${n}`, x: k.x, y: k.y, title: milestoneTitle(m), detail: k.detail, done: m.done, focusId: m.id });
+      });
     }
     return spoilers ? out : out.map(redact);
   }, [map, data.catalogue, data.state.milestones, fetched, flag, liveHere, spoilers]);

@@ -291,6 +291,13 @@ destination map id, the card offers a button to go there and frames the
 passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
 map pixels.
 
+A milestone may carry `markers: [{ map_id, x, y, detail?, variants? }]` besides
+(or instead of) the single `marker`, for a goal that lives in several places or
+elsewhere per release. `x`/`y` are pixels of the map entry the device variant
+sees, `detail` is the card text (hidden by the map's Spoilers checkbox), and
+`variants` filters like any other variant entry (server and PWA). The PWA's
+`map?focus=<milestone id>` frames the first marker on the opened map.
+
 Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
 developer. A pack folder may also hold `strings/<lang>.json` overrides (later).

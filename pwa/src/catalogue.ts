@@ -1,4 +1,4 @@
-import type { Achievement, Catalogue, GameData, GameState, Milestone, Stat } from "./types";
+import type { Achievement, Catalogue, GameData, GameState, Marker, Milestone, Stat } from "./types";
 
 export interface MilestoneView extends Milestone {
   done: boolean;
@@ -47,6 +47,10 @@ export function milestoneViews(cat: Catalogue, state: GameState): MilestoneView[
     return { ...m, done, progress: s?.progress ?? 0, at: s?.at, hidden: !!m.secret && !done && redacted(m) };
   });
 }
+
+/** A milestone's map markers: `markers` when present, else the single `marker`. */
+export const milestoneMarkers = (m: { marker?: Marker | null; markers?: Marker[] }): Marker[] =>
+  m.markers ?? (m.marker ? [m.marker] : []);
 
 export function groupMilestones(views: MilestoneView[], cat: Catalogue): Group<MilestoneView>[] {
   return group(views, cat, "Other");

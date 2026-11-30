@@ -15,7 +15,7 @@ export function applyVariant(data: GameData): GameData {
   const cat = data.catalogue;
   return {
     ...data,
-    catalogue: { ...cat, milestones: cat.milestones.filter(ok), stats: cat.stats.filter(ok), achievements: cat.achievements.filter(ok) },
+    catalogue: { ...cat, milestones: cat.milestones.filter(ok).map((m) => (m.markers ? { ...m, markers: m.markers.filter(ok) } : m)), stats: cat.stats.filter(ok), achievements: cat.achievements.filter(ok) },
     pack: data.pack && {
       ...data.pack,
       maps: data.pack.maps?.filter(ok).map((m) => (m.markers ? { ...m, markers: m.markers.filter(ok) } : m)),

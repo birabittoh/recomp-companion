@@ -53,6 +53,8 @@ export interface Milestone {
   secret?: boolean;
   order?: number;
   marker?: Marker | null;
+  /** More places, each shown only for its variants (a piece that lives elsewhere per release). */
+  markers?: Marker[];
   variants?: string[];
 }
 

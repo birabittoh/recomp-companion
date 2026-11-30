@@ -12,7 +12,7 @@ const PACK = {
   default_variant: "a",
   authoritative: true,
   milestones: [
-    { id: "common", title: "Common" },
+    { id: "common", title: "Common", markers: [{ map_id: "m1", x: 1, y: 1 }, { map_id: "m1", x: 2, y: 2, variants: ["b"] }] },
     { id: "only_b", title: "Only B", variants: ["b"] },
     { id: "roster_a", title: "Roster A", total: 10, variants: ["a"] },
     { id: "roster_b", title: "Roster B", total: 12, variants: ["b"] },
@@ -51,6 +51,7 @@ test("variant hides restricted entries and keeps totals honest", async () => {
   assert.equal(g.summary.milestones_total, 2);
   assert.deepEqual(g.pack.maps.map((m: any) => m.image), ["a.webp", "a.webp"]);
   assert.equal(g.pack.maps[0].markers.length, 1);
+  assert.equal(g.catalogue.milestones[0].markers.length, 1);
 
   const r = await sync({ session: { playing: false, variant: "b" }, milestones: { only_b: { done: true }, roster_b: { done: true, progress: 12 } }, stats: { level_b: 5 } });
   assert.deepEqual(r.json.ignored, { milestones: 0, stats: 0, achievements: 0 });
@@ -61,6 +62,7 @@ test("variant hides restricted entries and keeps totals honest", async () => {
   assert.equal(g.summary.milestones_total, 3);
   assert.equal(g.summary.milestones_done, 2);
   assert.deepEqual(g.pack.maps.map((m: any) => m.image), ["b.webp", "a.webp"]);
+  assert.equal(g.catalogue.milestones[0].markers.length, 2);
   t.close();
 });
 
@@ -77,6 +79,8 @@ test("pack validation: variants and per variant maps", () => {
   const ok = (extra: object) => validatePack({ ...base, ...extra }, "p").errors;
   assert.deepEqual(ok({ milestones: [{ id: "m", title: "M", variants: ["ps3"] }], default_variant: "360" }), []);
   assert.match(ok({ milestones: [{ id: "m", title: "M", variants: [] }] })[0], /variants/);
+  assert.deepEqual(ok({ milestones: [{ id: "m", title: "M", markers: [{ map_id: "x", x: 1, y: 2, variants: ["ps3"] }] }] }), []);
+  assert.match(ok({ milestones: [{ id: "m", title: "M", markers: [{ map_id: "x", x: 1 }] }] })[0], /marker/);
   assert.match(ok({ stats: [{ id: "s", title: "S", variants: ["Bad Id"] }] })[0], /variants/);
   assert.match(ok({ default_variant: "No!" })[0], /default_variant/);
   const map = (id: string, variants?: string[]) => ({ id, image: "x.webp", ...(variants && { variants }) });

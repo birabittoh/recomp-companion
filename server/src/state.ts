@@ -89,7 +89,7 @@ export function publicState(s: StateDoc): PublicState {
   };
 }
 
-const DISPLAY = ["variants", "title", "description", "category", "order", "secret", "total", "marker", "unit", "gamerscore", "icon"] as const;
+const DISPLAY = ["variants", "title", "description", "category", "order", "secret", "total", "marker", "markers", "unit", "gamerscore", "icon"] as const;
 
 function mergeList(pack: Entry[], runtime: Entry[]): Entry[] {
   const seen = new Set(pack.map((e) => e.id));
@@ -175,7 +175,9 @@ export function mapsForVariant(maps: Pack["maps"], variant: string | undefined):
 
 export function forVariant(cat: Catalogue, variant: string | undefined): Catalogue {
   const ok = (e: Entry) => matchesVariant(e.variants, variant);
-  return { ...cat, milestones: cat.milestones.filter(ok), stats: cat.stats.filter(ok), achievements: cat.achievements.filter(ok) };
+  const withMarkers = (e: Entry): Entry =>
+    e.markers ? { ...e, markers: e.markers.filter((k) => matchesVariant(k.variants, variant)) } : e;
+  return { ...cat, milestones: cat.milestones.filter(ok).map(withMarkers), stats: cat.stats.filter(ok), achievements: cat.achievements.filter(ok) };
 }
 
 export function summarize(cat: Catalogue, s: StateDoc): Summary {
