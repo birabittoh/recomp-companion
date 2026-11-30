@@ -90,7 +90,7 @@ The `timeline` view (tile title "Daily progress") has a Timeline tab (vertical
 ornament line, diamond markers, time, title, the attached auto screenshot) and
 a Data tab (one card per stat with a big delta such as "+65 minutes", an
 expandable breakdown list with a group toggle, and a "To the next medal"
-progress bar from `tier`). The header shows the day in the browser locale
+progress bar from `tier`). The Data tab hides the scenario, chapter, Encore count and level stats and the album count (`photos_taken` is the cumulative total, so its daily delta is the photos taken that day). The header shows the day in the browser locale
 (calendar days are never shifted by the time zone), a "last updated" line, a
 refresh button (pull down also works) and a day picker (arrows plus a list
 from `/days`). `?date=YYYY-MM-DD&tab=data` deep links. Cards use the pack
@@ -130,7 +130,9 @@ Nothing blocks the context menu, so long press works as well.
   screenshot`, `params.variant`; a picker appears only when the pack lists
   `screenshot_variants`, default `full`), the overview "Where am I?" button
   (`location`) and the optional Party panel (`party`; shown only if the game
-  answers, and a refusal is remembered for 5 minutes). Add a new request type
+  answers, and a refusal is remembered for 5 minutes). Members are `{id, name?,
+  level, hp, hp_max}`; the portrait is the pack file `assets/portraits/<id>.webp`
+  (no schema field) and is hidden when missing. Add a new request type
   by calling `ask` from a view.
 * Screenshots tagged `variant: "no_ui"` carry a "No UI" badge. Screenshot URLs
   may be same-origin `/api/v1/screenshots/:id/raw` (cookie auth); the service
@@ -208,17 +210,26 @@ definitions are in spec.md, pack format. The mock serves forte, forte_inn,
 tide_keep, tide_vault and ember_gate to exercise all of it (`npm run dev:mock`);
 the mock player walks a circle in Forte Village with a heading.
 
-Live enemies: `location.actors` are drawn on the player's map as small red
+Live enemies and NPCs: `location.actors` are drawn on the player's map as small red
 triangles (a dot without heading), one `PinAnimator` per id inside
 `ActorAnimator` (`src/pin.ts`) with the pin's 150 ms render delay, so they
 glide between samples, appear in place and vanish at once. While the player's
 location carries an `actors` array (even an empty one) the pack's static
-`enemy` markers on that map are hidden, since those are starting positions; on
+`enemy` and `npc` markers on that map are hidden, since those are starting positions; on
 every other map they show as red markers. The Enemies filter chip hides both
 and counts them. Opened chests: `src/flags.ts` reads `state.flags` and a
 marker with a `flag` whose bit is set gets a check badge and "Opened" (chests)
 or "Found" in its card; a filter chip over markers with flags reads
 "Chests 3/7". A flag outside the range the game sent is unknown, not unset.
+
+Spoilers: a "Spoilers" checkbox above the map, off by default and kept per
+device in localStorage (`rcomp.map.spoilers`), separate from the account
+setting. Off, chests, shops, interactables and enemies read as their kind
+("Chest", "Enemy", ...) with no detail text and milestone markers read
+"Milestone". NPCs always show their name, whatever the checkbox says; the pack
+never carries their dialogue. Passages and save points keep their text, since
+area names stay visible. Live actors are tappable and take their name from the
+static marker with the same `object_id` (enemy names only with spoilers on).
 
 ## Adding a view
 

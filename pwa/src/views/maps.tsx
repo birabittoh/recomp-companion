@@ -75,6 +75,34 @@ const saveHidden = (v: string[]) => {
   }
 };
 
+const SPOILERS_KEY = "rcomp.map.spoilers";
+const loadSpoilers = (): boolean => {
+  try {
+    return localStorage.getItem(SPOILERS_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+const saveSpoilers = (v: boolean) => {
+  try {
+    localStorage.setItem(SPOILERS_KEY, v ? "1" : "0");
+  } catch {
+    // storage can be blocked; the choice then lasts for the session only
+  }
+};
+
+// Marker kinds whose text stays as is with spoilers off: where things lead, not what they hold.
+const PLAIN_KINDS = new Set(["passage", "save"]);
+
+// Names, dialogue, loot and encounters give the story away; the kind says what the marker is.
+function redact(p: Pt): Pt {
+  if (!p.kind) return p.focusId ? { ...p, title: "Milestone", detail: undefined } : p;
+  if (PLAIN_KINDS.has(p.kind)) return p;
+  // NPC names always show; their detail is what they give.
+  if (p.kind === "npc") return { ...p, detail: undefined };
+  return { ...p, title: kindInfo(p.kind).one, detail: undefined };
+}
+
 // One fetch per file for the life of the page; failures are not cached so a retry works.
 const srcCache = new Map<string, Promise<Marker[]>>();
 function loadMarkers(gameId: string, map: GameMap): Promise<Marker[]> {
@@ -363,14 +391,17 @@ function MapCanvas(props: {
           </button>
         ))}
         {props.actors.map((a) => (
-          <div
+          <button
             key={a.id}
             class={`actor k-${kindClass(a.kind)}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!gesture.current.moved) setSel({ key: `act:${a.id}`, x: a.x, y: a.y, title: a.label ?? kindInfo(a.kind).one, kind: a.kind });
+            }}
             ref={(el) => {
               if (el) actEls.current.set(a.id, el);
               else actEls.current.delete(a.id);
             }}
-            role="img"
             aria-label={a.label ?? kindInfo(a.kind).one}
           >
             {a.angle === null ? (
@@ -380,7 +411,7 @@ function MapCanvas(props: {
                 <path d="M12 2.5 L20.5 21.5 H3.5 Z" />
               </svg>
             )}
-          </div>
+          </button>
         ))}
         {pin && (
           <div class="pin" ref={pinEl} role="img" aria-label="You are here">
@@ -414,9 +445,9 @@ function MapCanvas(props: {
       </div>
       {sel && cur && (
         <div class="map-card" onPointerDown={(e) => e.stopPropagation()}>
-          <b>{sel.title}</b>
+          <b>{cur.title}</b>
           {sel.kind && <div class="muted small">{kindInfo(sel.kind).one}</div>}
-          {sel.detail && <div class="detail">{sel.detail}</div>}
+          {cur.detail && <div class="detail">{cur.detail}</div>}
           {cur.opened !== undefined && <div class="muted small">{cur.opened ? (cur.kind === "chest" ? "Opened" : "Found") : cur.kind === "chest" ? "Not opened yet" : "Not found yet"}</div>}
           {selDest && <button class="btn small" onClick={() => props.onGo(sel.dest!)}>Go to {selDest}</button>}
           {sel.done !== undefined && <div class="muted small">{sel.done ? "Done" : "Not done yet"}</div>}
@@ -507,6 +538,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
   const [arrive, setArrive] = useState<string | null>(null);
   const [follow, setFollow] = useState(() => params.get("locate") === "1");
   const [hidden, setHidden] = useState<string[]>(loadHidden);
+  const [spoilers, setSpoilers] = useState(loadSpoilers);
   const [fetched, setFetched] = useState<{ id: string; list: Marker[] }>({ id: "", list: [] });
   useEffect(() => {
     if (requested) setMapId(requested);
@@ -538,23 +570,27 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
   }, [gameId, curId]);
 
   const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
-  // The game reports the enemies on the player's map: the pack's starting positions then step aside.
+  // The game reports the enemies and NPCs on the player's map: the pack's static markers then step aside.
   const liveHere = !!map && !!loc && loc.map_id === map.id && Array.isArray(loc.actors);
 
   const all = useMemo<Pt[]>(() => {
     if (!map) return [];
-    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag).filter((p) => !(liveHere && p.kind === "enemy"));
+    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag).filter((p) => !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
     for (const m of milestoneViews(data.catalogue, data.state)) {
       if (m.marker && (m.marker.map_id ?? map.id) === map.id) {
         out.push({ key: `ms:${m.id}`, x: m.marker.x, y: m.marker.y, title: milestoneTitle(m), done: m.done, focusId: m.id });
       }
     }
-    return out;
-  }, [map, data.catalogue, data.state.milestones, fetched, flag, liveHere]);
+    return spoilers ? out : out.map(redact);
+  }, [map, data.catalogue, data.state.milestones, fetched, flag, liveHere, spoilers]);
 
   const t = map?.transform;
   const actors = useMemo<ActorPin[]>(() => {
-    if (!liveHere || !loc?.actors) return [];
+    if (!liveHere || !loc?.actors || !map) return [];
+    // Live actor ids are script object ids; the static markers carry their names.
+    const names = new Map<string, string>();
+    for (const p of packPoints(map, fetched.id === map.id ? fetched.list : []))
+      if (p.objectId !== undefined && (p.kind === "npc" || p.kind === "enemy")) names.set(`${p.kind}:${p.objectId}`, p.title);
     return loc.actors
       .filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y))
       .map((a) => ({
@@ -563,9 +599,9 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
         y: t ? t.sz * a.y + t.oz : a.y,
         angle: typeof a.heading === "number" && Number.isFinite(a.heading) ? pinAngle(a.heading, t) : null,
         kind: a.kind ?? "enemy",
-        label: a.label,
+        label: (a.kind ?? "enemy") === "npc" || spoilers ? (a.label ?? names.get(`${a.kind ?? "enemy"}:${a.id}`)) : undefined,
       }));
-  }, [liveHere, loc?.actors, t]);
+  }, [liveHere, loc?.actors, t, spoilers, map, fetched]);
 
   // Chip counts; "opened/total" over the markers that carry a flag once the game reports flags.
   const kinds = useMemo(() => {
@@ -583,6 +619,10 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
   }, [all, actors]);
   const points = useMemo(() => all.filter((p) => !p.kind || !hidden.includes(p.kind)), [all, hidden]);
   const shownActors = useMemo(() => actors.filter((a) => !hidden.includes(a.kind)), [actors, hidden]);
+  const toggleSpoilers = (on: boolean) => {
+    setSpoilers(on);
+    saveSpoilers(on);
+  };
   const toggle = (k: string) => {
     const next = hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k];
     setHidden(next);
@@ -641,6 +681,10 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
           ))}
         </div>
       )}
+      <label class="spoiler-check">
+        <input type="checkbox" checked={spoilers} onChange={(e) => toggleSpoilers((e.target as HTMLInputElement).checked)} />
+        Spoilers
+      </label>
       <MapCanvas
         key={map.id}
         map={map}

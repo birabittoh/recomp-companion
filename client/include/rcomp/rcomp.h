@@ -132,7 +132,7 @@ RCOMP_API int rcomp_set_location_heading(const char* map_id, double x, double y,
 /* Other moving things on the same map (ABI minor 5), in the location's (x, y)
    space; id is unique per actor (max 32 chars), kind e.g. "enemy". Replaces the
    whole list (count 0 means "none here"; never calling it means "not reported"),
-   at most 32 are kept, strings are copied. Never
+   at most 96 are kept, strings are copied. Never
    blocks, no I/O. Streamed with the live location. */
 typedef struct {
   const char* id;

@@ -185,7 +185,7 @@ export function parseLocation(l: unknown, t: number): Loc {
   };
 }
 
-const MAX_ACTORS = 32;
+const MAX_ACTORS = 96;
 const MAX_FLAG_BYTES = 4096;
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 

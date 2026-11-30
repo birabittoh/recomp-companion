@@ -74,9 +74,9 @@ test("actors are validated, capped, stored and replaced by the next sample", asy
   assert.equal((await post({ map_id: "w", x: 0, y: 0, actors })).status, 200);
   assert.deepEqual((await loc()).actors, actors);
 
-  const many = Array.from({ length: 40 }, (_, i) => ({ id: String(i), x: i, y: i }));
+  const many = Array.from({ length: 100 }, (_, i) => ({ id: String(i), x: i, y: i }));
   await post({ map_id: "w", x: 0, y: 0, actors: many });
-  assert.equal((await loc()).actors.length, 32);
+  assert.equal((await loc()).actors.length, 96);
 
   for (const bad of [{ id: "", x: 1, y: 1 }, { id: "a", x: "1", y: 1 }, { id: "a", x: 1, y: null }, { id: "x".repeat(33), x: 1, y: 1 }, { id: "a", x: 1, y: 1, heading: "n" }, 5]) {
     assert.equal((await post({ map_id: "w", x: 0, y: 0, actors: [bad] })).status, 400);

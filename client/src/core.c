@@ -112,7 +112,7 @@ typedef struct {
 } stat_st;
 typedef struct { int unlocked; int64_t at; } ach_v;
 typedef struct { char id[65]; ach_v cur, ack; int ack_valid; } ach_st;
-#define RC_MAX_ACTORS 32
+#define RC_MAX_ACTORS 96
 #define RC_MAX_FLAG_BYTES 4096
 typedef struct { char id[33]; double x, y, heading; int has_heading; char kind[17]; char label[65]; } act_v;
 typedef struct {

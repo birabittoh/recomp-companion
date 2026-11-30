@@ -81,7 +81,7 @@ counts as a change. Mods resolve it as the optional `set_location_heading`
 other moving things on the location's map (`rcomp_actor`: `id`, `x`, `y`,
 `heading` with `has_heading`, `kind`, `label`; strings are copied, `kind` and
 `label` may be NULL). Count 0 means "none here"; never calling it means "not
-reported", which the PWA tells apart. At most 32 are kept; a missing or over
+reported", which the PWA tells apart. At most 96 are kept; a missing or over
 long id or a non finite number is `RCOMP_ERR_ARG`. It follows the live
 location rules: copy under a short lock, no I/O, never blocks; a change marks
 the live sample dirty and goes into the next `/device/live` body and the sync

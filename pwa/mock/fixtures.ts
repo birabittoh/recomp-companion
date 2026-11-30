@@ -92,7 +92,7 @@ export const mapMarkers: Record<string, Marker[]> = {
   forte: [
     { id: "c1", kind: "chest", flag: 515, title: "Old chest", detail: "Contains: Healing Herb x3", x: 300, y: 300 },
     { id: "c2", kind: "chest", flag: 516, title: "Hidden chest", detail: "Contains: Silver Ring", x: 1350, y: 250 },
-    { id: "n1", kind: "npc", title: "Baker", detail: "Sells bread at dawn.", x: 700, y: 700 },
+    { id: "n1", kind: "npc", object_id: 91, title: "Baker", detail: "Sells bread at dawn.", x: 700, y: 700 },
     { id: "n2", kind: "npc", title: "Old sailor", x: 900, y: 880 },
     { id: "s1", kind: "save", title: "Village save point", x: 800, y: 600 },
     { id: "sh1", kind: "shop", title: "General store", detail: "Potions, herbs, rope.", x: 1100, y: 520 },

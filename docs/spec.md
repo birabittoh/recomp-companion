@@ -54,9 +54,9 @@ docs/       this spec, protocol.md, integration guides
   400 and drops it for label-only locations.
 * **Actors**: optional `location.actors: [{id, x, y, heading?, kind?, label?}]`,
   other moving things on the same map in the location's own `(x, y)` space and
-  with the same heading rule (the game sends enemies with `kind: "enemy"`).
+  with the same heading rule (the game sends enemies with `kind: "enemy"` and NPCs with `kind: "npc"`).
   `id` is a string of 1 to 32 chars, unique per actor and stable while it
-  exists; `kind` is cut to 16 chars, `label` to 64. At most 32 entries are
+  exists; `kind` is cut to 16 chars, `label` to 64. At most 96 entries are
   kept (the rest are dropped); a non finite number, a missing id or a wrong
   type is a 400. Absent means the game does not report actors; `[]` means none
   on this map. They travel with every location, in the live stream and in the

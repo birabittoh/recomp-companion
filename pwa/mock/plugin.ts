@@ -141,7 +141,7 @@ export function mockPlugin(): Plugin {
             const e = (id: number, cx: number, cz: number, r: number, k: number) => ({
               id: String(id), kind: "enemy", x: Math.round(cx + r * Math.cos(k * a)), y: Math.round(cz + r * Math.sin(k * a)), heading: -k * a + Math.PI / 2,
             });
-            state.location = { ...state.location, x: Math.round(150 * Math.cos(a)), y: Math.round(150 * Math.sin(a)), heading: -a, actors: [e(41, 100, -120, 60, 2), e(43, -120, 80, 40, -1.5)] };
+            state.location = { ...state.location, x: Math.round(150 * Math.cos(a)), y: Math.round(150 * Math.sin(a)), heading: -a, actors: [e(41, 100, -120, 60, 2), e(43, -120, 80, 40, -1.5), { id: "91", kind: "npc", x: 40, y: 60, heading: 1 }] };
           }
           return send(res, 200, { ok: true, pack, catalogue: { ...redact(url.searchParams.get("spoilers") === "1" || spoilers), labels: { areas: AREAS } }, state, presence: presence(), summary: summary() });
         }
