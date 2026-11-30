@@ -187,7 +187,6 @@ const ja: Record<string, string> = {
   "Showing {name}": "表示中：{name}",
   "Something went wrong ({code}).": "問題が発生しました（{code}）。",
   "Spoilers shown": "ネタバレ表示中",
-  "Spoilers": "ネタバレ",
   "Start your game, open its companion menu and scan the QR code or enter the pairing code below.": "ゲームを起動してコンパニオンメニューを開き、QRコードを読み取るか、下にペアリングコードを入力してください。",
   "Stats": "統計",
   "Take screenshot": "スクリーンショットを撮る",

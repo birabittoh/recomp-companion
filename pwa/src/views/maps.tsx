@@ -3,6 +3,7 @@ import { packUrl } from "../api";
 import { milestoneMarkers, milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
 import { t } from "../i18n";
+import { SpoilerToggle } from "../ui";
 import { pt } from "../packstrings";
 import type { GameData, GameMap, Marker } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
@@ -80,22 +81,6 @@ const loadHidden = (): string[] => {
 const saveHidden = (v: string[]) => {
   try {
     localStorage.setItem(HIDDEN_KEY, JSON.stringify(v));
-  } catch {
-    // storage can be blocked; the choice then lasts for the session only
-  }
-};
-
-const SPOILERS_KEY = "rcomp.map.spoilers";
-const loadSpoilers = (): boolean => {
-  try {
-    return localStorage.getItem(SPOILERS_KEY) === "1";
-  } catch {
-    return false;
-  }
-};
-const saveSpoilers = (v: boolean) => {
-  try {
-    localStorage.setItem(SPOILERS_KEY, v ? "1" : "0");
   } catch {
     // storage can be blocked; the choice then lasts for the session only
   }
@@ -571,7 +556,7 @@ function MapPicker(props: { maps: GameMap[]; current: GameMap; hereId: string | 
   );
 }
 
-export function MapsTab({ data, gameId, params }: { data: GameData; gameId: string; params: URLSearchParams }) {
+export function MapsTab({ data, gameId, params, spoilers, onSpoilers }: { data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
   const maps = data.pack?.maps ?? [];
   const variant = effectiveVariant(data);
   const loc = data.state.location ?? null;
@@ -582,7 +567,6 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
   const [dropFocus, setDropFocus] = useState(false);
   const [follow, setFollow] = useState(() => params.get("locate") === "1");
   const [hidden, setHidden] = useState<string[]>(loadHidden);
-  const [spoilers, setSpoilers] = useState(loadSpoilers);
   const [fetched, setFetched] = useState<{ id: string; list: Marker[] }>({ id: "", list: [] });
   useEffect(() => {
     if (requested) setMapId(requested);
@@ -669,10 +653,6 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
   }, [all, actors]);
   const points = useMemo(() => all.filter((p) => !p.kind || !hidden.includes(p.kind)), [all, hidden]);
   const shownActors = useMemo(() => actors.filter((a) => !hidden.includes(a.kind)), [actors, hidden]);
-  const toggleSpoilers = (on: boolean) => {
-    setSpoilers(on);
-    saveSpoilers(on);
-  };
   const toggle = (k: string) => {
     const next = hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k];
     setHidden(next);
@@ -742,10 +722,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
           ))}
         </div>
       )}
-      <label class="spoiler-check">
-        <input type="checkbox" checked={spoilers} onChange={(e) => toggleSpoilers((e.target as HTMLInputElement).checked)} />
-        {t("Spoilers")}
-      </label>
+      <div class="chips"><SpoilerToggle on={spoilers} onChange={onSpoilers} /></div>
       <MapCanvas
         key={map.id}
         map={map}

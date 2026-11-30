@@ -4,6 +4,7 @@ import { t } from "./i18n";
 import type { User } from "./types";
 import { formatDate, presenceLabel } from "./format";
 import { Icon } from "./icons";
+import { canGoBack } from "./router";
 
 export const Spinner = () => <div class="spinner" role="status" aria-label={t("Loading")} />;
 
@@ -76,7 +77,19 @@ export function TopBar(props: {
   return (
     <header class="top">
       {props.back && (
-        <a class="icon-btn" href={props.back} aria-label={t("Back")}><Icon name="back" /></a>
+        <a
+          class="icon-btn"
+          href={props.back}
+          aria-label={t("Back")}
+          onClick={(e) => {
+            if (!canGoBack() || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+            e.preventDefault();
+            e.stopPropagation();
+            history.back();
+          }}
+        >
+          <Icon name="back" />
+        </a>
       )}
       {props.icon && <img class="game-icon" src={props.icon} alt="" />}
       <div class="grow">
@@ -88,6 +101,20 @@ export function TopBar(props: {
       )}
     </header>
   );
+}
+
+/** Scrolls the element tagged data-focus=<id> into view and flags it for a moment; returns the flagged id. */
+export function useFlash(id: string | null | undefined): string | null {
+  const [on, setOn] = useState<string | null>(id ?? null);
+  useEffect(() => {
+    if (!id) return;
+    setOn(id);
+    const el = Array.from(document.querySelectorAll("[data-focus]")).find((e) => e.getAttribute("data-focus") === id);
+    el?.scrollIntoView?.({ block: "center" });
+    const h = setTimeout(() => setOn(null), 2500);
+    return () => clearTimeout(h);
+  }, [id]);
+  return id && on === id ? id : null;
 }
 
 export function SpoilerToggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {

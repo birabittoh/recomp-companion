@@ -4,14 +4,14 @@ import type { MilestoneView } from "../catalogue";
 import { communityLine } from "../community";
 import { t } from "../i18n";
 import type { Aggregate, GameData } from "../types";
-import { Bar, Check, CommunityNote, SpoilerToggle } from "../ui";
+import { Bar, Check, CommunityNote, SpoilerToggle, useFlash } from "../ui";
 
 type Filter = "all" | "left" | "done";
 
-export function MilestoneItem({ m, mapHref, pct }: { m: MilestoneView; mapHref?: string; pct?: number }) {
+export function MilestoneItem({ m, mapHref, pct, flash }: { m: MilestoneView; mapHref?: string; pct?: number; flash?: boolean }) {
   const c = counter(m);
   return (
-    <div class={`item${m.done ? " done" : ""}${m.hidden ? " secret" : ""}`}>
+    <div class={`item${m.done ? " done" : ""}${m.hidden ? " secret" : ""}${flash ? " flash" : ""}`} data-focus={m.id}>
       <span class="check">{m.done && <Check />}</span>
       <div class="body">
         <div class="title">{milestoneTitle(m)}{m.secret && !m.hidden && <span class="badge">{t("Secret")}</span>}</div>
@@ -29,9 +29,10 @@ export function MilestoneItem({ m, mapHref, pct }: { m: MilestoneView; mapHref?:
   );
 }
 
-export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, category }: {
-  category?: string | null; data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; agg: Aggregate | null }) {
+export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, category, focus }: {
+  category?: string | null; focus?: string | null; data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; agg: Aggregate | null }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const flash = useFlash(focus);
   const views = milestoneViews(data.catalogue, data.state);
   const scoped = category ? views.filter((v) => v.category === category) : views;
   const total = milestoneProgress(scoped);
@@ -73,7 +74,7 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, categor
             </summary>
             <div class="list">
               {g.items.map((m) => (
-                <MilestoneItem m={m} key={m.id} mapHref={mapOf(m)} pct={agg?.available ? agg.milestones?.[m.id] : undefined} />
+                <MilestoneItem m={m} key={m.id} flash={flash === m.id} mapHref={mapOf(m)} pct={agg?.available ? agg.milestones?.[m.id] : undefined} />
               ))}
             </div>
           </details>

@@ -1,10 +1,10 @@
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { packUrl } from "../api";
 import { type EquipFilter, type Possession, groupEntries, groupOwners, heldIds, isDone, matchesFilter, possession } from "../equipment";
 import { flagReader } from "../flags";
 import { t } from "../i18n";
 import type { EquipmentSource, GameData } from "../types";
-import { Check, SpoilerToggle } from "../ui";
+import { Check, SpoilerToggle, useFlash } from "../ui";
 
 const KIND_TEXT: Record<string, () => string> = {
   chest: () => t("Chest"),
@@ -69,12 +69,22 @@ function Sources({ sources, gameId, maps, flag }: { sources: EquipmentSource[]; 
   );
 }
 
-export function EquipmentView({ data, gameId, spoilers, onSpoilers }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
+export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; focus?: string | null }) {
   const eq = data.pack?.equipment;
-  const [group, setGroup] = useState<string | null>(null);
+  const target = focus ? eq?.entries.find((e) => e.id === focus) : undefined;
+  const [group, setGroup] = useState<string | null>(target?.group ?? null);
+  const flash = useFlash(target ? focus : null);
   const [filter, setFilter] = useState<EquipFilter>("all");
   const [owner, setOwner] = useState<string | null>(null);
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<Set<string>>(() => new Set(target ? [target.id] : []));
+  // Another focus link while the page is up: show the item's group and open it.
+  useEffect(() => {
+    if (!target) return;
+    setGroup(target.group);
+    setOwner(null);
+    setFilter("all");
+    setOpen((o) => new Set(o).add(target.id));
+  }, [focus]);
   const held = useMemo(() => heldIds(data.state), [data.state.inventory]);
   const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
   if (!eq?.entries.length) return <div class="empty">{t("Nothing here.")}</div>;
@@ -136,7 +146,7 @@ export function EquipmentView({ data, gameId, spoilers, onSpoilers }: { data: Ga
           const expanded = open.has(e.id);
           const count = data.state.inventory?.items?.[e.id];
           return (
-            <div class={`item${isDone(p) ? " done" : ""}`} key={e.id}>
+            <div class={`item${isDone(p) ? " done" : ""}${flash === e.id ? " flash" : ""}`} data-focus={e.id} key={e.id}>
               <Tick p={p} />
               <div class="body">
                 <button class="equip-head" aria-expanded={expanded} onClick={() => toggle(e.id)}>

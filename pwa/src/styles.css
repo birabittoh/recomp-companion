@@ -182,8 +182,10 @@ img { max-width: 100%; }
 .map-card .detail { margin: 4px 0 6px; white-space: pre-wrap; font-size: 0.92rem; }
 .map-card .btn { margin-top: 6px; }
 .chips.kinds { padding-top: 0; }
-.spoiler-check { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin: 0 4px 8px; font-size: 0.85rem; color: var(--muted); cursor: pointer; }
-.spoiler-check input { width: 18px; height: 18px; margin: 0; }
+@keyframes flash { from { background: rgba(255, 200, 80, 0.35); } to { background: var(--surface); } }
+.item.flash { animation: flash 2.5s ease-out; }
+a.held { text-decoration: none; }
+a.equip-link { color: inherit; text-decoration: none; }
 .chip.kind { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 0.85rem; }
 .chip.kind svg { width: 16px; height: 16px; color: var(--kc); }
 .chip.kind[aria-pressed="false"] { opacity: 0.5; }

@@ -58,7 +58,9 @@ function Dot({ s }: { s: Standing }) {
   return <span class={`standing s-${s}`} role="img" aria-label={STANDING_TEXT[s]()} title={STANDING_TEXT[s]()} />;
 }
 
-function Rewards({ e, ch, flag, held, titleOf, gameId }: { e: ChallengeEntry; ch: Challenges; flag: Flag; held: Held; titleOf: (id: string) => string; gameId: string }) {
+type Reward = ChallengeEntry["rewards"][number];
+
+function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref, gearHref }: { e: ChallengeEntry; ch: Challenges; flag: Flag; held: Held; titleOf: (id: string) => string; gameId: string; pieceHref: (id: string) => string | undefined; gearHref: (e: ChallengeEntry, r: Reward) => string | undefined }) {
   const best = Math.min(...e.rewards.map((r) => r.tier));
   const rewards = [...e.rewards].sort((a, b) => a.tier - b.tier);
   return (
@@ -69,20 +71,37 @@ function Rewards({ e, ch, flag, held, titleOf, gameId }: { e: ChallengeEntry; ch
           <div class={`reward${got ? " done" : ""}`} key={i}>
             <div class="row">
               <span class="check small">{got && <Check />}</span>
-              {r.icon && <img class="item-icon" src={packUrl(gameId, r.icon)} alt="" width={24} height={24} loading="lazy" />}
-              <span class="grow">
-                {r.milestone ? titleOf(r.milestone) : r.title}
-                {r.tier === best && <span class="badge">{t("Best result")}</span>}
-              </span>
+              {(() => {
+                const href = gearHref(e, r);
+                const body = (
+                  <>
+                    {r.icon && <img class="item-icon" src={packUrl(gameId, r.icon)} alt="" width={24} height={24} loading="lazy" />}{" "}
+                    {r.milestone ? titleOf(r.milestone) : r.title}
+                  </>
+                );
+                return (
+                  <span class="grow">
+                    {href ? <a class="equip-link" href={href}>{body}</a> : body}
+                    {r.tier === best && <span class="badge">{t("Best result")}</span>}
+                  </span>
+                );
+              })()}
             </div>
             {r.instead && <div class="muted small">{t("{name} if you already have it", { name: r.instead })}</div>}
             {r.items.length > 0 && (
               <div class="held-items" aria-label={ch.items_title ?? t("Earned with")}>
                 {r.items.map((id) => {
                   const h = held(id);
-                  return (
-                    <span key={id} class={`held${h === false ? " missing" : ""}`} title={titleOf(id)}>
-                      {ch.labels?.[id] ?? titleOf(id)}
+                  const href = pieceHref(id);
+                  const cls = `held${h === false ? " missing" : ""}`;
+                  const text = ch.labels?.[id] ?? titleOf(id);
+                  return href ? (
+                    <a key={id} class={cls} href={href} title={titleOf(id)}>
+                      {text}
+                    </a>
+                  ) : (
+                    <span key={id} class={cls} title={titleOf(id)}>
+                      {text}
                     </span>
                   );
                 })}
@@ -114,6 +133,18 @@ export function ChallengesView({ data, gameId, spoilers, onSpoilers }: { data: G
     done: () => t("Done {n}", { n: count("done") }),
   };
   const base = `/games/${encodeURIComponent(gameId)}`;
+  const cats = new Map(data.catalogue.milestones.map((m) => [m.id, m.category]));
+  const pieceHref = (id: string) => {
+    if (!cats.has(id)) return undefined;
+    const cat = cats.get(id);
+    return `${base}/goals?${cat ? `category=${encodeURIComponent(cat)}&` : ""}focus=${encodeURIComponent(id)}`;
+  };
+  const gear = data.pack?.equipment?.entries ?? [];
+  const gearHref = (e: ChallengeEntry, r: Reward) => {
+    if (r.milestone || typeof r.flag !== "number") return undefined;
+    const hit = gear.find((g) => g.sources?.some((s) => s.kind === "session" && s.challenge === e.id && s.flag === r.flag));
+    return hit ? `${base}/equipment?focus=${encodeURIComponent(hit.id)}` : undefined;
+  };
 
   return (
     <div>
@@ -145,7 +176,7 @@ export function ChallengesView({ data, gameId, spoilers, onSpoilers }: { data: G
                   {s && <Dot s={s} />} {e.title}
                 </div>
                 {e.subtitle && <div class="muted small">{e.subtitle}</div>}
-                {spoilers && <Rewards e={e} ch={ch} flag={flag} held={held} titleOf={titleOf} gameId={gameId} />}
+                {spoilers && <Rewards e={e} ch={ch} flag={flag} held={held} titleOf={titleOf} gameId={gameId} pieceHref={pieceHref} gearHref={gearHref} />}
               </div>
               {mk && (
                 <a class="chip" style={{ minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" }} href={`${base}/map?map=${encodeURIComponent(mk.map_id!)}&focus=${encodeURIComponent(e.id)}`}>

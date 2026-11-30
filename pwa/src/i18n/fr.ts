@@ -187,7 +187,6 @@ const fr: Record<string, string> = {
   "Showing {name}": "Affichage : {name}",
   "Something went wrong ({code}).": "Un problème est survenu ({code}).",
   "Spoilers shown": "Spoilers affichés",
-  "Spoilers": "Spoilers",
   "Start your game, open its companion menu and scan the QR code or enter the pairing code below.": "Lancez votre jeu, ouvrez son menu compagnon et scannez le code QR, ou saisissez ci-dessous le code d'association.",
   "Stats": "Statistiques",
   "Take screenshot": "Prendre une capture",

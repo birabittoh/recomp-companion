@@ -19,9 +19,14 @@ export function parseRoute(path: string, search: string): Route {
 
 const EVT = "rcomp:navigate";
 
+const depth = (): number => (history.state as { depth?: number } | null)?.depth ?? 0;
+
+/** True when the previous history entry is a page of this app. */
+export const canGoBack = (): boolean => depth() > 0;
+
 export function navigate(to: string, replace = false): void {
-  if (replace) history.replaceState(null, "", to);
-  else history.pushState(null, "", to);
+  if (replace) history.replaceState({ depth: depth() }, "", to);
+  else history.pushState({ depth: depth() + 1 }, "", to);
   window.dispatchEvent(new Event(EVT));
   window.scrollTo(0, 0);
 }

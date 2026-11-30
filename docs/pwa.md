@@ -236,9 +236,8 @@ marker with a `flag` whose bit is set gets a check badge and "Opened" (chests)
 or "Found" in its card; a filter chip over markers with flags reads
 "Chests 3/7". A flag outside the range the game sent is unknown, not unset.
 
-Spoilers: a "Spoilers" checkbox above the map, off by default and kept per
-device in localStorage (`rcomp.map.spoilers`), separate from the account
-setting. Off, chests, shops, interactables and enemies read as their kind
+Spoilers: a "Spoilers" chip above the map, the same one every page has; they
+all toggle the single account setting. Off, chests, shops, interactables and enemies read as their kind
 ("Chest", "Enemy", ...) with no detail text and milestone markers read
 "Milestone". NPCs always show their name, whatever the checkbox says; the pack
 never carries their dialogue. Passages and save points keep their text, since
@@ -324,3 +323,9 @@ entry's marker with `?focus=`. Filter chips split entries into Left (no reward
 flag set), Partial (some) and Done (all). With spoilers on, each reward shows its tick, its
 name and the items that earn it, greyed when not held. The view and its tile are
 hidden when the pack has no entries.
+
+Navigation: the top bar back button goes back one history entry when the app has
+one (the router counts in app entries in `history.state.depth`), and to the
+parent page otherwise. `?focus=<id>` on `/goals` and `/equipment` scrolls to
+that milestone or item and flashes it; on `/equipment` it also opens the item.
+Score piece numbers and equipment rewards in Challenges link there.
