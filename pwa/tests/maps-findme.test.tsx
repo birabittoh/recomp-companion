@@ -24,12 +24,12 @@ afterEach(() => {
 
 describe("Find me on any map", () => {
   it("shows on a map the player is not on", () => {
-    render(<MapsTab data={data({ map_id: "b", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} />);
+    render(<MapsTab data={data({ map_id: "b", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} online />);
     expect(screen.getByRole("button", { name: "Find me" })).toBeTruthy();
   });
 
   it("jumps to the player's map and follows", () => {
-    const { container } = render(<MapsTab data={data({ map_id: "b", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} />);
+    const { container } = render(<MapsTab data={data({ map_id: "b", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} online />);
     expect(container.querySelector(".pin")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Find me" }));
     expect(container.querySelector(".pin")).toBeTruthy();
@@ -38,22 +38,28 @@ describe("Find me on any map", () => {
   });
 
   it("stays on the chosen map until pressed", () => {
-    const { container } = render(<MapsTab data={data({ map_id: "b", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} />);
+    const { container } = render(<MapsTab data={data({ map_id: "b", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} online />);
     expect(container.querySelector("img")!.getAttribute("alt")).toBe("Alpha");
     expect(screen.getByRole("button", { name: "Find me" }).getAttribute("aria-pressed")).toBe("false");
   });
 
   it("is hidden without a location or on an unmapped one", () => {
-    const { rerender } = render(<MapsTab data={data(undefined)} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} />);
+    const { rerender } = render(<MapsTab data={data(undefined)} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} online />);
     expect(screen.queryByRole("button", { name: "Find me" })).toBeNull();
-    rerender(<MapsTab data={data({ map_id: "zzz", x: 1, y: 1 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} />);
+    rerender(<MapsTab data={data({ map_id: "zzz", x: 1, y: 1 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} online />);
     expect(screen.queryByRole("button", { name: "Find me" })).toBeNull();
   });
 
   it("still works on the player's own map", () => {
-    render(<MapsTab data={data({ map_id: "a", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} />);
+    render(<MapsTab data={data({ map_id: "a", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} online />);
     const b = screen.getByRole("button", { name: "Find me" });
     fireEvent.click(b);
     expect(b.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("draws no pin and no Find me while the game is offline", () => {
+    const { container } = render(<MapsTab data={data({ map_id: "a", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} onSpoilers={() => {}} online={false} />);
+    expect(container.querySelector(".pin")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Find me" })).toBeNull();
   });
 });

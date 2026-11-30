@@ -556,12 +556,14 @@ function MapPicker(props: { maps: GameMap[]; current: GameMap; hereId: string | 
   );
 }
 
-export function MapsTab({ data, gameId, params, spoilers, onSpoilers }: { data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
+export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: { data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; onSpoilers: (v: boolean) => void; online: boolean }) {
   const maps = data.pack?.maps ?? [];
   const variant = effectiveVariant(data);
-  const loc = data.state.location ?? null;
+  const lastLoc = data.state.location ?? null;
+  // The cached location outlives the game: only a live one draws a pin.
+  const loc = online ? lastLoc : null;
   const requested = params.get("map");
-  const [mapId, setMapId] = useState(() => requested ?? (loc && maps.some((m) => m.id === loc.map_id) ? loc.map_id : maps[0]?.id));
+  const [mapId, setMapId] = useState(() => requested ?? (lastLoc && maps.some((m) => m.id === lastLoc.map_id) ? lastLoc.map_id : maps[0]?.id));
   const [arrive, setArrive] = useState<string | null>(null);
   // Set once Find me jumps maps, so a ?focus= marker does not out-rank the player framing.
   const [dropFocus, setDropFocus] = useState(false);
