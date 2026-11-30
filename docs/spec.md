@@ -458,7 +458,7 @@ is matched to `state.inventory` by its `id`.
   display names of the characters that can use it, `order` sorts, `icon` is a
   pack relative image.
 * A source has a `kind` (an id; the PWA knows `chest`, `hidden`, `unison`,
-  `session`, `shop`, `give` and `start`, and shows any other as its raw name), a
+  `session`, `shop`, `give`, `drop` and `start`, and shows any other as its raw name), a
   `title`, an optional `flag` (the game flag set once that source was looted)
   and optional `markers` (`map_id`, `x`, `y` in map pixels, like §4.1). A
   `challenge` is the id of a challenges entry (§4.3), for a session reward.

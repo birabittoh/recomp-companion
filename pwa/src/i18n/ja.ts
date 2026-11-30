@@ -236,6 +236,7 @@ const ja: Record<string, string> = {
   "Mysterious Unison": "ミステリアスユニゾン",
   "Session reward": "セッション報酬",
   "Gift": "もらえる物",
+  "Enemy drop": "敵のドロップ",
   "Starting gear": "初期装備",
   "Character": "キャラクター",
   "Everyone": "全員",

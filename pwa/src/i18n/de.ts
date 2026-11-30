@@ -236,6 +236,7 @@ const de: Record<string, string> = {
   "Mysterious Unison": "Geheimnisvolles Unisono",
   "Session reward": "Sessionbelohnung",
   "Gift": "Geschenk",
+  "Enemy drop": "Gegnerbeute",
   "Starting gear": "Startausrüstung",
   "Character": "Charakter",
   "Everyone": "Alle",

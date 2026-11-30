@@ -13,6 +13,7 @@ const KIND_TEXT: Record<string, () => string> = {
   session: () => t("Session reward"),
   shop: () => t("Shop"),
   give: () => t("Gift"),
+  drop: () => t("Enemy drop"),
   start: () => t("Starting gear"),
 };
 const kindText = (k: string) => KIND_TEXT[k]?.() ?? k;
