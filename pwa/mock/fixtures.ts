@@ -171,7 +171,7 @@ export const initialState = (): GameState => {
     milestones: ms,
     stats: { play_time: 41 * 3600 + 12 * 60 + 9, gold: 128450, steps: 482130, area_time: { "first/hearth": 9000, "first/glass": 22000, "first/harbour": 15000, "first/moss": 6000, "first/tide": 4000, "first/clock": 2500, "encore/hearth": 3600, "encore/glass": 1800 }, battles: 312, accuracy: 87.35, luck: 1.618 },
     achievements: { "1": { unlocked: true, at: 1764000100 }, "2": { unlocked: true, at: 1764100100 }, "3": { unlocked: true, at: 1764200100 }, "m1": { unlocked: true, at: 1764250000 } },
-    location: { map_id: "forte", x: -120, y: 80, label: "Forte Village" },
+    location: { map_id: "forte", x: 150, y: 0, heading: 0, label: "Forte Village" },
     session: { playing: true, label: "Chapter 4" },
   };
 };

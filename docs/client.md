@@ -36,6 +36,7 @@ rcomp_define_milestone("ch1_clear", "Chapter 1", "", "story", 0, 0, 10);
 rcomp_set_stat_i64("play_time", seconds);   // cheap; only changes are sent
 rcomp_set_milestone("ch1_clear", 1, 0);
 rcomp_set_location("", 0, 0, "Forte Village");   // map_id "" or NULL: label only
+rcomp_set_location_heading("forte", x, z, yaw, "Forte Village"); // plus a facing
 ```
 
 Definitions are sent on full syncs only, so define everything before pairing or
@@ -64,9 +65,25 @@ on the worker. Limits: 1 auto shot per 30 s, 1 manual per 5 s (`RCOMP_ERR_RATE`)
 the sync reply may lower `max_bytes` and `max_dim`; `auto_left`/`manual_left` are
 informational (the server evicts the oldest instead of refusing).
 
+### Location heading (ABI minor 3)
+
+`rcomp_set_location_heading(map_id, x, y, heading, label)` is
+`rcomp_set_location` plus a facing in radians, the direction `(sin h, cos h)`
+in the `(x, y)` space of the location (`RCOMP_ERR_ARG` if not finite).
+`rcomp_set_location` means "no heading" and clears an earlier one. The
+heading goes out in the sync `location` object, and a change of heading alone
+counts as a change. Mods resolve it as the optional `set_location_heading`
+(NULL on an older host).
+
+Latency of a moving pin: a changed location marks the state dirty and the worker
+syncs it on the next sync slot, 15 s apart normally and 3 s apart while the
+server reports `live` (a viewer is watching). Call it as often as the host
+polls; unchanged values cost nothing, so only throttle by a sensible move or
+turn threshold.
+
 ### Presence, requests and screenshot variants (ABI 1.1)
 
-`RCOMP_ABI_MINOR` is 1 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
+`RCOMP_ABI_MINOR` is 3 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
 because every addition is a new function. The worker pings
 `/api/v1/device/ping` every `next_ping_in` seconds from the last ping or sync
 reply (30 by default, 3 while `live`); a sync reply counts as a heartbeat, so a

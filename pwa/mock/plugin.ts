@@ -134,6 +134,11 @@ export function mockPlugin(): Plugin {
         if (p === "/api/v1/games") return send(res, 200, [summary()]);
         if (p === `/api/v1/games/${GAME_ID}`) {
           state.stats!.play_time = 41 * 3600 + 12 * 60 + 9 + Math.floor((Date.now() - started) / 1000);
+          // The player walks a circle in Forte Village (30 s a lap), heading along the path.
+          if (state.location?.map_id === "forte") {
+            const a = ((Date.now() - started) / 30000) * 2 * Math.PI;
+            state.location = { ...state.location, x: Math.round(150 * Math.cos(a)), y: Math.round(150 * Math.sin(a)), heading: -a };
+          }
           return send(res, 200, { ok: true, pack, catalogue: { ...redact(url.searchParams.get("spoilers") === "1" || spoilers), labels: { areas: AREAS } }, state, presence: presence(), summary: summary() });
         }
         if (p === `/api/v1/games/${GAME_ID}/screenshots`) return send(res, 200, { ok: true, screenshots: shots, quota: quota() });

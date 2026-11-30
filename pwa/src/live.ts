@@ -1,4 +1,5 @@
-export const LIVE_MS = 5_000;
+// Matches the 3 s fast cadence the server hands the game while someone watches.
+export const LIVE_MS = 3_000;
 export const IDLE_MS = 60_000;
 
 /**

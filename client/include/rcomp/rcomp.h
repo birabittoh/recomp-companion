@@ -15,7 +15,7 @@ extern "C" {
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. */
-#define RCOMP_ABI_MINOR 2
+#define RCOMP_ABI_MINOR 3
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -115,6 +115,9 @@ RCOMP_API int rcomp_add_stat_i64(const char* id, int64_t delta);
 RCOMP_API int rcomp_set_achievement(const char* id, int unlocked, int64_t unlocked_at); /* 0: now */
 /* map_id NULL or "": label-only location (games without maps). */
 RCOMP_API int rcomp_set_location(const char* map_id, double x, double y, const char* label);
+/* Same, plus a facing in radians: direction (sin h, cos h) in the (x, y) space
+   of the location. Must be finite. rcomp_set_location means "no heading". */
+RCOMP_API int rcomp_set_location_heading(const char* map_id, double x, double y, double heading, const char* label);
 RCOMP_API int rcomp_set_session_label(const char* label);
 
 /* screenshots: capture must happen on the host's render thread, so the host

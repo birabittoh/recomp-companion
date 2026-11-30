@@ -110,7 +110,7 @@ typedef struct {
 } stat_st;
 typedef struct { int unlocked; int64_t at; } ach_v;
 typedef struct { char id[65]; ach_v cur, ack; int ack_valid; } ach_st;
-typedef struct { char map_id[65]; double x, y; char label[129]; } loc_v;
+typedef struct { char map_id[65]; double x, y; int has_heading; double heading; char label[129]; } loc_v;
 typedef struct { int playing; char label[129]; } sess_v;
 
 enum { ITEM_RAW, ITEM_ENCODING, ITEM_READY };
@@ -259,7 +259,8 @@ static int stat_eq(const stat_v* a, const stat_v* b) {
 }
 static int ach_eq(const ach_v* a, const ach_v* b) { return a->unlocked == b->unlocked && a->at == b->at; }
 static int loc_eq(const loc_v* a, const loc_v* b) {
-  return a->x == b->x && a->y == b->y && strcmp(a->map_id, b->map_id) == 0 && strcmp(a->label, b->label) == 0;
+  return a->x == b->x && a->y == b->y && a->has_heading == b->has_heading && (!a->has_heading || a->heading == b->heading) &&
+         strcmp(a->map_id, b->map_id) == 0 && strcmp(a->label, b->label) == 0;
 }
 static int sess_eq(const sess_v* a, const sess_v* b) { return a->playing == b->playing && strcmp(a->label, b->label) == 0; }
 
@@ -406,6 +407,10 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
       rc_buf_json_f64(b, v->x);
       rc_buf_puts(b, ",\"y\":");
       rc_buf_json_f64(b, v->y);
+      if (v->has_heading) {
+        rc_buf_puts(b, ",\"heading\":");
+        rc_buf_json_f64(b, v->heading);
+      }
       rc_buf_puts(b, ",\"label\":");
       rc_buf_json_str(b, v->label);
       rc_buf_putc(b, '}');
@@ -650,6 +655,8 @@ static void load_state(const rj* st) {
     cpy(G.loc.label, sizeof(G.loc.label), rj_str(grp, "label", ""));
     G.loc.x = rj_num(grp, "x", 0);
     G.loc.y = rj_num(grp, "y", 0);
+    G.loc.has_heading = rj_get(grp, "heading") != NULL;
+    G.loc.heading = rj_num(grp, "heading", 0);
     G.loc_set = G.loc_ack_valid = 1;
     G.loc_ack = G.loc;
   }
@@ -887,6 +894,10 @@ static void builtin_location(const char* id) {
     rc_buf_json_f64(&b, G.loc.x);
     rc_buf_puts(&b, ",\"y\":");
     rc_buf_json_f64(&b, G.loc.y);
+    if (G.loc.has_heading) {
+      rc_buf_puts(&b, ",\"heading\":");
+      rc_buf_json_f64(&b, G.loc.heading);
+    }
     rc_buf_puts(&b, ",\"label\":");
     rc_buf_json_str(&b, G.loc.label);
     rc_buf_putc(&b, '}');
@@ -1969,15 +1980,18 @@ int rcomp_set_achievement(const char* id, int unlocked, int64_t unlocked_at) {
   return RCOMP_OK;
 }
 
-int rcomp_set_location(const char* map_id, double x, double y, const char* label) {
+static int set_location_impl(const char* map_id, double x, double y, int has_heading, double heading, const char* label) {
   loc_v nv;
   /* NULL or "" map_id is a label-only location for games without maps. */
   if ((map_id && *map_id && !valid_id(map_id)) || !isfinite(x) || !isfinite(y)) return RCOMP_ERR_ARG;
+  if (has_heading && !isfinite(heading)) return RCOMP_ERR_ARG;
   memset(&nv, 0, sizeof(nv));
   cpy(nv.map_id, sizeof(nv.map_id), map_id);
   cpy(nv.label, sizeof(nv.label), label);
   nv.x = x;
   nv.y = y;
+  nv.has_heading = has_heading;
+  nv.heading = has_heading ? heading : 0;
   ENTER(RCOMP_ERR_STATE)
   if (!G.loc_set || !loc_eq(&nv, &G.loc)) {
     G.loc = nv;
@@ -1986,6 +2000,14 @@ int rcomp_set_location(const char* map_id, double x, double y, const char* label
   }
   rc_unlock(&MU);
   return RCOMP_OK;
+}
+
+int rcomp_set_location(const char* map_id, double x, double y, const char* label) {
+  return set_location_impl(map_id, x, y, 0, 0, label);
+}
+
+int rcomp_set_location_heading(const char* map_id, double x, double y, double heading, const char* label) {
+  return set_location_impl(map_id, x, y, 1, heading, label);
 }
 
 int rcomp_set_session_label(const char* label) {

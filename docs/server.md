@@ -76,7 +76,7 @@ bare array the server wraps it in the usual envelope:
 * `GET /api/v1/me` returns `{ok, user, settings: {spoilers}}`; `PATCH` takes
   `{settings: {spoilers: bool}}`. `DELETE /api/v1/me` erases the account.
 * `state` in the games reply: `milestones`, `stats` (plain numbers),
-  `achievements`, `location` (`{map_id, x, y, label?, updated_at}` or null;
+  `achievements`, `location` (`{map_id, x, y, heading?, label?, updated_at}` or null;
   an empty `map_id` means a label-only location), `session`.
 * `summary.percent` is `done / total` over milestones plus achievements, one
   decimal.

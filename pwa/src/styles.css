@@ -154,11 +154,17 @@ img { max-width: 100%; }
 .k-passage { --kc: #0e6f69; }
 .k-other { --kc: #5b5b66; }
 .marker.sel::after { content: ""; position: absolute; inset: 1px; border-radius: 50%; border: 2px solid var(--text); }
+/* The pin is a zero size anchor on the position; each part centres itself with
+   negative margins, so nothing depends on pseudo-element box sizing. */
 .pin { position: absolute; width: 0; height: 0; transform: scale(var(--inv, 1)); pointer-events: none; }
-.pin::before { content: ""; position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--primary) 50%, transparent); animation: ping 1.8s ease-out infinite; }
-.pin::after { content: ""; position: absolute; box-sizing: border-box; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); border: 3px solid #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 0.5); }
+.pin > * { position: absolute; left: 0; top: 0; box-sizing: border-box; }
+.pin-aura { width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; background: color-mix(in srgb, var(--primary) 50%, transparent); animation: ping 1.8s ease-out infinite; }
+.pin-dot { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--primary); border: 3px solid #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 0.5); }
+.pin-arrow { width: 28px; height: 28px; margin: -14px 0 0 -14px; overflow: visible; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.5)); }
+.pin-arrow path { fill: var(--primary); stroke: #fff; stroke-width: 2.4; stroke-linejoin: round; }
 @keyframes ping { to { transform: scale(2.4); opacity: 0; } }
 .map-ctl { position: absolute; right: 10px; top: 10px; display: grid; gap: 8px; }
+.map-ctl .icon-btn.on { background: var(--primary); color: #fff; border-color: var(--primary); }
 .map-ctl .icon-btn { background: color-mix(in srgb, var(--surface) 90%, transparent); border: 1px solid var(--line); box-shadow: 0 2px 10px rgb(0 0 0 / 0.3); }
 .map-card { position: absolute; left: 10px; right: 64px; bottom: 10px; padding: 10px 14px; border-radius: 14px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--line); }
 .map-card { max-height: 55%; overflow-y: auto; }

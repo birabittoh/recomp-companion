@@ -51,6 +51,23 @@ test("label-only location with an empty map_id", async () => {
   t.close();
 });
 
+test("location heading is stored, returned and validated", async () => {
+  const t = mk();
+  const cookie = await t.login();
+  const { token } = await t.pair(cookie);
+  const sync = (location: unknown) =>
+    t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "example", state: { location } } });
+  assert.equal((await sync({ map_id: "world", x: 1, y: 2, heading: 1.25 })).status, 200);
+  let g = (await t.call("GET", "/api/v1/games/example", { cookie })).json;
+  assert.equal(g.state.location.heading, 1.25);
+  assert.equal((await sync({ map_id: "world", x: 3, y: 2 })).status, 200);
+  g = (await t.call("GET", "/api/v1/games/example", { cookie })).json;
+  assert.equal("heading" in g.state.location, false);
+  assert.equal((await sync({ map_id: "world", x: 1, y: 2, heading: "north" })).status, 400);
+  assert.equal((await sync({ map_id: "world", x: 1, y: 2, heading: null })).status, 400);
+  t.close();
+});
+
 test("raw screenshot route sets ETag and private cache headers", async () => {
   const t = mk();
   const cookie = await t.login();

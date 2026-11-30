@@ -111,7 +111,7 @@ Nothing blocks the context menu, so long press works as well.
 * Presence (`presence` on the game, `online`/`playing` on the list) drives the
   "Playing now / Online / Last seen 3 h ago" pill on the games list and header.
 * While a game view is open and the page is visible, `src/live.ts` refetches
-  the game every 5 s if the game is online, else every 60 s; nothing runs while
+  the game every 3 s if the game is online, else every 60 s; nothing runs while
   the page is hidden, and it refreshes once on return.
 * `ask(gameId, type, params)` in `src/ask.ts` queues a request, polls every 1 s
   for up to 60 s and rejects with an `AskError` (`offline` on 409, `expired`,
@@ -183,9 +183,19 @@ opens a searchable sheet grouped by `group`. The default map is the one in
 and are cached per page. Marker `kind`s get a coloured icon and a filter
 chip with a count (hidden kinds persist in `localStorage`); a passage card
 with `dest` has a "Go to" button that switches map and frames the passage
-leading back. The player pin uses the map's `transform` when present. Field
+leading back. The player pin uses the map's `transform` when present. With a
+`heading` it is a triangle pointing the way the player faces (pixel direction
+`(sx*sin h, sz*cos h)`, see `src/pin.ts`), otherwise a dot. When the location
+changes on the same map the pin glides (and turns the short way round) from the
+old spot over the time since the previous update; the first show and a map change
+do not animate. The locate button centres on the player and follows each update
+until a pan, pinch, wheel or double click zoom turns it off (the button is
+highlighted while it is on, and `?locate=1` starts with it on). If the player
+moves to another map of the pack, the view switches with them when it was on
+their previous map or following; a map picked by hand is left alone. Field
 definitions are in spec.md, pack format. The mock serves forte, forte_inn,
-tide_keep, tide_vault and ember_gate to exercise all of it (`npm run dev:mock`).
+tide_keep, tide_vault and ember_gate to exercise all of it (`npm run dev:mock`);
+the mock player walks a circle in Forte Village with a heading.
 
 ## Adding a view
 

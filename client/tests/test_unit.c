@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -166,6 +167,24 @@ static void test_state_diff(void) {
   j = rj_parse(b.p, b.len);
   CHECK(j && rj_bool(j, "full", 1) == 0 && rj_get(j, "definitions") == NULL);
   CHECK(rj_get(j, "state") && rj_get(j, "state")->n == 0);
+  rj_free(j);
+  rc_buf_free(&b);
+
+  /* A heading goes out with the location, a non finite one is refused, and
+     the plain setter drops it again. */
+  CHECK(rcomp_set_location_heading("m", 1, 2, NAN, "Here") == RCOMP_ERR_ARG);
+  CHECK(rcomp_set_location_heading("m", 1, 2, 1.5, "Here") == RCOMP_OK);
+  rc_buf_init(&b);
+  CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+  j = rj_parse(b.p, b.len);
+  CHECK(j && rj_num(rj_get(rj_get(j, "state"), "location"), "heading", 0) == 1.5);
+  rj_free(j);
+  rc_buf_free(&b);
+  CHECK(rcomp_set_location("m", 1, 2, "Here") == RCOMP_OK);
+  rc_buf_init(&b);
+  CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+  j = rj_parse(b.p, b.len);
+  CHECK(j && rj_get(rj_get(j, "state"), "location") && rj_get(rj_get(rj_get(j, "state"), "location"), "heading") == NULL);
   rj_free(j);
   rc_buf_free(&b);
 

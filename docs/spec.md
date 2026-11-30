@@ -44,9 +44,14 @@ docs/       this spec, protocol.md, integration guides
   `distance`, `raw`. Shown, not judged.
 * **Achievement**: native platform achievements (e.g. Xbox 360) plus
   mod-added ones. `id` is a string (stringify numeric ids).
-* **Location**: optional `{map_id, x, y, label}` in map pixel space, shown as
-  a "you are here" pin. An empty `map_id` is a label-only location. When the
-  map has a `transform`, `x`/`y` are world coordinates instead (see §4).
+* **Location**: optional `{map_id, x, y, heading?, label}` in map pixel space,
+  shown as a "you are here" pin. An empty `map_id` is a label-only location.
+  When the map has a `transform`, `x`/`y` are world coordinates instead (see
+  §4). `heading` is optional, a finite number in radians: the facing as the
+  direction vector `(sin h, cos h)` in the location's own `(x, y)` space (so
+  Eternal Sonata sends its yaw as is). With a heading the pin is an arrow; a
+  location without one is a dot. The server rejects a non finite heading with
+  400 and drops it for label-only locations.
 * **Screenshot**: kind `manual` (user pressed the bind) or `auto` (taken on
   an achievement or milestone). Tiny JPEG, see §5.
 
@@ -111,7 +116,7 @@ The token is returned exactly once; the pair record is deleted after.
     "milestones":   { "ch1_clear": { "done": true, "progress": 0, "at": 1764400000 } },
     "stats":        { "play_time": 12345 },
     "achievements": { "1": { "unlocked": true, "at": 1764400000 } },
-    "location":     { "map_id": "world", "x": 512, "y": 300, "label": "Forte Village" },
+    "location":     { "map_id": "world", "x": 512, "y": 300, "heading": 1.57, "label": "Forte Village" },
     "session":      { "playing": true, "label": "Chapter 2" }
   }
 }
@@ -236,7 +241,8 @@ fetched only when that map opens and merged with inline `markers`, so a pack
 with hundreds of maps keeps `pack.json` small. `transform`
 `{sx, ox, sz, oz}` means `state.location` x/y on that map are world (x, z)
 and the pin sits at `px = sx*x + ox`, `py = sz*y + oz`; without it location
-stays in pixels. Marker fields beyond `x`, `y`, `id`, `title`: `kind`
+stays in pixels. A heading maps the same way: the pixel direction is
+`(sx*sin h, sz*cos h)` with a transform, `(sin h, cos h)` without. Marker fields beyond `x`, `y`, `id`, `title`: `kind`
 (`chest`, `npc`, `save`, `shop`, `interact`, `passage`; other values render
 as a generic marker), `detail` (text in the marker card), `dest` (passages:
 destination map id, the card offers a button to go there and frames the
@@ -331,6 +337,7 @@ int rcomp_set_stat_f64(const char* id, double v);
 int rcomp_add_stat_i64(const char* id, int64_t delta);
 int rcomp_set_achievement(const char* id, int unlocked, int64_t unlocked_at);
 int rcomp_set_location(const char* map_id, double x, double y, const char* label);
+int rcomp_set_location_heading(const char* map_id, double x, double y, double heading, const char* label); /* minor 3 */
 int rcomp_set_session_label(const char* label);
 
 /* screenshots: capture must happen on the host's render thread, so the host

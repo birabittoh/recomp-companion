@@ -140,6 +140,8 @@ export interface Location {
   map_id: string;
   x: number;
   y: number;
+  /** Radians; direction (sin h, cos h) in the x/y space above. */
+  heading?: number;
   label?: string;
 }
 

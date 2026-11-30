@@ -162,7 +162,10 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
     // An empty map_id is a label-only location; coordinates are then irrelevant.
     const labelOnly = l.map_id === "";
     if (!labelOnly && (typeof l.x !== "number" || typeof l.y !== "number")) throw new HttpError(400, "bad_request");
-    out.location = { map_id: l.map_id.slice(0, 64), x: labelOnly ? 0 : (l.x as number), y: labelOnly ? 0 : (l.y as number), t, ...(typeof l.label === "string" ? { label: l.label.slice(0, 128) } : {}) };
+    // Radians; direction (sin h, cos h) in the location's own x/y space.
+    if (l.heading !== undefined && (typeof l.heading !== "number" || !Number.isFinite(l.heading))) throw new HttpError(400, "bad_request");
+    const heading = labelOnly ? undefined : (l.heading as number | undefined);
+    out.location = { map_id: l.map_id.slice(0, 64), x: labelOnly ? 0 : (l.x as number), y: labelOnly ? 0 : (l.y as number), ...(heading !== undefined ? { heading } : {}), t, ...(typeof l.label === "string" ? { label: l.label.slice(0, 128) } : {}) };
   }
   if (v.session === null) delete out.session;
   else if (v.session !== undefined) {

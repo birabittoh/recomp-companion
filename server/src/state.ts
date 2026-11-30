@@ -2,7 +2,7 @@ import type { Entry, Pack } from "./packs.js";
 
 export interface MS { done: boolean; progress: number; at: number }
 export interface AS { unlocked: boolean; at: number }
-export interface Loc { map_id: string; x: number; y: number; label?: string; t: number }
+export interface Loc { map_id: string; x: number; y: number; heading?: number; label?: string; t: number }
 export interface Sess { playing: boolean; label?: string; t: number }
 
 /** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */
@@ -60,7 +60,7 @@ export interface PublicState {
   milestones: Record<string, { done: boolean; progress: number; at: number }>;
   stats: Record<string, number | Record<string, number>>;
   achievements: Record<string, { unlocked: boolean; at: number }>;
-  location: { map_id: string; x: number; y: number; label?: string; updated_at: number } | null;
+  location: { map_id: string; x: number; y: number; heading?: number; label?: string; updated_at: number } | null;
   session: { playing: boolean; label?: string; updated_at: number } | null;
 }
 
