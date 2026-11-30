@@ -51,6 +51,7 @@ typedef int (*rcomp_set_location_heading_fn)(const char* map_id, double x, doubl
 typedef int (*rcomp_set_actors_fn)(const rcomp_actor* actors, int count);
 typedef int (*rcomp_set_flags_fn)(int first, const uint8_t* bits, int byte_count);
 typedef int (*rcomp_set_session_label_fn)(const char* label);
+typedef int (*rcomp_set_variant_fn)(const char* variant);
 typedef int (*rcomp_request_screenshot_fn)(int kind, const char* trigger, const char* caption);
 typedef int (*rcomp_poll_capture_request_fn)(int* kind, char* trigger, size_t tlen, char* caption, size_t clen);
 typedef int (*rcomp_submit_screenshot_rgba_fn)(const uint8_t* rgba, int w, int h, int stride, int kind, const char* trigger, const char* caption);
@@ -123,6 +124,8 @@ typedef struct rcomp_mod_api {
   /* ABI minor 5: NULL on an older host. */
   rcomp_set_actors_fn set_actors;
   rcomp_set_flags_fn set_flags;
+  /* ABI minor 6: NULL on an older host. */
+  rcomp_set_variant_fn set_variant;
 } rcomp_mod_api;
 
 /* Returns 0 when every symbol resolved and the ABI version matches. On
@@ -182,6 +185,7 @@ static inline int rcomp_mod_resolve(rcomp_mod_api* out) {
   RC_MOD_OPT(out->set_location_heading, "rcomp_set_location_heading");
   RC_MOD_OPT(out->set_actors, "rcomp_set_actors");
   RC_MOD_OPT(out->set_flags, "rcomp_set_flags");
+  RC_MOD_OPT(out->set_variant, "rcomp_set_variant");
 #undef RC_MOD_OPT
   if (missing || out->abi_version() != RCOMP_ABI_VERSION) {
     memset(out, 0, sizeof(*out));

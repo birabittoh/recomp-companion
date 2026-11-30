@@ -3,6 +3,7 @@ import { packUrl } from "../api";
 import { milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
 import type { GameData, GameMap, Marker } from "../types";
+import { effectiveVariant, matchesVariant } from "../variant";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
 import { MAX_SCALE, centerOn, clampView, fitScale, zoomAt } from "../viewport";
@@ -105,7 +106,7 @@ function redact(p: Pt): Pt {
 
 // One fetch per file for the life of the page; failures are not cached so a retry works.
 const srcCache = new Map<string, Promise<Marker[]>>();
-function loadMarkers(gameId: string, map: GameMap): Promise<Marker[]> {
+function loadMarkers(gameId: string, map: GameMap, variant: string | null): Promise<Marker[]> {
   if (!map.markers_src) return Promise.resolve([]);
   const url = packUrl(gameId, map.markers_src);
   let p = srcCache.get(url);
@@ -119,7 +120,7 @@ function loadMarkers(gameId: string, map: GameMap): Promise<Marker[]> {
       });
     srcCache.set(url, p);
   }
-  return p;
+  return p.then((l) => l.filter((m) => matchesVariant(m.variants, variant)));
 }
 
 // Inline and lazily loaded markers merged; the index keeps keys identical for every caller.
@@ -532,6 +533,7 @@ function MapPicker(props: { maps: GameMap[]; current: GameMap; hereId: string | 
 
 export function MapsTab({ data, gameId, params }: { data: GameData; gameId: string; params: URLSearchParams }) {
   const maps = data.pack?.maps ?? [];
+  const variant = effectiveVariant(data);
   const loc = data.state.location ?? null;
   const requested = params.get("map");
   const [mapId, setMapId] = useState(() => requested ?? (loc && maps.some((m) => m.id === loc.map_id) ? loc.map_id : maps[0]?.id));
@@ -563,7 +565,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
   useEffect(() => {
     if (!map) return;
     let live = true;
-    loadMarkers(gameId, map).then((list) => live && setFetched({ id: map.id, list }));
+    loadMarkers(gameId, map, variant).then((list) => live && setFetched({ id: map.id, list }));
     return () => {
       live = false;
     };
@@ -647,7 +649,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
     const dest = maps.find((m) => m.id === id);
     if (!dest) return;
     // Load first so the way back can be framed on arrival.
-    const list = await loadMarkers(gameId, dest);
+    const list = await loadMarkers(gameId, dest, variant);
     const back = packPoints(dest, list).find((p) => p.dest === map.id);
     setArrive(back?.key ?? null);
     setFollow(false);

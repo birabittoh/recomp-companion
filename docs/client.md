@@ -93,6 +93,13 @@ clears) in the sync `state.flags`. It is not in the live stream, and only a
 change marks the state dirty. Mods resolve both as the optional `set_actors`
 and `set_flags` (NULL on an older host).
 
+`rcomp_set_variant("ps3")` reports which release of the game is running
+(`[a-z0-9_-]`, up to 16 chars; NULL or "" clears; `RCOMP_ERR_ARG` otherwise). It
+is sent in the sync `session.variant`, is non blocking like the other setters
+and only a change marks the state dirty. The server and PWA use it to hide
+catalogue entries and maps meant for another release (spec §4.1). Call it once
+after `rcomp_init`. Mods resolve it as the optional `set_variant` (minor 6).
+
 Latency of a moving pin: a changed location marks the state dirty (it is
 persisted by the next sync) and also goes into the live stream. Call it as often
 as the host samples (the game does about 10 times a second); unchanged values

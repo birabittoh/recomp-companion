@@ -40,6 +40,8 @@ export interface Marker {
   flag?: number;
   /** Enemy markers: the game's object id, matches a live actor id. */
   object_id?: number;
+  /** Shown only for these game variants. */
+  variants?: string[];
 }
 
 export interface Milestone {
@@ -51,6 +53,7 @@ export interface Milestone {
   secret?: boolean;
   order?: number;
   marker?: Marker | null;
+  variants?: string[];
 }
 
 export interface Stat {
@@ -63,6 +66,7 @@ export interface Stat {
   breakdown?: { labels?: string; groups?: Record<string, string> };
   /** Ascending thresholds ("to the next medal"). */
   tiers?: number[];
+  variants?: string[];
 }
 
 export type StatValue = number | Record<string, number>;
@@ -75,6 +79,7 @@ export interface Achievement {
   secret?: boolean;
   icon?: string | null;
   source?: string;
+  variants?: string[];
 }
 
 export interface GameMap {
@@ -84,6 +89,8 @@ export interface GameMap {
   width: number;
   height: number;
   markers?: Marker[];
+  /** Shown only for these game variants; the same id may repeat with disjoint variants. */
+  variants?: string[];
   /** Picker section. */
   group?: string;
   /** Pack relative JSON file holding Marker[], fetched when the map opens. */
@@ -123,6 +130,8 @@ export interface Pack {
   icon?: string;
   theme?: Theme;
   maps?: GameMap[];
+  /** Variant assumed when the device reported none. */
+  default_variant?: string | null;
   /** Label tables referenced by stat breakdowns: { areas: { key: "Title" } }. */
   labels?: Record<string, Record<string, string>>;
   /** Variants the game can capture, e.g. ["full", "no_ui"]. */
@@ -172,7 +181,7 @@ export interface GameState {
   stats?: Record<string, StatValue>;
   achievements?: Record<string, { unlocked?: boolean; at?: number }>;
   location?: Location | null;
-  session?: { playing?: boolean; label?: string } | null;
+  session?: { playing?: boolean; label?: string; variant?: string } | null;
   flags?: GameFlags;
 }
 
@@ -202,6 +211,8 @@ export interface GameData {
   catalogue: Catalogue;
   state: GameState;
   summary?: Partial<GameSummary>;
+  /** The release the device reported ("360", "ps3"), null when unknown. */
+  variant?: string | null;
 }
 
 export interface Device {

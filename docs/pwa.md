@@ -251,3 +251,10 @@ static marker with the same `object_id` (enemy names only with spoilers on).
   milestones over total (never 100 until everything is done).
 * Screenshot quota: from `quota` in the screenshots response if the server
   sends one, otherwise 12 per kind (the server default).
+
+## Variants
+
+`src/variant.ts` (`applyVariant`) runs on every game load: it drops catalogue
+entries, `maps[]` entries and markers whose `variants` do not include the
+device's variant (`data.variant`, else `pack.default_variant`), as the server
+already did (spec §4.1). Fetched `markers_src` lists are filtered when loaded.

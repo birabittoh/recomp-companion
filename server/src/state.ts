@@ -1,4 +1,4 @@
-import type { Entry, Pack } from "./packs.js";
+import { type Entry, type Pack, VARIANT_RE } from "./packs.js";
 
 export interface MS { done: boolean; progress: number; at: number }
 export interface AS { unlocked: boolean; at: number }
@@ -6,7 +6,7 @@ export interface Actor { id: string; x: number; y: number; heading?: number; kin
 export interface Loc { map_id: string; x: number; y: number; heading?: number; label?: string; actors?: Actor[]; t: number }
 /** Base64 bitset: bit i (LSB first in each byte) is flag first+i. */
 export interface Flags { first: number; bits: string; t: number }
-export interface Sess { playing: boolean; label?: string; t: number }
+export interface Sess { playing: boolean; label?: string; variant?: string; t: number }
 
 /** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */
 export interface StateDoc {
@@ -67,7 +67,7 @@ export interface PublicState {
   achievements: Record<string, { unlocked: boolean; at: number }>;
   location: { map_id: string; x: number; y: number; heading?: number; label?: string; actors?: Actor[]; updated_at: number } | null;
   flags?: { first: number; bits: string };
-  session: { playing: boolean; label?: string; updated_at: number } | null;
+  session: { playing: boolean; label?: string; variant?: string; updated_at: number } | null;
 }
 
 export function breakdownValues(s: StateDoc): Record<string, Record<string, number>> {
@@ -89,7 +89,7 @@ export function publicState(s: StateDoc): PublicState {
   };
 }
 
-const DISPLAY = ["title", "description", "category", "order", "secret", "total", "marker", "unit", "gamerscore", "icon"] as const;
+const DISPLAY = ["variants", "title", "description", "category", "order", "secret", "total", "marker", "unit", "gamerscore", "icon"] as const;
 
 function mergeList(pack: Entry[], runtime: Entry[]): Entry[] {
   const seen = new Set(pack.map((e) => e.id));
@@ -153,6 +153,29 @@ export function mergeCatalogue(pack: Pack | undefined, defs: Defs): Catalogue {
     stats: mergeList(pack?.stats ?? [], defs.stats),
     achievements: mergeList(pack?.achievements ?? [], defs.achievements),
   };
+}
+
+/** Entries restricted to other variants are dropped; with no known variant every restricted entry is. State ids are untouched. */
+export const matchesVariant = (variants: string[] | undefined, variant: string | undefined): boolean =>
+  !variants || (!!variant && variants.includes(variant));
+
+/** The variant to filter by: what the device reported, else the pack's default. */
+export const effectiveVariant = (pack: Pack | undefined, reported: string | undefined): string | undefined => reported ?? pack?.default_variant;
+
+/** One map set per variant: entries (and inline markers) for other variants are dropped. */
+export function mapsForVariant(maps: Pack["maps"], variant: string | undefined): Pack["maps"] {
+  return maps
+    .filter((m) => matchesVariant(m.variants, variant))
+    .map((m) =>
+      Array.isArray(m.markers)
+        ? { ...m, markers: m.markers.filter((k) => matchesVariant((k as { variants?: string[] }).variants, variant)) }
+        : m,
+    );
+}
+
+export function forVariant(cat: Catalogue, variant: string | undefined): Catalogue {
+  const ok = (e: Entry) => matchesVariant(e.variants, variant);
+  return { ...cat, milestones: cat.milestones.filter(ok), stats: cat.stats.filter(ok), achievements: cat.achievements.filter(ok) };
 }
 
 export function summarize(cat: Catalogue, s: StateDoc): Summary {

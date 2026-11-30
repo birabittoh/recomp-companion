@@ -6,6 +6,7 @@ import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import { openLive } from "../livesock";
 import { applyTheme } from "../theme";
 import type { Aggregate, GameData, Location, User } from "../types";
+import { applyVariant } from "../variant";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
 import { LEGACY_ROUTE, ROUTE_TITLE } from "../home";
 import { AchievementsTab } from "./achievements";
@@ -58,7 +59,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
 
   const load = useCallback(async () => {
     try {
-      const d = await api.game(gameId);
+      const d = applyVariant(await api.game(gameId));
       // A socket sample at least as new as the polled one stays.
       const sock = sockLoc.current;
       if (sock && sock.gameId === gameId && (sock.loc.updated_at ?? 0) >= (d.state.location?.updated_at ?? 0)) d.state.location = sock.loc;

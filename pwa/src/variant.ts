@@ -1,0 +1,24 @@
+import type { GameData } from "./types";
+
+/** Entries without `variants` always show; restricted ones need a matching variant. */
+export const matchesVariant = (variants: string[] | null | undefined, variant: string | null | undefined): boolean =>
+  !variants || (!!variant && variants.includes(variant));
+
+/** What the device reported, else the pack's default (maps and goals of an older client). */
+export const effectiveVariant = (data: GameData): string | null =>
+  data.variant ?? data.pack?.default_variant ?? null;
+
+/** Drops catalogue entries, maps and inline markers meant for other variants. Idempotent, so it is safe over a server that already filtered. */
+export function applyVariant(data: GameData): GameData {
+  const v = effectiveVariant(data);
+  const ok = <T extends { variants?: string[] | null }>(e: T) => matchesVariant(e.variants, v);
+  const cat = data.catalogue;
+  return {
+    ...data,
+    catalogue: { ...cat, milestones: cat.milestones.filter(ok), stats: cat.stats.filter(ok), achievements: cat.achievements.filter(ok) },
+    pack: data.pack && {
+      ...data.pack,
+      maps: data.pack.maps?.filter(ok).map((m) => (m.markers ? { ...m, markers: m.markers.filter(ok) } : m)),
+    },
+  };
+}

@@ -135,7 +135,7 @@ The token is returned exactly once; the pair record is deleted after.
     "location":     { "map_id": "world", "x": 512, "y": 300, "heading": 1.57, "label": "Forte Village",
                       "actors": [{ "id": "41", "x": 520, "y": 310, "heading": 0.3, "kind": "enemy" }] },
     "flags":        { "first": 512, "bits": "KA==" },
-    "session":      { "playing": true, "label": "Chapter 2" }
+    "session":      { "playing": true, "label": "Chapter 2", "variant": "ps3" }
   }
 }
 ```
@@ -255,6 +255,7 @@ the value from the most recently synced device.
                       "category": "general", "order": 0 } ],
   "achievements": [ { "id": "1", "title": "...", "description": "...",
                       "gamerscore": 10, "secret": false, "icon": "ach/1.png" } ],
+  "default_variant": "360",
   "screenshot_variants": ["full", "no_ui"],
   "home": {
     "background": "assets/home_bg.webp",
@@ -293,6 +294,31 @@ map pixels.
 Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
 developer. A pack folder may also hold `strings/<lang>.json` overrides (later).
+
+### 4.1 Variants (releases of one game)
+
+A game can ship in releases that differ in content (Eternal Sonata: `360` and
+`ps3`). The device reports its release as `state.session.variant` (`[a-z0-9_-]`,
+1 to 16 chars; `rcomp_set_variant`). It is stored with the session, so the newest
+device wins, and the game reply carries it as top level `variant` (null when
+unknown). Not to be confused with `screenshot_variants`, which are capture modes.
+
+* `variants: ["ps3"]` may sit on a milestone, stat or achievement (pack or
+  runtime definition), on a `maps[]` entry and on an individual marker. It is a
+  non empty array of variant ids; absent means every variant.
+* The effective variant is the reported one, else the pack's optional
+  `default_variant`. With neither, every restricted entry is hidden.
+* `GET /api/v1/games/:game_id` returns only matching milestones, stats,
+  achievements, maps and inline markers, and `summary` (percent, totals) counts
+  only those. The PWA applies the same filter again, and to markers fetched from
+  `markers_src` files. `pack.default_variant` is in the reply for that.
+* Hiding is display only: the server never rejects or drops state ids of a
+  restricted entry, whatever the variant, and the game's `catalogue` reply is
+  unfiltered.
+* A map id may appear in several `maps[]` entries when their `variants` are
+  disjoint (one image and marker set per release, for example). An entry without
+  `variants` cannot share its id. Map lookups by id are made after filtering, so
+  a `location.map_id` resolves to the entry of the effective variant.
 
 ## 5. Screenshots: storage budget
 
@@ -382,6 +408,7 @@ int rcomp_set_location_heading(const char* map_id, double x, double y, double he
 int rcomp_set_actors(const rcomp_actor* actors, int count); /* minor 5 */
 int rcomp_set_flags(int first, const uint8_t* bits, int byte_count); /* minor 5 */
 int rcomp_set_session_label(const char* label);
+int rcomp_set_variant(const char* variant); /* minor 6: "" or NULL clears */
 
 /* screenshots: capture must happen on the host's render thread, so the host
    polls rcomp_poll_capture_request() each frame and, when it returns 1,

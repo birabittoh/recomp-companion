@@ -7,7 +7,7 @@ import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, 
 import { emptyState, mergeCatalogue, publicState, splitKey, type Actor, type AS, type Defs, type Loc, type MS, type StateDoc } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { pendingFor, storeResponses } from "./live.js";
-import type { Entry, Pack } from "./packs.js";
+import { type Entry, type Pack, VARIANT_RE } from "./packs.js";
 import { recordEvents, recordSnapshot } from "./history.js";
 
 const PAIR_TTL_S = 600;
@@ -54,6 +54,10 @@ function common(e: Record<string, unknown>): Partial<Entry> {
   if (cat) o.category = cat;
   if (typeof e.order === "number" && Number.isFinite(e.order)) o.order = e.order;
   if (typeof e.secret === "boolean") o.secret = e.secret;
+  if (Array.isArray(e.variants)) {
+    const v = e.variants.filter((x): x is string => typeof x === "string" && VARIANT_RE.test(x)).slice(0, 8);
+    if (v.length) o.variants = v;
+  }
   return o;
 }
 
@@ -165,7 +169,12 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
   else if (v.session !== undefined) {
     const s = v.session;
     if (!isObj(s)) throw new HttpError(400, "bad_request");
-    out.session = { playing: s.playing === true, t, ...(typeof s.label === "string" ? { label: s.label.slice(0, 128) } : {}) };
+    out.session = {
+      playing: s.playing === true,
+      t,
+      ...(typeof s.label === "string" ? { label: s.label.slice(0, 128) } : {}),
+      ...(typeof s.variant === "string" && VARIANT_RE.test(s.variant) ? { variant: s.variant } : {}),
+    };
   }
   return { doc: out, ignored, touched };
 }

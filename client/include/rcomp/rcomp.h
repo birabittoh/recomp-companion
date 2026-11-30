@@ -14,8 +14,8 @@ extern "C" {
 
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
-   2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. */
-#define RCOMP_ABI_MINOR 5
+   2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant. */
+#define RCOMP_ABI_MINOR 6
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -147,6 +147,11 @@ RCOMP_API int rcomp_set_actors(const rcomp_actor* actors, int count);
    normal sync, only when it changed. ABI minor 5. */
 RCOMP_API int rcomp_set_flags(int first, const uint8_t* bits, int byte_count);
 RCOMP_API int rcomp_set_session_label(const char* label);
+/* Which release of the game this is ("360", "ps3"): [a-z0-9_-], at most 16
+   chars, NULL or "" clears it. The pack's catalogue entries that carry
+   `variants` show only for a matching one. Not the same as the screenshot
+   capture variants below. ABI minor 6. */
+RCOMP_API int rcomp_set_variant(const char* variant);
 
 /* screenshots: capture must happen on the host's render thread, so the host
    polls rcomp_poll_capture_request() each frame and, when it returns 1,

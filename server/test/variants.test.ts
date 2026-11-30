@@ -1,0 +1,87 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { validatePack } from "../src/packs.js";
+import { mk } from "./helpers.js";
+
+const PACK = {
+  schema: 1,
+  id: "vpack",
+  title: "V",
+  default_variant: "a",
+  authoritative: true,
+  milestones: [
+    { id: "common", title: "Common" },
+    { id: "only_b", title: "Only B", variants: ["b"] },
+    { id: "roster_a", title: "Roster A", total: 10, variants: ["a"] },
+    { id: "roster_b", title: "Roster B", total: 12, variants: ["b"] },
+  ],
+  stats: [{ id: "level_b", title: "Level B", variants: ["b"] }, { id: "steps", title: "Steps" }],
+  maps: [
+    { id: "m1", image: "a.webp", variants: ["a"], markers: [{ x: 1, y: 1 }, { x: 2, y: 2, variants: ["b"] }] },
+    { id: "m1", image: "b.webp", variants: ["b"] },
+    { id: "m2", image: "a.webp" },
+  ],
+};
+
+async function setup() {
+  const t = mk();
+  const dir = path.join(t.dir, "packs", "vpack");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "pack.json"), JSON.stringify(PACK));
+  fs.writeFileSync(path.join(dir, "a.webp"), "x");
+  fs.writeFileSync(path.join(dir, "b.webp"), "x");
+  t.ctx.packs.load();
+  const cookie = await t.login();
+  const { token } = await t.pair(cookie, "vpack");
+  const sync = (state: object) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "vpack", full: true, state } });
+  const game = async () => (await t.call("GET", "/api/v1/games/vpack", { cookie })).json;
+  return { t, cookie, sync, game };
+}
+
+const ids = (l: { id: string }[]) => l.map((e) => e.id);
+
+test("variant hides restricted entries and keeps totals honest", async () => {
+  const { t, sync, game } = await setup();
+  // No variant reported: the pack default applies.
+  await sync({ milestones: { common: { done: true } } });
+  let g = await game();
+  assert.deepEqual(ids(g.catalogue.milestones), ["common", "roster_a"]);
+  assert.equal(g.summary.milestones_total, 2);
+  assert.deepEqual(g.pack.maps.map((m: any) => m.image), ["a.webp", "a.webp"]);
+  assert.equal(g.pack.maps[0].markers.length, 1);
+
+  const r = await sync({ session: { playing: false, variant: "b" }, milestones: { only_b: { done: true }, roster_b: { done: true, progress: 12 } }, stats: { level_b: 5 } });
+  assert.deepEqual(r.json.ignored, { milestones: 0, stats: 0, achievements: 0 });
+  g = await game();
+  assert.equal(g.variant, "b");
+  assert.deepEqual(ids(g.catalogue.milestones), ["common", "only_b", "roster_b"]);
+  assert.deepEqual(ids(g.catalogue.stats), ["level_b", "steps"]);
+  assert.equal(g.summary.milestones_total, 3);
+  assert.equal(g.summary.milestones_done, 2);
+  assert.deepEqual(g.pack.maps.map((m: any) => m.image), ["b.webp", "a.webp"]);
+  t.close();
+});
+
+test("ids of a restricted entry are accepted whatever the variant", async () => {
+  const { t, sync } = await setup();
+  const r = await sync({ session: { playing: true, variant: "a" }, milestones: { only_b: { done: true } } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.ignored, { milestones: 0, stats: 0, achievements: 0 });
+  t.close();
+});
+
+test("pack validation: variants and per variant maps", () => {
+  const base = { schema: 1, id: "p", title: "P" };
+  const ok = (extra: object) => validatePack({ ...base, ...extra }, "p").errors;
+  assert.deepEqual(ok({ milestones: [{ id: "m", title: "M", variants: ["ps3"] }], default_variant: "360" }), []);
+  assert.match(ok({ milestones: [{ id: "m", title: "M", variants: [] }] })[0], /variants/);
+  assert.match(ok({ stats: [{ id: "s", title: "S", variants: ["Bad Id"] }] })[0], /variants/);
+  assert.match(ok({ default_variant: "No!" })[0], /default_variant/);
+  const map = (id: string, variants?: string[]) => ({ id, image: "x.webp", ...(variants && { variants }) });
+  assert.deepEqual(ok({ maps: [map("m", ["a"]), map("m", ["b"])] }), []);
+  assert.match(ok({ maps: [map("m"), map("m", ["b"])] })[0], /duplicate/);
+  assert.match(ok({ maps: [map("m", ["a"]), map("m", ["a", "b"])] })[0], /duplicate/);
+  assert.match(ok({ maps: [{ ...map("m"), markers: [{ x: 1, y: 1, variants: [] }] }] })[0], /variants/);
+});

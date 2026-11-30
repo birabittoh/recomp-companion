@@ -20,7 +20,14 @@ export interface Entry {
   breakdown?: { labels?: string; groups?: Record<string, string> };
   /** Ascending thresholds shown as progress to the next one. */
   tiers?: number[];
+  /** Shown only for these game variants ("360", "ps3"); absent means always. */
+  variants?: string[];
 }
+
+export const VARIANT_RE = /^[a-z0-9_-]{1,16}$/;
+
+const badVariants = (v: unknown): boolean =>
+  !Array.isArray(v) || !v.length || v.some((x) => typeof x !== "string" || !VARIANT_RE.test(x));
 
 export interface Pack {
   schema: number;
@@ -33,7 +40,9 @@ export interface Pack {
   milestones: Entry[];
   stats: Entry[];
   achievements: Entry[];
-  maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[]; group?: string; markers_src?: string; transform?: { sx: number; ox: number; sz: number; oz: number } }[];
+  maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[]; variants?: string[]; group?: string; markers_src?: string; transform?: { sx: number; ox: number; sz: number; oz: number } }[];
+  /** Variant assumed when a device has not reported one (e.g. "360"). */
+  default_variant?: string;
   /** Capture variants the game can produce on request, e.g. ["full", "no_ui"]. */
   screenshot_variants?: string[];
   /** Landing screen of the PWA; every path is relative to the pack folder. */
@@ -111,6 +120,8 @@ function validateList(pack: Record<string, unknown>, key: string, errs: string[]
     if (typeof e.title !== "string" || !e.title) errs.push(`${key}[${i}]: title required`);
     if (seen.has(e.id)) errs.push(`${key}[${i}]: duplicate id ${e.id}`);
     seen.add(e.id);
+    if (e.variants !== undefined && badVariants(e.variants))
+      errs.push(`${key}[${i}]: variants must be a non empty array of variant ids`);
     if (e.marker !== undefined) {
       const m = e.marker;
       if (!isObj(m) || typeof m.map_id !== "string" || typeof m.x !== "number" || typeof m.y !== "number")
@@ -127,6 +138,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
   const at = `maps[${i}]`;
   if (m.group !== undefined && (typeof m.group !== "string" || m.group.length > 100)) errors.push(`${at}: bad group`);
   if (m.markers_src !== undefined && !safeRel(m.markers_src)) errors.push(`${at}: bad markers_src`);
+  if (m.variants !== undefined && badVariants(m.variants)) errors.push(`${at}: variants must be a non empty array of variant ids`);
   if (m.transform !== undefined) {
     const t = m.transform;
     if (!isObj(t) || ["sx", "ox", "sz", "oz"].some((k) => typeof t[k] !== "number" || !Number.isFinite(t[k]))) errors.push(`${at}: transform needs finite sx, ox, sz, oz`);
@@ -139,6 +151,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
       if (k.detail !== undefined && typeof k.detail !== "string") errors.push(`${at}.markers[${j}]: bad detail`);
       if (k.dest !== undefined && typeof k.dest !== "string") errors.push(`${at}.markers[${j}]: bad dest`);
       if (k.flag !== undefined && typeof k.flag !== "number") errors.push(`${at}.markers[${j}]: bad flag`);
+      if (k.variants !== undefined && badVariants(k.variants)) errors.push(`${at}.markers[${j}]: bad variants`);
     });
   }
 }
@@ -178,6 +191,20 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
   });
 }
 
+/** A map id may repeat when the entries name disjoint variants (one set of maps per release). */
+function validateMapVariants(maps: unknown, errors: string[]): void {
+  if (!Array.isArray(maps)) return;
+  const byId = new Map<string, Set<string> | null>();
+  maps.forEach((m, i) => {
+    if (!isObj(m) || typeof m.id !== "string") return;
+    const vs = Array.isArray(m.variants) ? (m.variants.filter((x) => typeof x === "string") as string[]) : null;
+    const seen = byId.get(m.id);
+    if (seen === undefined) return void byId.set(m.id, vs && new Set(vs));
+    if (seen === null || vs === null || vs.some((v) => seen.has(v))) return void errors.push(`maps[${i}]: duplicate id ${m.id} without disjoint variants`);
+    vs.forEach((v) => seen.add(v));
+  });
+}
+
 /** Returns the validated pack or a list of errors. */
 export function validatePack(raw: unknown, folder: string): { pack?: Pack; errors: string[] } {
   const errors: string[] = [];
@@ -194,6 +221,8 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
       if (!isObj(m) || typeof m.id !== "string" || typeof m.image !== "string") return void errors.push(`maps[${i}]: id and image required`);
       validateMap(m, i, errors);
     });
+  validateMapVariants(raw.maps, errors);
+  if (raw.default_variant !== undefined && (typeof raw.default_variant !== "string" || !VARIANT_RE.test(raw.default_variant))) errors.push("bad default_variant");
   validateExtras(raw, errors);
   if (raw.theme !== undefined && !isObj(raw.theme)) errors.push("theme must be an object");
   return errors.length ? { errors } : { pack: raw as unknown as Pack, errors };

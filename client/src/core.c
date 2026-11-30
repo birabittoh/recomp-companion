@@ -126,7 +126,7 @@ typedef struct {
   act_v act[RC_MAX_ACTORS]; /* other moving things on the same map */
 } loc_v;
 typedef struct { int first, n; uint8_t bits[RC_MAX_FLAG_BYTES]; } flags_v;
-typedef struct { int playing; char label[129]; } sess_v;
+typedef struct { int playing; char label[129]; char variant[17]; } sess_v;
 
 enum { ITEM_RAW, ITEM_ENCODING, ITEM_READY };
 typedef struct {
@@ -289,7 +289,7 @@ static int loc_eq(const loc_v* a, const loc_v* b) {
   return a->x == b->x && a->y == b->y && a->has_heading == b->has_heading && (!a->has_heading || a->heading == b->heading) &&
          strcmp(a->map_id, b->map_id) == 0 && strcmp(a->label, b->label) == 0;
 }
-static int sess_eq(const sess_v* a, const sess_v* b) { return a->playing == b->playing && strcmp(a->label, b->label) == 0; }
+static int sess_eq(const sess_v* a, const sess_v* b) { return a->playing == b->playing && strcmp(a->label, b->label) == 0 && strcmp(a->variant, b->variant) == 0; }
 
 static void trash_path(const char* path) {
   if (!path[0]) return;
@@ -509,6 +509,10 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
       first = 0;
       rc_buf_printf(b, "\"session\":{\"playing\":%s,\"label\":", v->playing ? "true" : "false");
       rc_buf_json_str(b, v->label);
+      if (v->variant[0]) {
+        rc_buf_puts(b, ",\"variant\":");
+        rc_buf_json_str(b, v->variant);
+      }
       rc_buf_putc(b, '}');
       if (commit && mode != M_ACKED) {
         G.sess_ack = G.sess;
@@ -744,6 +748,7 @@ static void load_state(const rj* st) {
   if ((grp = rj_get(st, "session")) && grp->t == RJ_OBJ) {
     G.sess.playing = rj_bool(grp, "playing", 0);
     cpy(G.sess.label, sizeof(G.sess.label), rj_str(grp, "label", ""));
+    cpy(G.sess.variant, sizeof(G.sess.variant), rj_str(grp, "variant", ""));
     G.sess_set = G.sess_ack_valid = 1;
     G.sess_ack = G.sess;
   }
@@ -1160,6 +1165,10 @@ static void builtin_location(const char* id) {
   }
   rc_buf_printf(&b, ",\"session\":{\"playing\":%s,\"label\":", G.playing ? "true" : "false");
   rc_buf_json_str(&b, G.sess.label);
+  if (G.sess.variant[0]) {
+    rc_buf_puts(&b, ",\"variant\":");
+    rc_buf_json_str(&b, G.sess.variant);
+  }
   rc_buf_puts(&b, "}}");
   if (b.oom) respond_err(id, "nomem");
   else respond_locked(id, 1, rc_buf_cstr(&b), b.len);
@@ -2337,6 +2346,21 @@ int rcomp_set_session_label(const char* label) {
   ENTER(RCOMP_ERR_STATE)
   nv.playing = G.sess.playing;
   cpy(nv.label, sizeof(nv.label), label);
+  if (!G.sess_set || !sess_eq(&nv, &G.sess)) {
+    G.sess = nv;
+    G.sess_set = 1;
+    G.dirty = 1;
+  }
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_set_variant(const char* variant) {
+  sess_v nv;
+  if (!valid_variant(variant)) return RCOMP_ERR_ARG;
+  ENTER(RCOMP_ERR_STATE)
+  nv = G.sess;
+  cpy(nv.variant, sizeof(nv.variant), variant ? variant : "");
   if (!G.sess_set || !sess_eq(&nv, &G.sess)) {
     G.sess = nv;
     G.sess_set = 1;
