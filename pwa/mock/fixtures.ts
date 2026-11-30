@@ -90,8 +90,8 @@ const maps: GameMap[] = [
 // Served by the mock as maps/<id>.json, the same shape a pack ships.
 export const mapMarkers: Record<string, Marker[]> = {
   forte: [
-    { id: "c1", kind: "chest", title: "Old chest", detail: "Contains: Healing Herb x3", x: 300, y: 300 },
-    { id: "c2", kind: "chest", title: "Hidden chest", detail: "Contains: Silver Ring", x: 1350, y: 250 },
+    { id: "c1", kind: "chest", flag: 515, title: "Old chest", detail: "Contains: Healing Herb x3", x: 300, y: 300 },
+    { id: "c2", kind: "chest", flag: 516, title: "Hidden chest", detail: "Contains: Silver Ring", x: 1350, y: 250 },
     { id: "n1", kind: "npc", title: "Baker", detail: "Sells bread at dawn.", x: 700, y: 700 },
     { id: "n2", kind: "npc", title: "Old sailor", x: 900, y: 880 },
     { id: "s1", kind: "save", title: "Village save point", x: 800, y: 600 },
@@ -100,9 +100,11 @@ export const mapMarkers: Record<string, Marker[]> = {
     { id: "p1", kind: "passage", title: "Inn door", dest: "forte_inn", x: 1200, y: 800 },
     { id: "p2", kind: "passage", title: "To the world", dest: "world", x: 100, y: 1100 },
     { id: "x1", kind: "lore", title: "Strange statue", x: 1450, y: 1050 },
+    { id: "e1", kind: "enemy", object_id: 41, title: "Slime", x: 1000, y: 300 },
+    { id: "e2", kind: "enemy", object_id: 42, title: "Slime", x: 1200, y: 400 },
   ],
   forte_inn: [
-    { id: "c1", kind: "chest", title: "Bedside chest", detail: "Contains: Room key", x: 200, y: 200 },
+    { id: "c1", kind: "chest", flag: 517, title: "Bedside chest", detail: "Contains: Room key", x: 200, y: 200 },
     { id: "n1", kind: "npc", title: "Innkeeper", x: 500, y: 350 },
     { id: "s1", kind: "save", title: "Hearth", x: 800, y: 300 },
     { id: "p1", kind: "passage", title: "Front door", dest: "forte", x: 500, y: 650 },
@@ -110,9 +112,10 @@ export const mapMarkers: Record<string, Marker[]> = {
   tide_keep: [
     { id: "p1", kind: "passage", title: "Cellar stairs", dest: "tide_vault", x: 700, y: 500 },
     { id: "sh1", kind: "shop", title: "Quartermaster", x: 300, y: 700 },
+    { id: "e1", kind: "enemy", object_id: 7, title: "Gull", x: 900, y: 300 },
   ],
   tide_vault: [
-    { id: "c1", kind: "chest", title: "Vault chest", detail: "Contains: Tide Pearl", x: 450, y: 450 },
+    { id: "c1", kind: "chest", flag: 518, title: "Vault chest", detail: "Contains: Tide Pearl", x: 450, y: 450 },
     { id: "p1", kind: "passage", title: "Stairs up", dest: "tide_keep", x: 120, y: 780 },
   ],
   ember_gate: [{ id: "i1", kind: "interact", title: "Ember lever", x: 600, y: 400 }],
@@ -173,6 +176,8 @@ export const initialState = (): GameState => {
     achievements: { "1": { unlocked: true, at: 1764000100 }, "2": { unlocked: true, at: 1764100100 }, "3": { unlocked: true, at: 1764200100 }, "m1": { unlocked: true, at: 1764250000 } },
     location: { map_id: "forte", x: 150, y: 0, heading: 0, label: "Forte Village" },
     session: { playing: true, label: "Chapter 4" },
+    // Flags 512..: 515 and 517 set (the Forte chest and the inn chest are open).
+    flags: { first: 512, bits: "KA==" },
   };
 };
 

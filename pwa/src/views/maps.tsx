@@ -3,7 +3,8 @@ import { packUrl } from "../api";
 import { milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
 import type { GameData, GameMap, Marker } from "../types";
-import { PinAnimator, pinAngle } from "../pin";
+import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
+import { flagReader } from "../flags";
 import { MAX_SCALE, centerOn, clampView, fitScale, zoomAt } from "../viewport";
 import type { Size, View } from "../viewport";
 
@@ -17,6 +18,21 @@ interface Pt {
   kind?: string;
   detail?: string;
   dest?: string;
+  /** Game flag of a chest or hidden item; opened is its state, undefined when unknown. */
+  flag?: number;
+  opened?: boolean;
+  objectId?: number;
+}
+
+/** A live actor in map pixels. */
+interface ActorPin {
+  id: string;
+  x: number;
+  y: number;
+  /** Degrees clockwise from up; null draws a plain dot. */
+  angle: number | null;
+  kind: string;
+  label?: string;
 }
 
 interface Pin {
@@ -34,6 +50,7 @@ const KINDS: Record<string, { label: string; one: string; icon: string }> = {
   shop: { label: "Shops", one: "Shop", icon: "shop" },
   interact: { label: "Interactables", one: "Interactable", icon: "interact" },
   passage: { label: "Passages", one: "Passage", icon: "passage" },
+  enemy: { label: "Enemies", one: "Enemy", icon: "enemy" },
 };
 const kindInfo = (k: string) => {
   const cap = k.charAt(0).toUpperCase() + k.slice(1);
@@ -78,10 +95,14 @@ function loadMarkers(gameId: string, map: GameMap): Promise<Marker[]> {
 }
 
 // Inline and lazily loaded markers merged; the index keeps keys identical for every caller.
-function packPoints(map: GameMap, fetched: Marker[]): Pt[] {
+function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolean | undefined = () => undefined): Pt[] {
   return [...(map.markers ?? []), ...fetched]
     .filter((m) => !m.map_id || m.map_id === map.id)
-    .map((m, i) => ({ key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: m.title ?? m.id ?? "Marker", kind: m.kind, detail: m.detail, dest: m.dest }));
+    .map((m, i) => ({
+      key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: m.title ?? m.id ?? "Marker", kind: m.kind, detail: m.detail, dest: m.dest,
+      ...(typeof m.flag === "number" ? { flag: m.flag, opened: flag(m.flag) } : {}),
+      ...(typeof m.object_id === "number" ? { objectId: m.object_id } : {}),
+    }));
 }
 
 function MapCanvas(props: {
@@ -89,6 +110,7 @@ function MapCanvas(props: {
   src: string;
   points: Pt[];
   pin: Pin | null;
+  actors: ActorPin[];
   focusId: string | null;
   focusKey: string | null;
   locate: boolean;
@@ -114,6 +136,8 @@ function MapCanvas(props: {
   const pinEl = useRef<HTMLDivElement>(null);
   const arrowEl = useRef<SVGSVGElement>(null);
   const anim = useRef<PinAnimator | null>(null);
+  const actAnim = useRef<ActorAnimator | null>(null);
+  const actEls = useRef(new Map<string, HTMLElement>());
   const raf = useRef(0);
   const followRef = useRef(props.follow);
   followRef.current = props.follow;
@@ -133,14 +157,25 @@ function MapCanvas(props: {
   const paint = (now: number): boolean => {
     const a = anim.current;
     const el = pinEl.current;
-    if (!a || !el) return true;
+    const aa = actAnim.current;
+    if (aa) {
+      for (const [id, p] of aa.at(now)) {
+        const e = actEls.current.get(id);
+        if (!e) continue;
+        e.style.left = `${p.x}px`;
+        e.style.top = `${p.y}px`;
+        if (p.a !== null) e.style.setProperty("--rot", `${p.a}deg`);
+      }
+    }
+    const actorsRest = !aa || aa.settled(now);
+    if (!a || !el) return actorsRest;
     const p = a.at(now);
     el.style.left = `${p.x}px`;
     el.style.top = `${p.y}px`;
     if (p.a !== null && arrowEl.current) arrowEl.current.style.transform = `rotate(${p.a}deg)`;
     const sz = sizeRef.current;
     if (followRef.current && sz.w) apply(clampView(centerOn(p.x, p.y, viewRef.current.scale, sz), content, sz));
-    return a.settled(now);
+    return a.settled(now) && actorsRest;
   };
   const loop = () => {
     raf.current = 0;
@@ -164,6 +199,16 @@ function MapCanvas(props: {
     paint(now);
     kick();
   }, [pin?.x, pin?.y, pin?.angle]);
+
+  // Actors get their own animator keyed by id; the elements exist once this layout effect runs.
+  useLayoutEffect(() => {
+    if (!props.actors.length && !actAnim.current) return;
+    actAnim.current ??= new ActorAnimator(0.25 * Math.max(map.width, map.height));
+    const now = performance.now();
+    actAnim.current.push(props.actors.map((a) => ({ id: a.id, x: a.x, y: a.y, a: a.angle })), now);
+    paint(now);
+    kick();
+  }, [props.actors]);
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -272,6 +317,7 @@ function MapCanvas(props: {
     set(zoomAt(viewRef.current, f, size.w / 2, size.h / 2));
   };
   const atMax = view.scale >= MAX_SCALE - 0.01;
+  const cur = sel ? (points.find((p) => p.key === sel.key) ?? sel) : null;
   const selDest = sel?.dest ? props.destTitle(sel.dest) : null;
 
   return (
@@ -304,7 +350,7 @@ function MapCanvas(props: {
         {points.map((p) => (
           <button
             key={p.key}
-            class={`marker${p.kind ? ` k k-${kindClass(p.kind)}` : ""}${p.done ? " done" : ""}${sel?.key === p.key ? " sel" : ""}`}
+            class={`marker${p.kind ? ` k k-${kindClass(p.kind)}` : ""}${p.done ? " done" : ""}${p.opened ? " opened" : ""}${sel?.key === p.key ? " sel" : ""}`}
             style={{ left: `${p.x}px`, top: `${p.y}px` }}
             aria-label={p.title}
             onClick={(e) => {
@@ -313,7 +359,28 @@ function MapCanvas(props: {
             }}
           >
             {p.kind && <Icon name={kindInfo(p.kind).icon} />}
+            {p.opened && <i class="tick"><Icon name="check" /></i>}
           </button>
+        ))}
+        {props.actors.map((a) => (
+          <div
+            key={a.id}
+            class={`actor k-${kindClass(a.kind)}`}
+            ref={(el) => {
+              if (el) actEls.current.set(a.id, el);
+              else actEls.current.delete(a.id);
+            }}
+            role="img"
+            aria-label={a.label ?? kindInfo(a.kind).one}
+          >
+            {a.angle === null ? (
+              <i class="actor-dot" />
+            ) : (
+              <svg class="actor-arrow" viewBox="0 0 24 24">
+                <path d="M12 2.5 L20.5 21.5 H3.5 Z" />
+              </svg>
+            )}
+          </div>
         ))}
         {pin && (
           <div class="pin" ref={pinEl} role="img" aria-label="You are here">
@@ -345,11 +412,12 @@ function MapCanvas(props: {
           </button>
         )}
       </div>
-      {sel && (
+      {sel && cur && (
         <div class="map-card" onPointerDown={(e) => e.stopPropagation()}>
           <b>{sel.title}</b>
           {sel.kind && <div class="muted small">{kindInfo(sel.kind).one}</div>}
           {sel.detail && <div class="detail">{sel.detail}</div>}
+          {cur.opened !== undefined && <div class="muted small">{cur.opened ? (cur.kind === "chest" ? "Opened" : "Found") : cur.kind === "chest" ? "Not opened yet" : "Not found yet"}</div>}
           {selDest && <button class="btn small" onClick={() => props.onGo(sel.dest!)}>Go to {selDest}</button>}
           {sel.done !== undefined && <div class="muted small">{sel.done ? "Done" : "Not done yet"}</div>}
         </div>
@@ -469,23 +537,52 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
     };
   }, [gameId, curId]);
 
+  const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
+  // The game reports the enemies on the player's map: the pack's starting positions then step aside.
+  const liveHere = !!map && !!loc && loc.map_id === map.id && Array.isArray(loc.actors);
+
   const all = useMemo<Pt[]>(() => {
     if (!map) return [];
-    const out = packPoints(map, fetched.id === map.id ? fetched.list : []);
+    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag).filter((p) => !(liveHere && p.kind === "enemy"));
     for (const m of milestoneViews(data.catalogue, data.state)) {
       if (m.marker && (m.marker.map_id ?? map.id) === map.id) {
         out.push({ key: `ms:${m.id}`, x: m.marker.x, y: m.marker.y, title: milestoneTitle(m), done: m.done, focusId: m.id });
       }
     }
     return out;
-  }, [map, data.catalogue, data.state.milestones, fetched]);
+  }, [map, data.catalogue, data.state.milestones, fetched, flag, liveHere]);
 
+  const t = map?.transform;
+  const actors = useMemo<ActorPin[]>(() => {
+    if (!liveHere || !loc?.actors) return [];
+    return loc.actors
+      .filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y))
+      .map((a) => ({
+        id: a.id,
+        x: t ? t.sx * a.x + t.ox : a.x,
+        y: t ? t.sz * a.y + t.oz : a.y,
+        angle: typeof a.heading === "number" && Number.isFinite(a.heading) ? pinAngle(a.heading, t) : null,
+        kind: a.kind ?? "enemy",
+        label: a.label,
+      }));
+  }, [liveHere, loc?.actors, t]);
+
+  // Chip counts; "opened/total" over the markers that carry a flag once the game reports flags.
   const kinds = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const p of all) if (p.kind) n.set(p.kind, (n.get(p.kind) ?? 0) + 1);
+    const n = new Map<string, { n: number; flagged: number; opened: number }>();
+    const at = (k: string) => n.get(k) ?? (n.set(k, { n: 0, flagged: 0, opened: 0 }), n.get(k)!);
+    for (const p of all) {
+      if (!p.kind) continue;
+      const e = at(p.kind);
+      e.n++;
+      if (p.opened !== undefined) e.flagged++;
+      if (p.opened) e.opened++;
+    }
+    for (const a of actors) at(a.kind).n++;
     return [...n.entries()];
-  }, [all]);
+  }, [all, actors]);
   const points = useMemo(() => all.filter((p) => !p.kind || !hidden.includes(p.kind)), [all, hidden]);
+  const shownActors = useMemo(() => actors.filter((a) => !hidden.includes(a.kind)), [actors, hidden]);
   const toggle = (k: string) => {
     const next = hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k];
     setHidden(next);
@@ -495,7 +592,6 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
   if (!map) return <div class="empty">This game has no maps.</div>;
 
   // Location is in world units when the map has a transform, in map pixels otherwise.
-  const t = map.transform;
   const pin: Pin | null =
     loc && loc.map_id === map.id
       ? {
@@ -540,7 +636,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
           {kinds.map(([k, n]) => (
             <button class={`chip kind k-${kindClass(k)}`} key={k} aria-pressed={!hidden.includes(k)} onClick={() => toggle(k)}>
               <Icon name={kindInfo(k).icon} />
-              {kindInfo(k).label} {n}
+              {kindInfo(k).label} {n.flagged ? `${n.opened}/${n.flagged}` : n.n}
             </button>
           ))}
         </div>
@@ -551,6 +647,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
         src={packUrl(gameId, map.image)}
         points={points}
         pin={pin}
+        actors={shownActors}
         focusId={params.get("focus")}
         focusKey={arrive}
         locate={params.get("locate") === "1"}

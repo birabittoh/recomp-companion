@@ -62,3 +62,56 @@ test("screenshot variant is stored and listed", async () => {
   assert.equal(s.variant, "no_ui");
   t.close();
 });
+
+test("actors are validated, capped, stored and replaced by the next sample", async () => {
+  const t = mk();
+  const cookie = await t.login();
+  const { token } = await t.pair(cookie);
+  const post = (body: Record<string, unknown>) => t.call("POST", "/api/v1/device/live", { body: { device_token: token, ...body } });
+  const loc = async () => (await t.call("GET", "/api/v1/games/example", { cookie })).json.state.location;
+
+  const actors = [{ id: "7", x: 1, y: 2, heading: 0.5, kind: "enemy" }, { id: "8", x: 3, y: 4, label: "Slime" }];
+  assert.equal((await post({ map_id: "w", x: 0, y: 0, actors })).status, 200);
+  assert.deepEqual((await loc()).actors, actors);
+
+  const many = Array.from({ length: 40 }, (_, i) => ({ id: String(i), x: i, y: i }));
+  await post({ map_id: "w", x: 0, y: 0, actors: many });
+  assert.equal((await loc()).actors.length, 32);
+
+  for (const bad of [{ id: "", x: 1, y: 1 }, { id: "a", x: "1", y: 1 }, { id: "a", x: 1, y: null }, { id: "x".repeat(33), x: 1, y: 1 }, { id: "a", x: 1, y: 1, heading: "n" }, 5]) {
+    assert.equal((await post({ map_id: "w", x: 0, y: 0, actors: [bad] })).status, 400);
+  }
+  assert.equal((await post({ map_id: "w", x: 0, y: 0, actors: "no" })).status, 400);
+
+  await post({ map_id: "w", x: 5, y: 5, actors: [] });
+  assert.deepEqual((await loc()).actors, []);
+  await post({ map_id: "w", x: 5, y: 5 });
+  assert.equal((await loc()).actors, undefined);
+
+  // The normal sync carries them too, and a label-only location drops them.
+  const sync = (location: unknown) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "example", state: { location } } });
+  assert.equal((await sync({ map_id: "w", x: 1, y: 1, actors })).status, 200);
+  assert.deepEqual((await loc()).actors, actors);
+  assert.equal((await sync({ map_id: "", label: "Menu", actors })).status, 200);
+  assert.equal((await loc()).actors, undefined);
+});
+
+test("flags are validated, stored and returned in the game state", async () => {
+  const t = mk();
+  const cookie = await t.login();
+  const { token } = await t.pair(cookie);
+  const sync = (flags: unknown) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "example", state: { flags } } });
+  const bits = Buffer.from([0x05, 0x80]).toString("base64");
+  assert.equal((await sync({ first: 512, bits })).status, 200);
+  assert.deepEqual((await t.call("GET", "/api/v1/games/example", { cookie })).json.state.flags, { first: 512, bits });
+  const again = await t.call("POST", "/api/v1/device/state", { body: { device_token: token } });
+  assert.deepEqual(again.json.state.flags, { first: 512, bits });
+
+  for (const bad of [{ first: -1, bits }, { first: 1.5, bits }, { first: 0, bits: "!!!!" }, { first: 0, bits: 7 }, { first: 0, bits: "abc" }, "x"]) {
+    assert.equal((await sync(bad)).status, 400);
+  }
+  assert.equal((await sync({ first: 0, bits: Buffer.alloc(4097).toString("base64") })).status, 413);
+  assert.equal((await sync({ first: 0, bits: Buffer.alloc(4096).toString("base64") })).status, 200);
+  assert.equal((await sync(null)).status, 200);
+  assert.equal((await t.call("GET", "/api/v1/games/example", { cookie })).json.state.flags, undefined);
+});

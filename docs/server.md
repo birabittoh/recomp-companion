@@ -76,8 +76,9 @@ bare array the server wraps it in the usual envelope:
 * `GET /api/v1/me` returns `{ok, user, settings: {spoilers}}`; `PATCH` takes
   `{settings: {spoilers: bool}}`. `DELETE /api/v1/me` erases the account.
 * `state` in the games reply: `milestones`, `stats` (plain numbers),
-  `achievements`, `location` (`{map_id, x, y, heading?, label?, updated_at}` or null;
-  an empty `map_id` means a label-only location), `session`.
+  `achievements`, `location` (`{map_id, x, y, heading?, label?, actors?, updated_at}` or null;
+  an empty `map_id` means a label-only location), `session`, `flags`
+  (`{first, bits}` base64 bitset, absent until a game sends one).
 * `summary.percent` is `done / total` over milestones plus achievements, one
   decimal.
 
@@ -167,7 +168,8 @@ snapshot callbacks.
   `noServer` mode); it checks the session cookie, the origin and game ownership
   itself. Open sockets register a send function in `ctx.live` under
   `user:game`; the live POST patches only `$.location` of the device state with
-  `json_set` and fans out. `watching` is true while `ctx.live` has a socket for
+  `json_set` and fans out. `parseLocation` (`src/device.ts`) validates the
+  optional `actors` (cap 32, see spec) and `parseFlags` the sync `state.flags`. `watching` is true while `ctx.live` has a socket for
   the game or the game was fetched over REST in the last 8 s, and rides on ping
   and sync replies. Behind nginx the location needs the usual upgrade headers
   (`Upgrade`, `Connection`) and a read timeout above 25 s; SWAG's proxy.conf

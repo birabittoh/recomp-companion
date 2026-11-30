@@ -75,6 +75,24 @@ heading goes out in the sync `location` object, and a change of heading alone
 counts as a change. Mods resolve it as the optional `set_location_heading`
 (NULL on an older host).
 
+### Actors and flags (ABI minor 5)
+
+`rcomp_set_actors(const rcomp_actor* actors, int count)` replaces the list of
+other moving things on the location's map (`rcomp_actor`: `id`, `x`, `y`,
+`heading` with `has_heading`, `kind`, `label`; strings are copied, `kind` and
+`label` may be NULL). Count 0 means "none here"; never calling it means "not
+reported", which the PWA tells apart. At most 32 are kept; a missing or over
+long id or a non finite number is `RCOMP_ERR_ARG`. It follows the live
+location rules: copy under a short lock, no I/O, never blocks; a change marks
+the live sample dirty and goes into the next `/device/live` body and the sync
+`location`. `rcomp_set_location*` keeps the current actors.
+
+`rcomp_set_flags(first, bits, byte_count)` publishes a bitset (bit i, least
+significant first in each byte, is flag `first + i`; up to 4096 bytes, 0
+clears) in the sync `state.flags`. It is not in the live stream, and only a
+change marks the state dirty. Mods resolve both as the optional `set_actors`
+and `set_flags` (NULL on an older host).
+
 Latency of a moving pin: a changed location marks the state dirty (it is
 persisted by the next sync) and also goes into the live stream. Call it as often
 as the host samples (the game does about 10 times a second); unchanged values
@@ -94,7 +112,7 @@ timeout and cancellation; otherwise the built-in transport (with
 
 ### Presence, requests and screenshot variants (ABI 1.1)
 
-`RCOMP_ABI_MINOR` is 4 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
+`RCOMP_ABI_MINOR` is 5 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
 because every addition is a new function. The worker pings
 `/api/v1/device/ping` every `next_ping_in` seconds from the last ping or sync
 reply (30 by default, 3 while `live`); a sync reply counts as a heartbeat, so a

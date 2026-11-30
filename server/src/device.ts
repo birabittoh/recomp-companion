@@ -4,7 +4,7 @@ import {
   type Ctx, type DeviceRow, authDevice, clientIp, defsFor, mergedState, readJson, loadBase, nowS, publicUser, removeDevice, saveBase, type UserRow,
 } from "./ctx.js";
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
-import { emptyState, mergeCatalogue, publicState, splitKey, type AS, type Defs, type Loc, type MS, type StateDoc } from "./state.js";
+import { emptyState, mergeCatalogue, publicState, splitKey, type Actor, type AS, type Defs, type Loc, type MS, type StateDoc } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { pendingFor, storeResponses } from "./live.js";
 import type { Entry, Pack } from "./packs.js";
@@ -159,6 +159,8 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
   else if (v.location !== undefined) {
     out.location = parseLocation(v.location, t);
   }
+  if (v.flags === null) delete out.flags;
+  else if (v.flags !== undefined) out.flags = parseFlags(v.flags, t);
   if (v.session === null) delete out.session;
   else if (v.session !== undefined) {
     const s = v.session;
@@ -176,7 +178,39 @@ export function parseLocation(l: unknown, t: number): Loc {
   // Radians; direction (sin h, cos h) in the location's own x/y space.
   if (l.heading !== undefined && (typeof l.heading !== "number" || !Number.isFinite(l.heading))) throw new HttpError(400, "bad_request");
   const heading = labelOnly ? undefined : (l.heading as number | undefined);
-  return { map_id: l.map_id.slice(0, 64), x: labelOnly ? 0 : (l.x as number), y: labelOnly ? 0 : (l.y as number), ...(heading !== undefined ? { heading } : {}), t, ...(typeof l.label === "string" ? { label: l.label.slice(0, 128) } : {}) };
+  const actors = labelOnly ? undefined : parseActors(l.actors);
+  return {
+    map_id: l.map_id.slice(0, 64), x: labelOnly ? 0 : (l.x as number), y: labelOnly ? 0 : (l.y as number), ...(heading !== undefined ? { heading } : {}), t,
+    ...(typeof l.label === "string" ? { label: l.label.slice(0, 128) } : {}), ...(actors ? { actors } : {}),
+  };
+}
+
+const MAX_ACTORS = 32;
+const MAX_FLAG_BYTES = 4096;
+const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** Other moving things on the map, in the location's x/y space. Entries past the cap are dropped. */
+function parseActors(v: unknown): Actor[] | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!Array.isArray(v)) throw new HttpError(400, "bad_request");
+  return v.slice(0, MAX_ACTORS).map((a): Actor => {
+    if (!isObj(a) || typeof a.id !== "string" || !a.id || a.id.length > 32) throw new HttpError(400, "bad_request");
+    if (typeof a.x !== "number" || typeof a.y !== "number" || !Number.isFinite(a.x) || !Number.isFinite(a.y)) throw new HttpError(400, "bad_request");
+    if (a.heading !== undefined && (typeof a.heading !== "number" || !Number.isFinite(a.heading))) throw new HttpError(400, "bad_request");
+    if ((a.kind !== undefined && typeof a.kind !== "string") || (a.label !== undefined && typeof a.label !== "string")) throw new HttpError(400, "bad_request");
+    return {
+      id: a.id, x: a.x, y: a.y, ...(a.heading !== undefined ? { heading: a.heading } : {}),
+      ...(a.kind ? { kind: a.kind.slice(0, 16) } : {}), ...(a.label ? { label: a.label.slice(0, 64) } : {}),
+    };
+  });
+}
+
+/** A base64 bitset of game flags starting at flag `first`; at most 4096 bytes. */
+function parseFlags(v: unknown, t: number): { first: number; bits: string; t: number } {
+  if (!isObj(v) || typeof v.first !== "number" || !Number.isInteger(v.first) || v.first < 0 || v.first > 1_000_000) throw new HttpError(400, "bad_request");
+  if (typeof v.bits !== "string" || v.bits.length > Math.ceil(MAX_FLAG_BYTES / 3) * 4 || v.bits.length % 4 !== 0 || !B64_RE.test(v.bits)) throw new HttpError(400, "bad_request");
+  if (Buffer.from(v.bits, "base64").length > MAX_FLAG_BYTES) throw new HttpError(413, "too_large");
+  return { first: v.first, bits: v.bits, t };
 }
 
 function cloneBreakdowns(b: StateDoc["breakdowns"]): StateDoc["breakdowns"] {

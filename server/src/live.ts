@@ -102,7 +102,7 @@ export function registerLive(app: Hono, c: Ctx): void {
     const b = await readJson(h);
     const d = authDevice(c, h, b);
     if (!c.limiter.allow(`live:${d.id}`, 20, 1000)) throw new HttpError(429, "rate_limited");
-    const loc = parseLocation({ map_id: b.map_id, x: b.x, y: b.y, heading: b.heading, label: b.label }, nowS(c));
+    const loc = parseLocation({ map_id: b.map_id, x: b.x, y: b.y, heading: b.heading, label: b.label, actors: b.actors }, nowS(c));
     // Patch only the location: the device state document can be large.
     c.db.prepare("UPDATE devices SET state = json_set(state, '$.location', json(?)) WHERE id = ?").run(JSON.stringify(loc), d.id);
     const key = `${d.user_id}:${d.game_id}`;

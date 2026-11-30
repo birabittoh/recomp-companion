@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PinAnimator, pinAngle, unwrapAngle } from "../src/pin";
+import { ActorAnimator, PinAnimator, pinAngle, unwrapAngle } from "../src/pin";
 
 describe("pinAngle", () => {
   it("uses (sin h, cos h) as the pixel direction without a transform", () => {
@@ -65,5 +65,31 @@ describe("PinAnimator", () => {
     a.push(0, 0, null, 0);
     a.push(1, 0, 40, 100);
     expect(a.at(100).a).toBeCloseTo(40);
+  });
+});
+
+describe("ActorAnimator", () => {
+  it("interpolates each id on its own and starts new ids in place", () => {
+    const a = new ActorAnimator(1000, 100);
+    a.push([{ id: "1", x: 0, y: 0, a: null }], 0);
+    a.push([{ id: "1", x: 10, y: 0, a: null }, { id: "2", x: 50, y: 50, a: 90 }], 1000);
+    const p = a.at(600);
+    expect(p.get("1")!.x).toBeCloseTo(5);
+    expect(p.get("2")).toEqual({ x: 50, y: 50, a: 90 });
+  });
+  it("drops an id that is no longer reported and clears on an empty list", () => {
+    const a = new ActorAnimator(1000, 0);
+    a.push([{ id: "1", x: 0, y: 0, a: null }, { id: "2", x: 1, y: 1, a: null }], 0);
+    a.push([{ id: "2", x: 1, y: 1, a: null }], 100);
+    expect([...a.at(100).keys()]).toEqual(["2"]);
+    a.push([], 200);
+    expect(a.at(200).size).toBe(0);
+    expect(a.settled(200)).toBe(true);
+  });
+  it("snaps an actor that jumps farther than the threshold", () => {
+    const a = new ActorAnimator(100, 100);
+    a.push([{ id: "1", x: 0, y: 0, a: null }], 0);
+    a.push([{ id: "1", x: 500, y: 0, a: null }], 50);
+    expect(a.at(60).get("1")!.x).toBe(500);
   });
 });

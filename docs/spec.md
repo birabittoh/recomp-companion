@@ -52,6 +52,22 @@ docs/       this spec, protocol.md, integration guides
   Eternal Sonata sends its yaw as is). With a heading the pin is an arrow; a
   location without one is a dot. The server rejects a non finite heading with
   400 and drops it for label-only locations.
+* **Actors**: optional `location.actors: [{id, x, y, heading?, kind?, label?}]`,
+  other moving things on the same map in the location's own `(x, y)` space and
+  with the same heading rule (the game sends enemies with `kind: "enemy"`).
+  `id` is a string of 1 to 32 chars, unique per actor and stable while it
+  exists; `kind` is cut to 16 chars, `label` to 64. At most 32 entries are
+  kept (the rest are dropped); a non finite number, a missing id or a wrong
+  type is a 400. Absent means the game does not report actors; `[]` means none
+  on this map. They travel with every location, in the live stream and in the
+  sync, are stored with it and fanned out over the WebSocket, and a label-only
+  location drops them.
+* **Flags**: optional `state.flags: {first, bits}`, a base64 bitset of game
+  flags: bit i (least significant first within each byte) is flag `first + i`.
+  Generic: the game picks the range. `first` is an integer from 0 to 1000000,
+  `bits` at most 4096 bytes decoded (413 past that, 400 for a bad shape or
+  invalid base64). Newest device wins, `null` removes it. A pack marker with a
+  `flag` is "opened" when that bit is set; a flag outside the range is unknown.
 * **Screenshot**: kind `manual` (user pressed the bind) or `auto` (taken on
   an achievement or milestone). Tiny JPEG, see §5.
 
@@ -116,7 +132,9 @@ The token is returned exactly once; the pair record is deleted after.
     "milestones":   { "ch1_clear": { "done": true, "progress": 0, "at": 1764400000 } },
     "stats":        { "play_time": 12345 },
     "achievements": { "1": { "unlocked": true, "at": 1764400000 } },
-    "location":     { "map_id": "world", "x": 512, "y": 300, "heading": 1.57, "label": "Forte Village" },
+    "location":     { "map_id": "world", "x": 512, "y": 300, "heading": 1.57, "label": "Forte Village",
+                      "actors": [{ "id": "41", "x": 520, "y": 310, "heading": 0.3, "kind": "enemy" }] },
+    "flags":        { "first": 512, "bits": "KA==" },
     "session":      { "playing": true, "label": "Chapter 2" }
   }
 }
@@ -200,7 +218,7 @@ the value from the most recently synced device.
 
 ### 3.8 Live location
 
-* `POST /api/v1/device/live` `{ device_token, map_id, x, y, heading?, label? }`
+* `POST /api/v1/device/live` `{ device_token, map_id, x, y, heading?, label?, actors? }`
   stores the location like a sync `location` (same validation, `t` is the
   server time) and pushes it to the sockets. Reply `{ ok, watching }`. Limited
   to 20 requests per second per device (429). The client sends it at most 10
@@ -212,7 +230,7 @@ the value from the most recently synced device.
   session cookie as the REST API (401 otherwise, 404 for a game the user does
   not have) and an `Origin` equal to the public URL when the browser sends one
   (403). At most 8 sockets per user and game. Server to browser only; text
-  frames, JSON: `{"type":"location","location":{map_id,x,y,heading?,label?,updated_at}}`,
+  frames, JSON: `{"type":"location","location":{map_id,x,y,heading?,label?,actors?,updated_at}}`,
   sent once on connect (`location` is `null` when unknown) and then for every
   live POST. The server pings every 25 s and drops a socket that does not
   answer. The PWA keeps polling `GET /games/:id` as the fallback, and a poll
@@ -266,10 +284,10 @@ with hundreds of maps keeps `pack.json` small. `transform`
 and the pin sits at `px = sx*x + ox`, `py = sz*y + oz`; without it location
 stays in pixels. A heading maps the same way: the pixel direction is
 `(sx*sin h, sz*cos h)` with a transform, `(sin h, cos h)` without. Marker fields beyond `x`, `y`, `id`, `title`: `kind`
-(`chest`, `npc`, `save`, `shop`, `interact`, `passage`; other values render
+(`chest`, `npc`, `save`, `shop`, `interact`, `passage`, `enemy`; other values render
 as a generic marker), `detail` (text in the marker card), `dest` (passages:
 destination map id, the card offers a button to go there and frames the
-passage leading back), `flag` (number, reserved). Marker `x`/`y` are always
+passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
 map pixels.
 
 Everything except `schema`, `id`,
@@ -361,6 +379,8 @@ int rcomp_add_stat_i64(const char* id, int64_t delta);
 int rcomp_set_achievement(const char* id, int unlocked, int64_t unlocked_at);
 int rcomp_set_location(const char* map_id, double x, double y, const char* label);
 int rcomp_set_location_heading(const char* map_id, double x, double y, double heading, const char* label); /* minor 3 */
+int rcomp_set_actors(const rcomp_actor* actors, int count); /* minor 5 */
+int rcomp_set_flags(int first, const uint8_t* bits, int byte_count); /* minor 5 */
 int rcomp_set_session_label(const char* label);
 
 /* screenshots: capture must happen on the host's render thread, so the host

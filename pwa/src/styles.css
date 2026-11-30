@@ -152,7 +152,17 @@ img { max-width: 100%; }
 .k-shop { --kc: #278553; }
 .k-interact { --kc: #c4402c; }
 .k-passage { --kc: #0e6f69; }
+.k-enemy { --kc: #c9302c; }
 .k-other { --kc: #5b5b66; }
+.marker .tick { position: absolute; right: -2px; top: -2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ok); border: 2px solid var(--bg); display: grid; place-items: center; }
+.marker .tick svg { position: static; width: 9px; height: 9px; stroke-width: 3.2; color: #fff; }
+.marker.opened::before { opacity: 0.7; }
+/* Live actors: a zero size anchor like the pin, kept under it. */
+.actor { position: absolute; width: 0; height: 0; transform: scale(var(--inv, 1)); pointer-events: none; }
+.actor > * { position: absolute; left: 0; top: 0; box-sizing: border-box; }
+.actor-dot { width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--kc); border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.5); }
+.actor-arrow { width: 18px; height: 18px; margin: -9px 0 0 -9px; overflow: visible; transform: rotate(var(--rot, 0deg)); filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.5)); }
+.actor-arrow path { fill: var(--kc); stroke: #fff; stroke-width: 2.2; stroke-linejoin: round; }
 .marker.sel::after { content: ""; position: absolute; inset: 1px; border-radius: 50%; border: 2px solid var(--text); }
 /* The pin is a zero size anchor on the position; each part centres itself with
    negative margins, so nothing depends on pseudo-element box sizing. */

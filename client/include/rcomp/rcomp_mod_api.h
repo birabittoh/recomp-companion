@@ -48,6 +48,8 @@ typedef int (*rcomp_add_stat_i64_fn)(const char* id, int64_t delta);
 typedef int (*rcomp_set_achievement_fn)(const char* id, int unlocked, int64_t unlocked_at);
 typedef int (*rcomp_set_location_fn)(const char* map_id, double x, double y, const char* label);
 typedef int (*rcomp_set_location_heading_fn)(const char* map_id, double x, double y, double heading, const char* label);
+typedef int (*rcomp_set_actors_fn)(const rcomp_actor* actors, int count);
+typedef int (*rcomp_set_flags_fn)(int first, const uint8_t* bits, int byte_count);
 typedef int (*rcomp_set_session_label_fn)(const char* label);
 typedef int (*rcomp_request_screenshot_fn)(int kind, const char* trigger, const char* caption);
 typedef int (*rcomp_poll_capture_request_fn)(int* kind, char* trigger, size_t tlen, char* caption, size_t clen);
@@ -118,6 +120,9 @@ typedef struct rcomp_mod_api {
   rcomp_get_ignored_fn get_ignored;
   /* ABI minor 3: NULL on an older host. */
   rcomp_set_location_heading_fn set_location_heading;
+  /* ABI minor 5: NULL on an older host. */
+  rcomp_set_actors_fn set_actors;
+  rcomp_set_flags_fn set_flags;
 } rcomp_mod_api;
 
 /* Returns 0 when every symbol resolved and the ABI version matches. On
@@ -175,6 +180,8 @@ static inline int rcomp_mod_resolve(rcomp_mod_api* out) {
   RC_MOD_OPT(out->set_fetch_callback, "rcomp_set_fetch_callback");
   RC_MOD_OPT(out->get_ignored, "rcomp_get_ignored");
   RC_MOD_OPT(out->set_location_heading, "rcomp_set_location_heading");
+  RC_MOD_OPT(out->set_actors, "rcomp_set_actors");
+  RC_MOD_OPT(out->set_flags, "rcomp_set_flags");
 #undef RC_MOD_OPT
   if (missing || out->abi_version() != RCOMP_ABI_VERSION) {
     memset(out, 0, sizeof(*out));

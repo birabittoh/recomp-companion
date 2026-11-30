@@ -208,6 +208,18 @@ definitions are in spec.md, pack format. The mock serves forte, forte_inn,
 tide_keep, tide_vault and ember_gate to exercise all of it (`npm run dev:mock`);
 the mock player walks a circle in Forte Village with a heading.
 
+Live enemies: `location.actors` are drawn on the player's map as small red
+triangles (a dot without heading), one `PinAnimator` per id inside
+`ActorAnimator` (`src/pin.ts`) with the pin's 150 ms render delay, so they
+glide between samples, appear in place and vanish at once. While the player's
+location carries an `actors` array (even an empty one) the pack's static
+`enemy` markers on that map are hidden, since those are starting positions; on
+every other map they show as red markers. The Enemies filter chip hides both
+and counts them. Opened chests: `src/flags.ts` reads `state.flags` and a
+marker with a `flag` whose bit is set gets a check badge and "Opened" (chests)
+or "Found" in its card; a filter chip over markers with flags reads
+"Chests 3/7". A flag outside the range the game sent is unknown, not unset.
+
 ## Adding a view
 
 1. Create `src/views/<name>.tsx` exporting a component that takes the

@@ -14,8 +14,8 @@ extern "C" {
 
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
-   2: breakdown stats, catalogue and server state fetch, ignored counts. */
-#define RCOMP_ABI_MINOR 4
+   2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. */
+#define RCOMP_ABI_MINOR 5
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -129,6 +129,23 @@ RCOMP_API int rcomp_set_location(const char* map_id, double x, double y, const c
 /* Same, plus a facing in radians: direction (sin h, cos h) in the (x, y) space
    of the location. Must be finite. rcomp_set_location means "no heading". */
 RCOMP_API int rcomp_set_location_heading(const char* map_id, double x, double y, double heading, const char* label);
+/* Other moving things on the same map (ABI minor 5), in the location's (x, y)
+   space; id is unique per actor (max 32 chars), kind e.g. "enemy". Replaces the
+   whole list (count 0 means "none here"; never calling it means "not reported"),
+   at most 32 are kept, strings are copied. Never
+   blocks, no I/O. Streamed with the live location. */
+typedef struct {
+  const char* id;
+  double x, y, heading; /* radians, like rcomp_set_location_heading */
+  int has_heading;
+  const char* kind;     /* may be NULL */
+  const char* label;    /* may be NULL */
+} rcomp_actor;
+RCOMP_API int rcomp_set_actors(const rcomp_actor* actors, int count);
+/* A bitset the PWA reads against the game's markers: bit i (LSB first in each
+   byte) is flag first+i. At most 4096 bytes; byte_count 0 clears. Goes with the
+   normal sync, only when it changed. ABI minor 5. */
+RCOMP_API int rcomp_set_flags(int first, const uint8_t* bits, int byte_count);
 RCOMP_API int rcomp_set_session_label(const char* label);
 
 /* screenshots: capture must happen on the host's render thread, so the host

@@ -36,8 +36,10 @@ export interface Marker {
   detail?: string;
   /** Passages: id of the destination map. */
   dest?: string;
-  /** Reserved. */
+  /** Game flag number; set in the state's flags means opened or collected. */
   flag?: number;
+  /** Enemy markers: the game's object id, matches a live actor id. */
+  object_id?: number;
 }
 
 export interface Milestone {
@@ -136,6 +138,22 @@ export interface Catalogue {
   achievements: Achievement[];
 }
 
+/** Another moving thing on the map, in the location's x/y space. */
+export interface Actor {
+  id: string;
+  x: number;
+  y: number;
+  heading?: number;
+  kind?: string;
+  label?: string;
+}
+
+/** Base64 bitset: bit i (LSB first in each byte) is flag first+i. */
+export interface GameFlags {
+  first: number;
+  bits: string;
+}
+
 export interface Location {
   map_id: string;
   x: number;
@@ -143,6 +161,8 @@ export interface Location {
   /** Radians; direction (sin h, cos h) in the x/y space above. */
   heading?: number;
   label?: string;
+  /** Absent: the game does not report them; an empty list: none on this map. */
+  actors?: Actor[];
   /** Server time (s) of the sample; lets a newer socket location win over an older poll. */
   updated_at?: number;
 }
@@ -153,6 +173,7 @@ export interface GameState {
   achievements?: Record<string, { unlocked?: boolean; at?: number }>;
   location?: Location | null;
   session?: { playing?: boolean; label?: string } | null;
+  flags?: GameFlags;
 }
 
 export interface GameSummary {

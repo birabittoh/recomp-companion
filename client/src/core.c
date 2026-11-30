@@ -112,7 +112,20 @@ typedef struct {
 } stat_st;
 typedef struct { int unlocked; int64_t at; } ach_v;
 typedef struct { char id[65]; ach_v cur, ack; int ack_valid; } ach_st;
-typedef struct { char map_id[65]; double x, y; int has_heading; double heading; char label[129]; } loc_v;
+#define RC_MAX_ACTORS 32
+#define RC_MAX_FLAG_BYTES 4096
+typedef struct { char id[33]; double x, y, heading; int has_heading; char kind[17]; char label[65]; } act_v;
+typedef struct {
+  char map_id[65];
+  double x, y;
+  int has_heading;
+  double heading;
+  char label[129];
+  int has_actors; /* set once rcomp_set_actors was called, even with none */
+  int nact;
+  act_v act[RC_MAX_ACTORS]; /* other moving things on the same map */
+} loc_v;
+typedef struct { int first, n; uint8_t bits[RC_MAX_FLAG_BYTES]; } flags_v;
 typedef struct { int playing; char label[129]; } sess_v;
 
 enum { ITEM_RAW, ITEM_ENCODING, ITEM_READY };
@@ -187,6 +200,8 @@ static struct G {
   vec ms, stats, achs;
   loc_v loc, loc_ack;
   int loc_set, loc_ack_valid;
+  flags_v flags, flags_ack;
+  int flags_set, flags_ack_valid;
   sess_v sess, sess_ack;
   int sess_set, sess_ack_valid;
   int dirty, need_full;
@@ -260,7 +275,17 @@ static int stat_eq(const stat_v* a, const stat_v* b) {
   return a->isf == b->isf && (a->isf ? a->f == b->f : a->i == b->i);
 }
 static int ach_eq(const ach_v* a, const ach_v* b) { return a->unlocked == b->unlocked && a->at == b->at; }
+static int act_eq(const act_v* a, const act_v* b) {
+  return a->x == b->x && a->y == b->y && a->has_heading == b->has_heading && (!a->has_heading || a->heading == b->heading) &&
+         strcmp(a->id, b->id) == 0 && strcmp(a->kind, b->kind) == 0 && strcmp(a->label, b->label) == 0;
+}
+static int flags_eq(const flags_v* a, const flags_v* b) {
+  return a->first == b->first && a->n == b->n && memcmp(a->bits, b->bits, (size_t)a->n) == 0;
+}
 static int loc_eq(const loc_v* a, const loc_v* b) {
+  if (a->nact != b->nact || a->has_actors != b->has_actors) return 0;
+  for (int i = 0; i < a->nact; i++)
+    if (!act_eq(&a->act[i], &b->act[i])) return 0;
   return a->x == b->x && a->y == b->y && a->has_heading == b->has_heading && (!a->has_heading || a->heading == b->heading) &&
          strcmp(a->map_id, b->map_id) == 0 && strcmp(a->label, b->label) == 0;
 }
@@ -307,6 +332,36 @@ static void emit_group(rc_buf* b, int* first, const char* name, rc_buf* members,
   if (members->len) rc_buf_append(b, members->p, members->len);
   rc_buf_putc(b, '}');
   rc_buf_free(members);
+}
+
+/* ,"actors":[...] for a location or live body; nothing when empty. */
+static void emit_actors(rc_buf* b, const loc_v* v) {
+  if (!v->has_actors) return;
+  rc_buf_puts(b, ",\"actors\":[");
+  for (int i = 0; i < v->nact; i++) {
+    const act_v* a = &v->act[i];
+    if (i) rc_buf_putc(b, ',');
+    rc_buf_puts(b, "{\"id\":");
+    rc_buf_json_str(b, a->id);
+    rc_buf_puts(b, ",\"x\":");
+    rc_buf_json_f64(b, a->x);
+    rc_buf_puts(b, ",\"y\":");
+    rc_buf_json_f64(b, a->y);
+    if (a->has_heading) {
+      rc_buf_puts(b, ",\"heading\":");
+      rc_buf_json_f64(b, a->heading);
+    }
+    if (a->kind[0]) {
+      rc_buf_puts(b, ",\"kind\":");
+      rc_buf_json_str(b, a->kind);
+    }
+    if (a->label[0]) {
+      rc_buf_puts(b, ",\"label\":");
+      rc_buf_json_str(b, a->label);
+    }
+    rc_buf_putc(b, '}');
+  }
+  rc_buf_putc(b, ']');
 }
 
 static void member_key(rc_buf* g, const char* id) {
@@ -415,10 +470,34 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
       }
       rc_buf_puts(b, ",\"label\":");
       rc_buf_json_str(b, v->label);
+      emit_actors(b, v);
       rc_buf_putc(b, '}');
       if (commit && mode != M_ACKED) {
         G.loc_ack = G.loc;
         G.loc_ack_valid = 1;
+      }
+    }
+  }
+  {
+    int has = mode == M_ACKED ? G.flags_ack_valid : G.flags_set;
+    const flags_v* v = mode == M_ACKED ? &G.flags_ack : &G.flags;
+    if (has && (mode != M_DELTA || !G.flags_ack_valid || !flags_eq(&G.flags, &G.flags_ack))) {
+      size_t n = rc_b64_encoded_len((size_t)v->n);
+      char* tmp = (char*)malloc(n + 1);
+      if (!tmp) {
+        b->oom = 1;
+      } else {
+        rc_b64_encode(v->bits, (size_t)v->n, tmp);
+        if (!first) rc_buf_putc(b, ',');
+        first = 0;
+        rc_buf_printf(b, "\"flags\":{\"first\":%d,\"bits\":\"", v->first);
+        rc_buf_append(b, tmp, n);
+        rc_buf_puts(b, "\"}");
+        free(tmp);
+        if (commit && mode != M_ACKED) {
+          G.flags_ack = G.flags;
+          G.flags_ack_valid = 1;
+        }
       }
     }
   }
@@ -806,6 +885,7 @@ static void live_build(const loc_v* l, const char* token, rc_buf* b) {
   }
   rc_buf_puts(b, ",\"label\":");
   rc_buf_json_str(b, l->label);
+  emit_actors(b, l);
   rc_buf_putc(b, '}');
 }
 
@@ -1073,6 +1153,7 @@ static void builtin_location(const char* id) {
     }
     rc_buf_puts(&b, ",\"label\":");
     rc_buf_json_str(&b, G.loc.label);
+    emit_actors(&b, &G.loc);
     rc_buf_putc(&b, '}');
   } else {
     rc_buf_puts(&b, "null");
@@ -2174,6 +2255,9 @@ static int set_location_impl(const char* map_id, double x, double y, int has_hea
   nv.has_heading = has_heading;
   nv.heading = has_heading ? heading : 0;
   ENTER(RCOMP_ERR_STATE)
+  nv.has_actors = G.loc.has_actors; /* actors have their own setter */
+  nv.nact = G.loc.nact;
+  memcpy(nv.act, G.loc.act, sizeof(nv.act[0]) * (size_t)nv.nact);
   if (!G.loc_set || !loc_eq(&nv, &G.loc)) {
     G.loc = nv;
     G.loc_set = 1;
@@ -2190,6 +2274,62 @@ int rcomp_set_location(const char* map_id, double x, double y, const char* label
 
 int rcomp_set_location_heading(const char* map_id, double x, double y, double heading, const char* label) {
   return set_location_impl(map_id, x, y, 1, heading, label);
+}
+
+int rcomp_set_actors(const rcomp_actor* actors, int count) {
+  if (count < 0 || (count > 0 && !actors)) return RCOMP_ERR_ARG;
+  if (count > RC_MAX_ACTORS) count = RC_MAX_ACTORS;
+  for (int i = 0; i < count; i++) {
+    if (!actors[i].id || !*actors[i].id || strlen(actors[i].id) > 32 || !isfinite(actors[i].x) || !isfinite(actors[i].y) ||
+        (actors[i].has_heading && !isfinite(actors[i].heading)))
+      return RCOMP_ERR_ARG;
+  }
+  ENTER(RCOMP_ERR_STATE)
+  {
+    loc_v nv = G.loc; /* the stack copy keeps the compare cheap and the lock short */
+    nv.has_actors = 1; /* lets the PWA tell "none" from "not reported" */
+    nv.nact = count;
+    for (int i = 0; i < count; i++) {
+      act_v* a = &nv.act[i];
+      memset(a, 0, sizeof(*a));
+      cpy(a->id, sizeof(a->id), actors[i].id);
+      cpy(a->kind, sizeof(a->kind), actors[i].kind);
+      cpy(a->label, sizeof(a->label), actors[i].label);
+      a->x = actors[i].x;
+      a->y = actors[i].y;
+      a->has_heading = actors[i].has_heading != 0;
+      a->heading = a->has_heading ? actors[i].heading : 0;
+    }
+    if (!loc_eq(&nv, &G.loc)) {
+      G.loc = nv;
+      if (G.loc_set) {
+        G.dirty = 1;
+        live_push_locked(&G.loc);
+      }
+    }
+  }
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_set_flags(int first, const uint8_t* bits, int byte_count) {
+  if (first < 0 || byte_count < 0 || byte_count > RC_MAX_FLAG_BYTES || (byte_count > 0 && !bits)) return RCOMP_ERR_ARG;
+  ENTER(RCOMP_ERR_STATE)
+  if (byte_count == 0) {
+    if (G.flags_set) {
+      G.flags_set = 0;
+      G.dirty = 1;
+    }
+  } else if (!G.flags_set || G.flags.first != first || G.flags.n != byte_count ||
+             memcmp(G.flags.bits, bits, (size_t)byte_count) != 0) {
+    G.flags.first = first;
+    G.flags.n = byte_count;
+    memcpy(G.flags.bits, bits, (size_t)byte_count);
+    G.flags_set = 1;
+    G.dirty = 1;
+  }
+  rc_unlock(&MU);
+  return RCOMP_OK;
 }
 
 int rcomp_set_session_label(const char* label) {

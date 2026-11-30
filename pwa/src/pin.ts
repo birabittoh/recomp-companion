@@ -87,3 +87,46 @@ export class PinAnimator {
     return !last || now - this.delay >= last.t;
   }
 }
+
+export interface ActorSample {
+  id: string;
+  x: number;
+  y: number;
+  /** Degrees, or null for a plain dot. */
+  a: number | null;
+}
+
+/**
+ * One PinAnimator per actor id, with the player's render delay. An id that shows up
+ * starts at its first position (nothing glides in), one that is missing from a
+ * sample is dropped at once.
+ */
+export class ActorAnimator {
+  private m = new Map<string, PinAnimator>();
+  constructor(
+    private jump: number,
+    private delay = RENDER_DELAY_MS,
+  ) {}
+
+  push(list: ActorSample[], t: number): void {
+    const seen = new Set<string>();
+    for (const s of list) {
+      seen.add(s.id);
+      let a = this.m.get(s.id);
+      if (!a) this.m.set(s.id, (a = new PinAnimator(this.jump, this.delay)));
+      a.push(s.x, s.y, s.a, t);
+    }
+    for (const id of [...this.m.keys()]) if (!seen.has(id)) this.m.delete(id);
+  }
+
+  at(now: number): Map<string, Pose> {
+    const out = new Map<string, Pose>();
+    for (const [id, a] of this.m) out.set(id, a.at(now));
+    return out;
+  }
+
+  settled(now: number): boolean {
+    for (const a of this.m.values()) if (!a.settled(now)) return false;
+    return true;
+  }
+}

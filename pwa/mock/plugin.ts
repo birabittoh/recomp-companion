@@ -137,7 +137,11 @@ export function mockPlugin(): Plugin {
           // The player walks a circle in Forte Village (30 s a lap), heading along the path.
           if (state.location?.map_id === "forte") {
             const a = ((Date.now() - started) / 30000) * 2 * Math.PI;
-            state.location = { ...state.location, x: Math.round(150 * Math.cos(a)), y: Math.round(150 * Math.sin(a)), heading: -a };
+            // Two enemies patrol on their own circles; ids 41 and 42 match the pack's start markers.
+            const e = (id: number, cx: number, cz: number, r: number, k: number) => ({
+              id: String(id), kind: "enemy", x: Math.round(cx + r * Math.cos(k * a)), y: Math.round(cz + r * Math.sin(k * a)), heading: -k * a + Math.PI / 2,
+            });
+            state.location = { ...state.location, x: Math.round(150 * Math.cos(a)), y: Math.round(150 * Math.sin(a)), heading: -a, actors: [e(41, 100, -120, 60, 2), e(43, -120, 80, 40, -1.5)] };
           }
           return send(res, 200, { ok: true, pack, catalogue: { ...redact(url.searchParams.get("spoilers") === "1" || spoilers), labels: { areas: AREAS } }, state, presence: presence(), summary: summary() });
         }

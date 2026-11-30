@@ -2,7 +2,10 @@ import type { Entry, Pack } from "./packs.js";
 
 export interface MS { done: boolean; progress: number; at: number }
 export interface AS { unlocked: boolean; at: number }
-export interface Loc { map_id: string; x: number; y: number; heading?: number; label?: string; t: number }
+export interface Actor { id: string; x: number; y: number; heading?: number; kind?: string; label?: string }
+export interface Loc { map_id: string; x: number; y: number; heading?: number; label?: string; actors?: Actor[]; t: number }
+/** Base64 bitset: bit i (LSB first in each byte) is flag first+i. */
+export interface Flags { first: number; bits: string; t: number }
 export interface Sess { playing: boolean; label?: string; t: number }
 
 /** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */
@@ -14,6 +17,7 @@ export interface StateDoc {
   breakdowns?: Record<string, Record<string, { v: number; t: number }>>;
   location?: Loc;
   session?: Sess;
+  flags?: Flags;
 }
 
 export interface Defs {
@@ -51,6 +55,7 @@ export function mergeStates(docs: StateDoc[]): StateDoc {
       for (const [k, e] of Object.entries(keys)) if (!o[k] || e.t >= o[k].t) o[k] = { ...e };
     }
     if (d.location && (!out.location || d.location.t >= out.location.t)) out.location = { ...d.location };
+    if (d.flags && (!out.flags || d.flags.t >= out.flags.t)) out.flags = { ...d.flags };
     if (d.session && (!out.session || d.session.t >= out.session.t)) out.session = { ...d.session };
   }
   return out;
@@ -60,7 +65,8 @@ export interface PublicState {
   milestones: Record<string, { done: boolean; progress: number; at: number }>;
   stats: Record<string, number | Record<string, number>>;
   achievements: Record<string, { unlocked: boolean; at: number }>;
-  location: { map_id: string; x: number; y: number; heading?: number; label?: string; updated_at: number } | null;
+  location: { map_id: string; x: number; y: number; heading?: number; label?: string; actors?: Actor[]; updated_at: number } | null;
+  flags?: { first: number; bits: string };
   session: { playing: boolean; label?: string; updated_at: number } | null;
 }
 
@@ -79,6 +85,7 @@ export function publicState(s: StateDoc): PublicState {
     achievements: s.achievements,
     location: s.location ? { ...(loc as Omit<Loc, "t">), updated_at: lt } : null,
     session: s.session ? { ...(sess as Omit<Sess, "t">), updated_at: st } : null,
+    ...(s.flags ? { flags: { first: s.flags.first, bits: s.flags.bits } } : {}),
   };
 }
 
