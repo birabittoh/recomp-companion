@@ -32,6 +32,13 @@ describe("resolveTiles", () => {
     expect(t.find((x) => x.view === "goals")!.href).toBe("/games/g/goals");
     expect(t.find((x) => x.view === "settings")!.href).toBe("/settings");
   });
+  it("shows a tile only for its variants", () => {
+    const home = { tiles: [{ view: "stats" }, { view: "goals", params: { category: "side" }, variants: ["ps3"] }] };
+    const titles = (variant?: string) => resolveTiles("g", home, { ...base, variant }).map((x) => x.href);
+    expect(titles("ps3")).toHaveLength(2);
+    expect(titles("360")).toEqual(["/games/g/stats"]);
+    expect(titles()).toEqual(["/games/g/stats"]);
+  });
   it("adds map and trophies only when they exist", () => {
     const d = withHome(undefined, true);
     d.catalogue = { ...d.catalogue, achievements: [{ id: "1" }] };

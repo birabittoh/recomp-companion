@@ -1,6 +1,7 @@
 import { t } from "./i18n";
 import { tileTitle } from "./packstrings";
 import type { GameData, Home, HomeTile } from "./types";
+import { effectiveVariant, matchesVariant } from "./variant";
 
 /** Home tile view name to the route segment under /games/:id (identical today; kept as the single place to change it). */
 export const VIEW_ROUTE: Record<string, string> = {
@@ -62,6 +63,7 @@ export function tileHref(gameId: string, t: HomeTile): string {
 /** The pack's tiles, or a sensible default set from the views that have data. */
 export function resolveTiles(gameId: string, home: Home | null | undefined, data: GameData): Tile[] {
   const cat = data.catalogue;
+  const variant = effectiveVariant(data);
   const hasMaps = (data.pack?.maps?.length ?? 0) > 0;
   let tiles: HomeTile[] = (home?.tiles ?? []).filter((t) => known(t.view));
   if (tiles.length === 0) {
@@ -75,6 +77,7 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
   }
   return tiles
     .filter((t) => t.view !== "map" || hasMaps)
+    .filter((t) => matchesVariant(t.variants, variant))
     .map((t, i) => ({
       view: t.view,
       title:

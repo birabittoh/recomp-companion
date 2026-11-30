@@ -24,6 +24,13 @@ test("home: paths become absolute pack urls and escapes are dropped", () => {
   assert.deepEqual(h?.tiles?.[2], { view: "photos" });
 });
 
+test("home: tile variants are kept when valid", () => {
+  const h = projectHome("g", { tiles: [{ view: "goals", variants: ["ps3"] }, { view: "stats", variants: [] }, { view: "photos", variants: ["Bad!"] }] });
+  assert.deepEqual(h?.tiles?.[0], { view: "goals", variants: ["ps3"] });
+  assert.deepEqual(h?.tiles?.[1], { view: "stats" });
+  assert.deepEqual(h?.tiles?.[2], { view: "photos" });
+});
+
 test("home: absent or malformed home is null", () => {
   assert.equal(projectHome("g", undefined), null);
   assert.equal(projectHome("g", [1]), null);

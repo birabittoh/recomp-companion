@@ -114,6 +114,8 @@ export interface HomeTile {
   icon?: string;
   style?: "light" | "dark";
   params?: { category?: string };
+  /** Shown only for these game variants. */
+  variants?: string[];
 }
 
 export interface Home {

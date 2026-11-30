@@ -65,7 +65,7 @@ export interface HomeOut {
   background?: string;
   logo?: string;
   tile_frame?: { light?: string; dark?: string };
-  tiles?: { view: string; title?: string; icon?: string; style?: "light" | "dark"; params?: { category?: string } }[];
+  tiles?: { view: string; title?: string; icon?: string; style?: "light" | "dark"; params?: { category?: string }; variants?: string[] }[];
 }
 
 /** Keeps only known fields and turns pack relative paths into absolute pack URLs; drops anything escaping the folder. */
@@ -98,6 +98,7 @@ export function projectHome(gameId: string, raw: unknown): HomeOut | null {
       if (icon) tile.icon = icon;
       if (t.style === "light" || t.style === "dark") tile.style = t.style;
       if (isObj(t.params) && str(t.params.category, 64)) tile.params = { category: t.params.category as string };
+      if (Array.isArray(t.variants) && !badVariants(t.variants)) tile.variants = t.variants as string[];
       out.tiles.push(tile);
     }
   }

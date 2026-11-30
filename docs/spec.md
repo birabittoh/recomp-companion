@@ -271,7 +271,8 @@ the value from the most recently synced device.
 `home` describes the PWA's landing screen: a full-bleed background, a logo and
 a grid of tiles. `tiles[].view` is one of `overview`, `goals`, `stats`,
 `trophies`, `photos`, `map`, `community`, `party`, `settings`;
-`params.category` opens `goals` filtered to that category; `style` is `light`
+`params.category` opens `goals` filtered to that category; a tile may carry
+`variants` like a milestone (§4.1), so a PS3 only section has no tile on 360; `style` is `light`
 or `dark`. Every `home` field is optional and the PWA falls back to the theme,
 the title, a CSS frame, built-in icons and a default tile set. The server
 rewrites `home` paths to absolute `/packs/<id>/...` URLs and drops any that
