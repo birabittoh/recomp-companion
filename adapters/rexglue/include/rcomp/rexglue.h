@@ -70,9 +70,10 @@ struct Strings {
   std::string unreachable = "Could not reach the server. {error}";  // {error}
   std::string intro = "Pair this game with your phone to see your progress and screenshots.";
   std::string pair = "Pair";
-  std::string scan_hint = "Scan with your phone, or open the link.";
+  std::string scan_hint = "Scan the code with your phone.";
   std::string expires_in = "Expires in {n} s";         // {n}
-  std::string open_link = "Open link";
+  std::string open_hint = "Open the companion in your browser to pair this device.";
+  std::string open_link = "Open in browser";
   std::string unlocked = "Unlocked: {name}";           // screenshot caption; {name}
   std::string bind_screenshot = "Companion: take a screenshot";
   std::string bind_screenshot_pad = "Companion: take a screenshot (gamepad)";

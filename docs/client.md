@@ -235,8 +235,10 @@ endif()
 ```
 
 It does items 1 to 3 of `spec.md` section 7: an ImGui pairing and status dialog
-(QR drawn with `ImDrawList`, code, status, Pair/Unpair, "Open link" on Android or
-when `open_url` is set), the `rex::net::HttpPostJson` transport (https; http URLs
+(QR drawn with `ImDrawList` on desktop, code, status, Pair/Unpair, an "Open in
+browser" button: full width and instead of the QR on Android, secondary below the
+QR on desktop when SDL_OpenURL is available or `open_url` is set; the URL text
+is never shown), the `rex::net::HttpPostJson` transport (https; http URLs
 fall back to the built-in transport), achievement mirroring from
 `AchievementManager`, and frame capture through `Presenter::CaptureGuestOutput`.
 

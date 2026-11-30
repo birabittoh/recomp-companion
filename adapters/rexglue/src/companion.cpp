@@ -382,36 +382,50 @@ class PairDialog final : public rex::ui::ImGuiDialog {
       qr_.assign(177 * 177, 0);
       if (rcomp_qr_encode(pi.url, qr_.data(), 177, &qr_size_) != RCOMP_OK) qr_size_ = 0;
     }
-    Wrapped(s_.scan_hint);
-    if (qr_size_ > 0) {
-      const int quiet = 4;
-      const int cells = qr_size_ + 2 * quiet;
-      const float avail = std::min(ImGui::GetContentRegionAvail().x, 260.0f);
-      const float cell = std::max(1.0f, std::floor(avail / static_cast<float>(cells)));
-      const float side = cell * static_cast<float>(cells);
-      const ImVec2 origin = ImGui::GetCursorScreenPos();
-      ImDrawList* dl = ImGui::GetWindowDrawList();
-      dl->AddRectFilled(origin, ImVec2(origin.x + side, origin.y + side), IM_COL32(255, 255, 255, 255));
-      for (int y = 0; y < qr_size_; y++) {
-        for (int x = 0; x < qr_size_; x++) {
-          if (!qr_[static_cast<size_t>(y * qr_size_ + x)]) continue;
-          const ImVec2 a(origin.x + cell * static_cast<float>(x + quiet), origin.y + cell * static_cast<float>(y + quiet));
-          dl->AddRectFilled(a, ImVec2(a.x + cell, a.y + cell), IM_COL32(0, 0, 0, 255));
-        }
-      }
-      ImGui::Dummy(ImVec2(side, side));
-    }
-    ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextUnformatted(pi.code);
-    ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextWrapped("%s", pi.url);
-    Text(Subst(s_.expires_in, {{"n", std::to_string(pi.expires_in)}}));
 #if defined(__ANDROID__)
+    // The browser is on this device, so a QR code would be pointless.
+    Wrapped(s_.open_hint);
+    if (owner_ && ImGui::Button(WithId(s_.open_link, "open_link"), ImVec2(-FLT_MIN, 0.0f))) owner_->OpenUrl(pi.url);
+    DrawCode(pi);
+#else
+    Wrapped(s_.scan_hint);
+    DrawQr();
+    DrawCode(pi);
+    // For people who pair from a browser on the same PC.
+#ifdef RCOMP_REXGLUE_HAVE_SDL_OPENURL
     const bool offer_open = true;
 #else
     const bool offer_open = static_cast<bool>(owner_ && owner_->opt.open_url);
 #endif
-    if (offer_open && ImGui::Button(WithId(s_.open_link, "open_link")) && owner_) owner_->OpenUrl(pi.url);
+    if (offer_open && owner_ && ImGui::Button(WithId(s_.open_link, "open_link"))) owner_->OpenUrl(pi.url);
+#endif
+  }
+
+  void DrawCode(const rcomp_pair_info& pi) {
+    ImGui::SetWindowFontScale(1.6f);
+    ImGui::TextUnformatted(pi.code);
+    ImGui::SetWindowFontScale(1.0f);
+    Text(Subst(s_.expires_in, {{"n", std::to_string(pi.expires_in)}}));
+  }
+
+  void DrawQr() {
+    if (qr_size_ <= 0) return;
+    const int quiet = 4;
+    const int cells = qr_size_ + 2 * quiet;
+    const float avail = std::min(ImGui::GetContentRegionAvail().x, 260.0f);
+    const float cell = std::max(1.0f, std::floor(avail / static_cast<float>(cells)));
+    const float side = cell * static_cast<float>(cells);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(origin, ImVec2(origin.x + side, origin.y + side), IM_COL32(255, 255, 255, 255));
+    for (int y = 0; y < qr_size_; y++) {
+      for (int x = 0; x < qr_size_; x++) {
+        if (!qr_[static_cast<size_t>(y * qr_size_ + x)]) continue;
+        const ImVec2 a(origin.x + cell * static_cast<float>(x + quiet), origin.y + cell * static_cast<float>(y + quiet));
+        dl->AddRectFilled(a, ImVec2(a.x + cell, a.y + cell), IM_COL32(0, 0, 0, 255));
+      }
+    }
+    ImGui::Dummy(ImVec2(side, side));
   }
 
   static void Text(const std::string& t) { ImGui::TextUnformatted(t.c_str()); }
