@@ -9,7 +9,7 @@ import { pt } from "../packstrings";
 import type { GameData, PartyCharacter, PartyMagic } from "../types";
 import { Bar, Check } from "../ui";
 import { ItemIcon, Tick } from "./equipment";
-import { ExpGraph, kindText } from "./expgraph";
+import { ExpGraph } from "./expgraph";
 import { PartyPanel } from "./overview";
 
 const num = (n: number): string => new Intl.NumberFormat(locale()).format(n);
@@ -73,7 +73,7 @@ function Roster({ data, gameId, characters }: { data: GameData; gameId: string; 
 
 function Glyph({ kind }: { kind: "light" | "dark" }) {
   return (
-    <svg class={`glyph ${kind}`} viewBox="0 0 24 24" aria-hidden="true">
+    <svg class={`glyph ${kind}`} viewBox="0 0 24 24" role="img" aria-label={kind === "light" ? t("Light") : t("Dark")}>
       {kind === "light" ? (
         <>
           <circle cx="12" cy="12" r="4.5" />
@@ -105,7 +105,6 @@ function Magic({ m, gameId, learned }: { m: PartyMagic; gameId: string; learned:
             <Glyph kind={m.kind} />
           )}
           <span class="title grow">{m.name}</span>
-          <span class="badge" style={{ marginLeft: 0 }}>{kindText(m.kind)}</span>
         </div>
         <div class="muted small">
           {t("Lv {n}", { n: m.level })}
