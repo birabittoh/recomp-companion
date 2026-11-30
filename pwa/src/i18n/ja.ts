@@ -221,6 +221,13 @@ const ja: Record<string, string> = {
   "You": "あなた",
   "Zoom in": "拡大",
   "Zoom out": "縮小",
+  "Best result": "最高の結果",
+  "Challenges": "チャレンジ",
+  "Earned with": "入手条件",
+  "You hold nothing that earns a reward here": "ここで報酬をもらえる物を持っていない",
+  "You hold something that earns a reward here": "ここで報酬をもらえる物を持っている",
+  "You hold what earns the best reward here": "ここで最高の報酬をもらえる物を持っている",
+  "{name} if you already have it": "すでに持っている場合は{name}",
 };
 
 export default ja;

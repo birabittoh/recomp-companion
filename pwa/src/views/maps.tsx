@@ -25,6 +25,10 @@ interface Pt {
   flag?: number;
   opened?: boolean;
   objectId?: number;
+  /** Stays when live actors replace the static NPC markers: it carries a done tick. */
+  challenge?: boolean;
+  /** Pack relative image of what it holds. */
+  icon?: string;
 }
 
 /** A live actor in map pixels. */
@@ -106,7 +110,7 @@ function redact(p: Pt): Pt {
   if (PLAIN_KINDS.has(p.kind)) return p;
   // NPC names always show; their detail is what they give.
   if (p.kind === "npc") return { ...p, detail: undefined };
-  return { ...p, title: kindInfo(p.kind).one, detail: undefined };
+  return { ...p, title: kindInfo(p.kind).one, detail: undefined, icon: undefined };
 }
 
 // One fetch per file for the life of the page; failures are not cached so a retry works.
@@ -128,6 +132,12 @@ function loadMarkers(gameId: string, map: GameMap, variant: string | null): Prom
   return p.then((l) => l.filter((m) => matchesVariant(m.variants, variant)));
 }
 
+// Every flag set; undefined while one is outside the reported range.
+function allSet(flags: number[], flag: (n: number) => boolean | undefined): boolean | undefined {
+  const got = flags.map(flag);
+  return got.includes(undefined) ? undefined : got.every(Boolean);
+}
+
 // Inline and lazily loaded markers merged; the index keeps keys identical for every caller.
 function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolean | undefined = () => undefined): Pt[] {
   return [...(map.markers ?? []), ...fetched]
@@ -135,6 +145,9 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
     .map((m, i) => ({
       key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: pt(m.title) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
       ...(typeof m.flag === "number" ? { flag: m.flag, opened: flag(m.flag) } : {}),
+      ...(Array.isArray(m.flags) && m.flags.length ? { opened: allSet(m.flags, flag) } : {}),
+      ...(m.challenge ? { focusId: m.challenge, challenge: true } : {}),
+      ...(m.icon ? { icon: m.icon } : {}),
       ...(typeof m.object_id === "number" ? { objectId: m.object_id } : {}),
     }));
 }
@@ -142,6 +155,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
 function MapCanvas(props: {
   map: GameMap;
   src: string;
+  gameId: string;
   points: Pt[];
   pin: Pin | null;
   actors: ActorPin[];
@@ -457,10 +471,19 @@ function MapCanvas(props: {
       </div>
       {sel && cur && (
         <div class="map-card" onPointerDown={(e) => e.stopPropagation()}>
-          <b>{cur.title}</b>
+          <b>
+            {cur.icon && <img class="item-icon" src={packUrl(props.gameId, cur.icon)} alt="" width={24} height={24} />}
+            {cur.title}
+          </b>
           {sel.kind && <div class="muted small">{kindInfo(sel.kind).one}</div>}
           {cur.detail && <div class="detail">{cur.detail}</div>}
-          {cur.opened !== undefined && <div class="muted small">{cur.opened ? (cur.kind === "chest" ? t("Opened") : t("Found")) : cur.kind === "chest" ? t("Not opened yet") : t("Not found yet")}</div>}
+          {cur.opened !== undefined && (
+            <div class="muted small">
+              {cur.challenge
+                ? cur.opened ? t("Done") : t("Not done yet")
+                : cur.opened ? (cur.kind === "chest" ? t("Opened") : t("Found")) : cur.kind === "chest" ? t("Not opened yet") : t("Not found yet")}
+            </div>
+          )}
           {selDest && <button class="btn small" onClick={() => props.onGo(sel.dest!)}>{t("Go to {name}", { name: selDest })}</button>}
           {sel.done !== undefined && <div class="muted small">{sel.done ? t("Done") : t("Not done yet")}</div>}
         </div>
@@ -590,7 +613,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
 
   const all = useMemo<Pt[]>(() => {
     if (!map) return [];
-    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag).filter((p) => !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
+    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag).filter((p) => p.challenge || !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
     for (const m of milestoneViews(data.catalogue, data.state)) {
       milestoneMarkers(m).forEach((k, n) => {
         if ((k.map_id ?? map.id) === map.id)
@@ -607,8 +630,13 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
     const names = new Map<string, string>();
     for (const p of packPoints(map, fetched.id === map.id ? fetched.list : []))
       if (p.objectId !== undefined && (p.kind === "npc" || p.kind === "enemy")) names.set(`${p.kind}:${p.objectId}`, p.title);
+    // An NPC with a challenge marker keeps that marker instead of a live pin.
+    const kept = new Set<string>();
+    for (const p of packPoints(map, fetched.id === map.id ? fetched.list : []))
+      if (p.challenge && p.objectId !== undefined) kept.add(String(p.objectId));
     return loc.actors
       .filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y))
+      .filter((a) => (a.kind ?? "enemy") !== "npc" || !kept.has(a.id))
       .map((a) => ({
         id: a.id,
         x: tf ? tf.sx * a.x + tf.ox : a.x,
@@ -703,7 +731,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
           {kinds.map(([k, n]) => (
             <button class={`chip kind k-${kindClass(k)}`} key={k} aria-pressed={!hidden.includes(k)} onClick={() => toggle(k)}>
               <Icon name={kindInfo(k).icon} />
-              {kindInfo(k).label} {n.flagged ? `${n.opened}/${n.flagged}` : n.n}
+              {kindInfo(k).label} {n.flagged && n.flagged === n.n ? `${n.opened}/${n.flagged}` : n.n}
             </button>
           ))}
         </div>
@@ -716,6 +744,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
         key={map.id}
         map={map}
         src={packUrl(gameId, map.image)}
+        gameId={gameId}
         points={points}
         pin={pin}
         actors={shownActors}

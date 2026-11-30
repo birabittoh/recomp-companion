@@ -19,6 +19,12 @@ export function applyVariant(data: GameData): GameData {
     pack: data.pack && {
       ...data.pack,
       maps: data.pack.maps?.filter(ok).map((m) => (m.markers ? { ...m, markers: m.markers.filter(ok) } : m)),
+      challenges: data.pack.challenges && {
+        ...data.pack.challenges,
+        entries: data.pack.challenges.entries
+          .filter(ok)
+          .map((e) => ({ ...e, markers: e.markers?.filter(ok), rewards: e.rewards.filter(ok) })),
+      },
     },
   };
 }

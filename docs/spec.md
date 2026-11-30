@@ -270,7 +270,7 @@ the value from the most recently synced device.
 ```
 `home` describes the PWA's landing screen: a full-bleed background, a logo and
 a grid of tiles. `tiles[].view` is one of `overview`, `goals`, `stats`,
-`trophies`, `photos`, `map`, `community`, `party`, `settings`;
+`trophies`, `photos`, `map`, `community`, `party`, `settings`, `challenges` (§4.3);
 `params.category` opens `goals` filtered to that category; a tile may carry
 `variants` like a milestone (§4.1), so a PS3 only section has no tile on 360; `style` is `light`
 or `dark`. Every `home` field is optional and the PWA falls back to the theme,
@@ -289,7 +289,7 @@ stays in pixels. A heading maps the same way: the pixel direction is
 (`chest`, `npc`, `save`, `shop`, `interact`, `passage`, `enemy`; other values render
 as a generic marker), `detail` (text in the marker card), `dest` (passages:
 destination map id, the card offers a button to go there and frames the
-passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
+passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `flags` (numbers: done once every one is set, for an NPC with several rewards), `icon` (a pack relative image of what the marker holds, shown in its card and hidden with spoilers off), `challenge` (the id of a challenges entry, §4.3: `?focus=` frames it, and it stays on the map while live actors replace the other NPC markers), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
 map pixels.
 
 A milestone may carry `markers: [{ map_id, x, y, detail?, variants? }]` besides
@@ -375,6 +375,37 @@ needs no login. `<hash>` is the first 12 hex chars of the SHA-256 of the merged
 JSON; a request whose `v` equals the current hash is immutable for a year, any
 other request revalidates through the `ETag`, so edits show up after a reload of
 the packs despite the one hour cache of pack files.
+
+### 4.3 Challenges
+
+Optional `challenges`: things to do at a place whose rewards depend on which
+items the player holds (Eternal Sonata's score piece sessions).
+
+```json
+"challenges": {
+  "title": "Score piece sessions", "description": "...", "items_title": "Score Pieces",
+  "held": { "score_piece_01": 2049 },
+  "labels": { "score_piece_01": "1" },
+  "entries": [ { "id": "session_01", "title": "Celebrity Marcato", "subtitle": "Baroque Castle",
+                 "markers": [{ "map_id": "bqj16", "x": 596, "y": 292 }],
+                 "rewards": [ { "title": "EZI String Phone", "flag": 1733, "tier": 1, "items": ["score_piece_01"] },
+                              { "milestone": "score_piece_31", "instead": "Snowpuff Cookie", "flag": 1756,
+                                "tier": 2, "items": ["score_piece_03"] } ] } ]
+}
+```
+
+* Items are milestone ids; `held` maps each to the flag (in `state.flags`) that
+  says the loaded save holds it now, which a latched milestone cannot say.
+  `labels` is optional short text per item.
+* A reward is named by `title` or by a `milestone`'s title, with an optional
+  pack relative `icon`; `instead` is what is given when it cannot be. `flag` is set once it is collected, `tier` ranks
+  the result that earns it (1 the best) and `items` are the items that earn it.
+* An entry is done when every reward flag is set. The PWA colours an entry
+  green when the player holds an item of its best tier, yellow when they hold
+  any item that earns a reward, red otherwise, and shows rewards and items
+  only with spoilers on, greying the items not held.
+* `variants` may sit on an entry, a marker and a reward; the server returns
+  the block for the effective variant as `pack.challenges`.
 
 ## 5. Screenshots: storage budget
 

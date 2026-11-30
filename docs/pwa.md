@@ -17,7 +17,7 @@ npm run build        # tsc --noEmit, then vite build into pwa/dist
 ```
 
 The server serves `pwa/dist` same-origin. Routing uses real paths (`/`,
-`/games/:id` (home), `/games/:id/<view>` (`overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
+`/games/:id` (home), `/games/:id/<view>` (`overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`, `challenges`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
 non-API paths with `index.html` (the PWA's `/pair?code=` link depends on it).
 
 ## Screenshot harness
@@ -286,3 +286,12 @@ add it to all five dictionaries.
 entries, `maps[]` entries and markers whose `variants` do not include the
 device's variant (`data.variant`, else `pack.default_variant`), as the server
 already did (spec §4.1). Fetched `markers_src` lists are filtered when loaded.
+
+## Challenges
+
+`/games/:id/challenges` lists `pack.challenges` (spec 4.3): a coloured dot per
+entry (green, yellow or red by the items the loaded save holds, from the `held`
+flags), a done tick once every reward flag is set and a Map chip that opens the
+entry's marker with `?focus=`. With spoilers on, each reward shows its tick, its
+name and the items that earn it, greyed when not held. The view and its tile are
+hidden when the pack has no entries.

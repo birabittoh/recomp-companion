@@ -5,7 +5,7 @@ import {
   publicUser, readJson, readTempCookie, removeDevice, requireUser, setTempCookie, startSession, userByDiscord,
 } from "./ctx.js";
 import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
-import { effectiveVariant, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, publicState, redact, summarize, usedLabels } from "./state.js";
+import { challengesForVariant, effectiveVariant, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, publicState, redact, summarize, usedLabels } from "./state.js";
 import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
@@ -257,7 +257,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({
       ok: true,
       pack: pack
-        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, maps: mapsForVariant(pack.maps, effectiveVariant(pack, state.session?.variant)), home: projectHomeFor(pack.home, gid, effectiveVariant(pack, state.session?.variant)), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)), strings: stringsInfo(gid) }
+        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, maps: mapsForVariant(pack.maps, effectiveVariant(pack, state.session?.variant)), home: projectHomeFor(pack.home, gid, effectiveVariant(pack, state.session?.variant)), challenges: challengesForVariant(pack.challenges, effectiveVariant(pack, state.session?.variant)), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)), strings: stringsInfo(gid) }
         : null,
       catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
       state: publicState(state),

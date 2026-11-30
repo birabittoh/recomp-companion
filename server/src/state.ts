@@ -173,6 +173,22 @@ export function mapsForVariant(maps: Pack["maps"], variant: string | undefined):
     );
 }
 
+/** The challenges, entries, markers and rewards meant for one variant. */
+export function challengesForVariant(c: Pack["challenges"], variant: string | undefined): Pack["challenges"] | null {
+  if (!c) return null;
+  const ok = (v: string[] | undefined) => matchesVariant(v, variant);
+  return {
+    ...c,
+    entries: c.entries
+      .filter((e) => ok(e.variants))
+      .map((e) => ({
+        ...e,
+        ...(e.markers ? { markers: e.markers.filter((m) => ok(m.variants)) } : {}),
+        rewards: e.rewards.filter((r) => ok(r.variants)),
+      })),
+  };
+}
+
 export function forVariant(cat: Catalogue, variant: string | undefined): Catalogue {
   const ok = (e: Entry) => matchesVariant(e.variants, variant);
   const withMarkers = (e: Entry): Entry =>

@@ -221,6 +221,13 @@ const es: Record<string, string> = {
   "You": "Tú",
   "Zoom in": "Acercar",
   "Zoom out": "Alejar",
+  "Best result": "Mejor resultado",
+  "Challenges": "Desafíos",
+  "Earned with": "Se obtiene con",
+  "You hold nothing that earns a reward here": "No tienes nada que dé una recompensa aquí",
+  "You hold something that earns a reward here": "Tienes algo que da una recompensa aquí",
+  "You hold what earns the best reward here": "Tienes lo que da la mejor recompensa aquí",
+  "{name} if you already have it": "{name} si ya lo tienes",
 };
 
 export default es;

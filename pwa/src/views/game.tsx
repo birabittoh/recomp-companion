@@ -13,6 +13,7 @@ import { applyVariant } from "../variant";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
 import { LEGACY_ROUTE, ROUTES, routeTitle } from "../home";
 import { AchievementsTab } from "./achievements";
+import { ChallengesView } from "./challenges";
 import { CommunityView } from "./community";
 import { GameHome } from "./gamehome";
 import { MapsTab } from "./maps";
@@ -118,7 +119,10 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
     return () => applyTheme(null);
   }, [pack, gameId]);
 
-  const view = ROUTES.has(route) && !(route === "map" && data && !(pack?.maps?.length)) ? route : undefined;
+  const view =
+    ROUTES.has(route) && !(route === "map" && data && !pack?.maps?.length) && !(route === "challenges" && data && !pack?.challenges?.entries.length)
+      ? route
+      : undefined;
   const base = `/games/${encodeURIComponent(gameId)}`;
   const title = pack?.title ?? data?.summary?.title ?? gameId;
 
@@ -189,6 +193,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
           {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} />}
           {view === "community" && <CommunityView data={data} agg={agg} />}
           {view === "party" && <PartyPanel gameId={gameId} page />}
+          {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
         </>
       )}
     </main>

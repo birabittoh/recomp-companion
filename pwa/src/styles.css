@@ -325,3 +325,19 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .tier-bar .base { background: var(--accent); }
 .tier-bar .gain { background: color-mix(in srgb, var(--text) 92%, var(--accent)); }
 .grid2 > .wide { grid-column: 1 / -1; }
+
+/* challenges */
+.standing { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; border: 1px solid rgba(0, 0, 0, 0.35); }
+.standing.s-none { background: #e0524f; }
+.standing.s-some { background: #e8c23a; }
+.standing.s-best { background: #3fbf6f; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 4px 10px; }
+.rewards { display: grid; gap: 10px; margin-top: 10px; }
+.reward .row { gap: 8px; align-items: center; }
+.reward.done .grow { color: var(--muted); }
+.check.small { width: 20px; height: 20px; }
+.reward.done .check.small { background: var(--ok); border-color: var(--ok); color: #06231a; }
+.held-items { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0 28px; }
+.held { min-width: 26px; padding: 2px 6px; text-align: center; font-size: 0.8rem; border: 1px solid var(--accent); color: var(--text); }
+.held.missing { opacity: 0.35; border-color: var(--line); }
+.item-icon { width: 24px; height: 24px; flex: none; vertical-align: -6px; margin-right: 6px; image-rendering: auto; }

@@ -89,3 +89,31 @@ test("pack validation: variants and per variant maps", () => {
   assert.match(ok({ maps: [map("m", ["a"]), map("m", ["a", "b"])] })[0], /duplicate/);
   assert.match(ok({ maps: [{ ...map("m"), markers: [{ x: 1, y: 1, variants: [] }] }] })[0], /variants/);
 });
+
+test("challenges are validated and filtered by variant", async () => {
+  const challenges = {
+    title: "Sessions",
+    held: { common: 2049 },
+    entries: [
+      { id: "s1", title: "One", markers: [{ map_id: "m1", x: 1, y: 1 }, { map_id: "m1", x: 5, y: 5, variants: ["b"] }],
+        rewards: [{ title: "Ring", flag: 1700, tier: 1, items: ["common"] }, { title: "Cake", flag: 1701, tier: 2, items: ["common"], variants: ["b"] }] },
+      { id: "s2", title: "Two", variants: ["b"], rewards: [] },
+    ],
+  };
+  assert.deepEqual(validatePack({ ...PACK, challenges }, "vpack").errors, []);
+  const bad = validatePack({ ...PACK, challenges: { entries: [{ id: "x", title: "X", rewards: [{ tier: 0, items: [1] }] }] } }, "vpack").errors;
+  assert.equal(bad.length, 3);
+  const { t, cookie, sync, game } = await setup();
+  fs.writeFileSync(path.join(t.dir, "packs", "vpack", "pack.json"), JSON.stringify({ ...PACK, challenges }));
+  t.ctx.packs.load();
+  await sync({ milestones: {} });
+  let g = await game();
+  assert.deepEqual(ids(g.pack.challenges.entries), ["s1"]);
+  assert.equal(g.pack.challenges.entries[0].markers.length, 1);
+  assert.equal(g.pack.challenges.entries[0].rewards.length, 1);
+  await sync({ session: { playing: false, variant: "b" } });
+  g = await game();
+  assert.deepEqual(ids(g.pack.challenges.entries), ["s1", "s2"]);
+  assert.equal(g.pack.challenges.entries[0].rewards.length, 2);
+  void cookie;
+});

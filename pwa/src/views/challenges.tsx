@@ -1,0 +1,144 @@
+import { useMemo, useState } from "preact/hooks";
+import { packUrl } from "../api";
+import { flagReader } from "../flags";
+import { t } from "../i18n";
+import type { ChallengeEntry, Challenges, GameData } from "../types";
+import { Check, SpoilerToggle } from "../ui";
+
+type Filter = "all" | "left" | "done";
+/** none: no held item earns anything; some: one earns a reward; best: one earns the best. */
+export type Standing = "none" | "some" | "best";
+
+type Held = (milestone: string) => boolean | undefined;
+type Flag = (n: number) => boolean | undefined;
+
+/** How the held items do against an entry; undefined while the game has not reported them. */
+export function standing(e: ChallengeEntry, held: Held): Standing | undefined {
+  if (!e.rewards.length) return undefined;
+  const best = Math.min(...e.rewards.map((r) => r.tier));
+  let known = false;
+  let some = false;
+  for (const r of e.rewards)
+    for (const id of r.items) {
+      const h = held(id);
+      if (h === undefined) continue;
+      known = true;
+      if (h && r.tier === best) return "best";
+      if (h) some = true;
+    }
+  return known ? (some ? "some" : "none") : undefined;
+}
+
+/** Every reward collected; undefined when a reward flag is unknown. */
+export function entryDone(e: ChallengeEntry, flag: Flag): boolean | undefined {
+  const flags = e.rewards.flatMap((r) => (typeof r.flag === "number" ? [r.flag] : []));
+  if (!flags.length) return undefined;
+  const got = flags.map(flag);
+  return got.includes(undefined) ? undefined : got.every(Boolean);
+}
+
+const STANDING_TEXT: Record<Standing, () => string> = {
+  none: () => t("You hold nothing that earns a reward here"),
+  some: () => t("You hold something that earns a reward here"),
+  best: () => t("You hold what earns the best reward here"),
+};
+
+function Dot({ s }: { s: Standing }) {
+  return <span class={`standing s-${s}`} role="img" aria-label={STANDING_TEXT[s]()} title={STANDING_TEXT[s]()} />;
+}
+
+function Rewards({ e, ch, flag, held, titleOf, gameId }: { e: ChallengeEntry; ch: Challenges; flag: Flag; held: Held; titleOf: (id: string) => string; gameId: string }) {
+  const best = Math.min(...e.rewards.map((r) => r.tier));
+  const rewards = [...e.rewards].sort((a, b) => a.tier - b.tier);
+  return (
+    <div class="rewards">
+      {rewards.map((r, i) => {
+        const got = typeof r.flag === "number" ? flag(r.flag) : undefined;
+        return (
+          <div class={`reward${got ? " done" : ""}`} key={i}>
+            <div class="row">
+              <span class="check small">{got && <Check />}</span>
+              {r.icon && <img class="item-icon" src={packUrl(gameId, r.icon)} alt="" width={24} height={24} loading="lazy" />}
+              <span class="grow">
+                {r.milestone ? titleOf(r.milestone) : r.title}
+                {r.tier === best && <span class="badge">{t("Best result")}</span>}
+              </span>
+            </div>
+            {r.instead && <div class="muted small">{t("{name} if you already have it", { name: r.instead })}</div>}
+            {r.items.length > 0 && (
+              <div class="held-items" aria-label={ch.items_title ?? t("Earned with")}>
+                {r.items.map((id) => {
+                  const h = held(id);
+                  return (
+                    <span key={id} class={`held${h === false ? " missing" : ""}`} title={titleOf(id)}>
+                      {ch.labels?.[id] ?? titleOf(id)}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ChallengesView({ data, gameId, spoilers, onSpoilers }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
+  const ch = data.pack?.challenges;
+  const [filter, setFilter] = useState<Filter>("all");
+  const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
+  const titles = useMemo(() => new Map(data.catalogue.milestones.map((m) => [m.id, m.title || m.id])), [data.catalogue.milestones]);
+  if (!ch?.entries.length) return <div class="empty">{t("Nothing here.")}</div>;
+  const held: Held = (id) => (ch.held && typeof ch.held[id] === "number" ? flag(ch.held[id]) : undefined);
+  const titleOf = (id: string) => titles.get(id) ?? id;
+  const maps = new Set((data.pack?.maps ?? []).map((m) => m.id));
+  const rows = ch.entries.map((e) => ({ e, done: entryDone(e, flag), s: standing(e, held) }));
+  const shown = rows.filter((r) => filter === "all" || (filter === "done" ? r.done : !r.done));
+  const doneN = rows.filter((r) => r.done).length;
+  const base = `/games/${encodeURIComponent(gameId)}`;
+
+  return (
+    <div>
+      {ch.description && <p class="muted small" style={{ margin: "4px 4px 8px" }}>{ch.description}</p>}
+      <div class="chips" role="group" aria-label={t("Filter")}>
+        {(["all", "left", "done"] as const).map((f) => (
+          <button class="chip" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+            {f === "all" ? t("All {n}", { n: rows.length }) : f === "left" ? t("Left {n}", { n: rows.length - doneN }) : t("Done {n}", { n: doneN })}
+          </button>
+        ))}
+        <SpoilerToggle on={spoilers} onChange={onSpoilers} />
+      </div>
+      <div class="legend muted small">
+        {(["best", "some", "none"] as const).map((s) => (
+          <span key={s}>
+            <Dot s={s} /> {STANDING_TEXT[s]()}
+          </span>
+        ))}
+      </div>
+      {shown.length === 0 && <div class="empty">{t("Nothing here.")}</div>}
+      <div class="list">
+        {shown.map(({ e, done, s }) => {
+          const mk = e.markers?.find((m) => m.map_id && maps.has(m.map_id));
+          return (
+            <div class={`item${done ? " done" : ""}`} key={e.id}>
+              <span class="check">{done && <Check />}</span>
+              <div class="body">
+                <div class="title">
+                  {s && <Dot s={s} />} {e.title}
+                </div>
+                {e.subtitle && <div class="muted small">{e.subtitle}</div>}
+                {spoilers && <Rewards e={e} ch={ch} flag={flag} held={held} titleOf={titleOf} gameId={gameId} />}
+              </div>
+              {mk && (
+                <a class="chip" style={{ minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" }} href={`${base}/map?map=${encodeURIComponent(mk.map_id!)}&focus=${encodeURIComponent(e.id)}`}>
+                  {t("Map")}
+                </a>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

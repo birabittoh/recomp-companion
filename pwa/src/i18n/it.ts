@@ -221,6 +221,13 @@ const it: Record<string, string> = {
   "You": "Tu",
   "Zoom in": "Ingrandisci",
   "Zoom out": "Riduci",
+  "Best result": "Risultato migliore",
+  "Challenges": "Sfide",
+  "Earned with": "Si ottiene con",
+  "You hold nothing that earns a reward here": "Non hai nulla che dia una ricompensa qui",
+  "You hold something that earns a reward here": "Hai qualcosa che dà una ricompensa qui",
+  "You hold what earns the best reward here": "Hai ciò che dà la ricompensa migliore qui",
+  "{name} if you already have it": "{name} se lo hai già",
 };
 
 export default it;

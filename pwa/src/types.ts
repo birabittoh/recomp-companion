@@ -38,6 +38,12 @@ export interface Marker {
   dest?: string;
   /** Game flag number; set in the state's flags means opened or collected. */
   flag?: number;
+  /** Several flags: done once every one is set (an NPC with several rewards). */
+  flags?: number[];
+  /** Id of the pack challenge entry this marker is, so ?focus= can frame it. */
+  challenge?: string;
+  /** Pack relative image of what the marker holds (a chest's item), shown in its card. */
+  icon?: string;
   /** Enemy markers: the game's object id, matches a live actor id. */
   object_id?: number;
   /** Shown only for these game variants. */
@@ -125,7 +131,47 @@ export interface Home {
   tiles?: HomeTile[];
 }
 
+export interface ChallengeReward {
+  title?: string;
+  /** Named by this milestone's title instead of `title`. */
+  milestone?: string;
+  /** What is given instead when the reward cannot be. */
+  instead?: string;
+  /** Pack relative image shown before the name. */
+  icon?: string;
+  /** Game flag set once collected. */
+  flag?: number;
+  /** Rank of the result that earns it, 1 the best. */
+  tier: number;
+  /** Milestone ids of the items that earn it. */
+  items: string[];
+  variants?: string[];
+}
+
+export interface ChallengeEntry {
+  id: string;
+  title: string;
+  subtitle?: string;
+  variants?: string[];
+  markers?: Marker[];
+  rewards: ChallengeReward[];
+}
+
+/** Things to do somewhere whose rewards depend on the items the player holds (spec 4.3). */
+export interface Challenges {
+  title?: string;
+  description?: string;
+  /** Heading over the items that earn a reward. */
+  items_title?: string;
+  /** Short display text per item milestone id. */
+  labels?: Record<string, string>;
+  /** Item milestone id to the flag that says the loaded save holds it. */
+  held?: Record<string, number>;
+  entries: ChallengeEntry[];
+}
+
 export interface Pack {
+  challenges?: Challenges | null;
   home?: Home | null;
   schema?: number;
   id: string;

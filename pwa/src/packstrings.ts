@@ -116,6 +116,18 @@ export function localizeGame(data: GameData, s: PackStrings | null): GameData {
     ...data.pack,
     maps: data.pack.maps?.map((m) => localizeMap(m, s)),
     home: localizeHome(data.pack.home, s),
+    challenges: data.pack.challenges && {
+      ...data.pack.challenges,
+      title: pt(data.pack.challenges.title, s),
+      description: pt(data.pack.challenges.description, s),
+      items_title: pt(data.pack.challenges.items_title, s),
+      entries: data.pack.challenges.entries.map((e) => ({
+        ...e,
+        title: pt(e.title, s),
+        subtitle: pt(e.subtitle, s),
+        rewards: e.rewards.map((r) => ({ ...r, title: pt(r.title, s), instead: pt(r.instead, s) })),
+      })),
+    },
     labels: labelTables(data.pack.labels, s),
   };
   return { ...data, catalogue, pack };
