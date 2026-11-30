@@ -190,6 +190,8 @@ export interface EquipmentEntry {
   icon?: string;
   /** Names of the characters that can use it. */
   owners?: string[];
+  /** Owners for a release whose list differs from `owners`, keyed by variant. */
+  variant_owners?: Record<string, string[]>;
   order?: number;
   sources?: EquipmentSource[];
   variants?: string[];

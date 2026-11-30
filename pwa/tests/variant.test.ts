@@ -27,6 +27,13 @@ describe("applyVariant", () => {
     expect(d.catalogue.stats).toHaveLength(1);
     expect(d.pack!.maps!.map((m) => m.image)).toEqual(["b"]);
   });
+  it("takes the owners of the variant", () => {
+    const d = data("ps3");
+    d.pack!.equipment = { groups: [], entries: [{ id: "1", title: "R", group: "g", owners: ["A"], variant_owners: { ps3: ["A", "B"] } }] };
+    expect(applyVariant(d).pack!.equipment!.entries[0].owners).toEqual(["A", "B"]);
+    d.variant = "360";
+    expect(applyVariant(d).pack!.equipment!.entries[0].owners).toEqual(["A"]);
+  });
   it("filters inline markers", () => {
     expect(applyVariant(data("360")).pack!.maps![0].markers).toHaveLength(1);
   });

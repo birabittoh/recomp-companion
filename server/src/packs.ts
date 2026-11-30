@@ -114,6 +114,7 @@ export interface EquipmentEntry {
   group: string;
   icon?: string;
   owners?: string[];
+  variant_owners?: Record<string, string[]>;
   order?: number;
   sources?: EquipmentSource[];
   variants?: string[];
@@ -340,6 +341,7 @@ function validateEquipment(q: unknown, errors: string[]): void {
     if (typeof e.group !== "string" || !groups.has(e.group)) errors.push(`${at}: unknown group`);
     if (e.icon !== undefined && !safeRel(e.icon)) errors.push(`${at}: bad icon`);
     if (e.order !== undefined && (typeof e.order !== "number" || !Number.isFinite(e.order))) errors.push(`${at}: bad order`);
+    if (e.variant_owners !== undefined && (!isObj(e.variant_owners) || Object.values(e.variant_owners).some((l) => !Array.isArray(l) || l.some((o) => typeof o !== "string" || !o)))) errors.push(`${at}: variant_owners must map variants to lists of names`);
     if (e.owners !== undefined && (!Array.isArray(e.owners) || e.owners.some((o) => typeof o !== "string" || !o))) errors.push(`${at}: owners must be a list of names`);
     if (e.variants !== undefined && badVariants(e.variants)) errors.push(`${at}: bad variants`);
     if (e.sources === undefined) return;

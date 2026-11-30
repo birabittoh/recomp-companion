@@ -456,7 +456,7 @@ is matched to `state.inventory` by its `id`.
 ```
 
 * `groups` are unique ids with a title; an entry names one. `owners` are the
-  display names of the characters that can use it, `order` sorts, `icon` is a
+  display names of the characters that can use it (`variant_owners` replaces them for a variant whose list differs), `order` sorts, `icon` is a
   pack relative image.
 * A source has a `kind` (an id; the PWA knows `chest`, `hidden`, `unison`,
   `session`, `shop`, `give`, `drop` and `start`, and shows any other as its raw name), a

@@ -29,7 +29,7 @@ export function applyVariant(data: GameData): GameData {
         ...data.pack.equipment,
         entries: data.pack.equipment.entries
           .filter(ok)
-          .map((e) => ({ ...e, sources: e.sources?.filter(ok).map((s) => ({ ...s, markers: s.markers?.filter(ok) })) })),
+          .map(({ variant_owners, ...e }) => ({ ...e, owners: (v && variant_owners?.[v]) || e.owners, sources: e.sources?.filter(ok).map((s) => ({ ...s, markers: s.markers?.filter(ok) })) })),
       },
     },
   };
