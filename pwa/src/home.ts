@@ -15,6 +15,7 @@ export const VIEW_ROUTE: Record<string, string> = {
   community: "community",
   party: "party",
   challenges: "challenges",
+  equipment: "equipment",
 };
 
 /** Built-in title of a view in the current language; a pack can override it through its `tiles` strings. */
@@ -31,6 +32,7 @@ export const viewTitle = (view: string, category?: string): string | undefined =
     community: t("Community"),
     party: t("Party"),
     challenges: t("Challenges"),
+    equipment: t("Equipment"),
     settings: t("Settings"),
   }[view];
 
@@ -68,6 +70,7 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
   const variant = effectiveVariant(data);
   const hasMaps = (data.pack?.maps?.length ?? 0) > 0;
   const hasChallenges = (data.pack?.challenges?.entries.length ?? 0) > 0;
+  const hasEquipment = (data.pack?.equipment?.entries.length ?? 0) > 0;
   let tiles: HomeTile[] = (home?.tiles ?? []).filter((t) => known(t.view));
   if (tiles.length === 0) {
     tiles = [{ view: "overview" }, { view: "timeline" }];
@@ -77,11 +80,13 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
     tiles.push({ view: "photos" });
     if (hasMaps) tiles.push({ view: "map" });
     if (hasChallenges) tiles.push({ view: "challenges" });
+    if (hasEquipment) tiles.push({ view: "equipment" });
     tiles.push({ view: "community" }, { view: "settings" });
   }
   return tiles
     .filter((t) => t.view !== "map" || hasMaps)
     .filter((t) => t.view !== "challenges" || hasChallenges)
+    .filter((t) => t.view !== "equipment" || hasEquipment)
     .filter((t) => matchesVariant(t.variants, variant))
     .map((t, i) => ({
       view: t.view,

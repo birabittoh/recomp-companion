@@ -15,8 +15,8 @@ extern "C" {
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant.
-   7: screenshot UI layer. */
-#define RCOMP_ABI_MINOR 7
+   7: screenshot UI layer. 8: inventory. */
+#define RCOMP_ABI_MINOR 8
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -147,6 +147,24 @@ RCOMP_API int rcomp_set_actors(const rcomp_actor* actors, int count);
    byte) is flag first+i. At most 4096 bytes; byte_count 0 clears. Goes with the
    normal sync, only when it changed. ABI minor 5. */
 RCOMP_API int rcomp_set_flags(int first, const uint8_t* bits, int byte_count);
+/* What the player holds (ABI minor 8). Ids match the pack's equipment entries
+   ([a-z0-9_.:-], at most 64 chars). `items`: loose stacks, entries with
+   count <= 0 are dropped. `holders`: what each holder wears, in slot order,
+   "0" or "" for an empty slot. At most 2048 items, 64 holders, 16 slots each.
+   Replaces the whole inventory. Copied under the lock, no I/O, so the host can
+   call it every poll: it only syncs when the content changed. */
+typedef struct {
+  const char* id;
+  int64_t count;
+} rcomp_item;
+typedef struct {
+  const char* holder;
+  const char* const* slots;
+  int slot_count;
+} rcomp_holder;
+RCOMP_API int rcomp_set_inventory(const rcomp_item* items, int item_count, const rcomp_holder* holders, int holder_count);
+/* Tells the server the inventory is unknown (sends null). */
+RCOMP_API int rcomp_clear_inventory(void);
 RCOMP_API int rcomp_set_session_label(const char* label);
 /* Which release of the game this is ("360", "ps3"): [a-z0-9_-], at most 16
    chars, NULL or "" clears it. The pack's catalogue entries that carry

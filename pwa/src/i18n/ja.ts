@@ -231,6 +231,21 @@ const ja: Record<string, string> = {
   "You hold something that earns a reward here": "ここで報酬をもらえる物を持っている",
   "You hold what earns the best reward here": "ここで最高の報酬をもらえる物を持っている",
   "{name} if you already have it": "すでに持っている場合は{name}",
+  "Equipment": "装備",
+  "Hidden item": "隠しアイテム",
+  "Mysterious Unison": "ミステリアスユニゾン",
+  "Session reward": "セッション報酬",
+  "Gift": "もらえる物",
+  "Starting gear": "初期装備",
+  "Character": "キャラクター",
+  "Everyone": "全員",
+  "Held now": "現在所持",
+  "Held before": "以前に所持",
+  "Not held": "未所持",
+  "Not reported by the game": "ゲームから未報告",
+  "Already collected": "入手済み",
+  "Turn on spoilers to see where to find it": "ネタバレをオンにすると入手場所が見られます",
+  "No known source yet": "入手方法は不明",
 };
 
 export default ja;

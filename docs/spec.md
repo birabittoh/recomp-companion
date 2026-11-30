@@ -68,6 +68,20 @@ docs/       this spec, protocol.md, integration guides
   `bits` at most 4096 bytes decoded (413 past that, 400 for a bad shape or
   invalid base64). Newest device wins, `null` removes it. A pack marker with a
   `flag` is "opened" when that bit is set; a flag outside the range is unknown.
+* **Inventory** (ABI minor 8): optional `state.inventory: {items, worn}`, what
+  the loaded save holds. `items` maps an item id to the count held loose
+  (1 to 2^31, an entry below 1 is dropped); `worn` maps a holder id (a
+  character) to its slot list in order, `""` or `"0"` being an empty slot.
+  Every id matches `^[a-z0-9_.:-]{1,64}$` (Eternal Sonata uses decimal item
+  ids), so other games can use names. At most 2048 `items`, 64 holders and 16
+  slots each, else 413; a bad shape or id is a 400. It follows the loaded
+  save, so it is replaced wholesale: newest device wins, `null` removes it,
+  absent keeps it. It goes with the normal sync only, never in the live
+  stream or a ping, and only when it changed. The server also keeps
+  `inventory_seen`, a sticky per user and game map of every id ever reported in
+  `items` or `worn` (`"0"` and `""` excluded) to the time it was first seen. It
+  is never lowered, not by a `null`, a full sync or an older save, and it merges
+  across devices like milestones. At most 8192 ids are kept.
 * **Screenshot**: kind `manual` (user pressed the bind) or `auto` (taken on
   an achievement or milestone). Tiny JPEG, see §5.
 
@@ -135,6 +149,7 @@ The token is returned exactly once; the pair record is deleted after.
     "location":     { "map_id": "world", "x": 512, "y": 300, "heading": 1.57, "label": "Forte Village",
                       "actors": [{ "id": "41", "x": 520, "y": 310, "heading": 0.3, "kind": "enemy" }] },
     "flags":        { "first": 512, "bits": "KA==" },
+    "inventory":    { "items": { "1": 1, "209": 4 }, "worn": { "allegretto": ["5", "162", "0", "0"] } },
     "session":      { "playing": true, "label": "Chapter 2", "variant": "ps3" }
   }
 }
@@ -280,7 +295,8 @@ ignore the two fields and keep the base image.
 ```
 `home` describes the PWA's landing screen: a full-bleed background, a logo and
 a grid of tiles. `tiles[].view` is one of `overview`, `goals`, `stats`,
-`trophies`, `photos`, `map`, `community`, `party`, `settings`, `challenges` (§4.3);
+`trophies`, `photos`, `map`, `community`, `party`, `settings`, `challenges` (§4.3),
+`equipment` (§4.4);
 `params.category` opens `goals` filtered to that category; a tile may carry
 `variants` like a milestone (§4.1), so a PS3 only section has no tile on 360; `style` is `light`
 or `dark`. Every `home` field is optional and the PWA falls back to the theme,
@@ -417,6 +433,42 @@ items the player holds (Eternal Sonata's score piece sessions).
 * `variants` may sit on an entry, a marker and a reward; the server returns
   the block for the effective variant as `pack.challenges`.
 
+### 4.4 Equipment
+
+Optional `equipment`: a collection list of things the player can hold, with
+where each is found (Eternal Sonata's weapons, armor and accessories). An entry
+is matched to `state.inventory` by its `id`.
+
+```json
+"equipment": {
+  "title": "Equipment",
+  "groups": [ { "id": "weapon", "title": "Weapons" }, { "id": "armor", "title": "Armor" },
+              { "id": "accessory", "title": "Accessories" } ],
+  "entries": [ { "id": "1", "title": "Hunting Knife", "group": "weapon", "icon": "assets/items/12.png",
+                 "owners": ["Allegretto"], "order": 1,
+                 "sources": [
+                   { "kind": "start", "title": "Allegretto's starting gear" },
+                   { "kind": "chest", "title": "Adagio Swamp: West Side", "flag": 1313,
+                     "markers": [ { "map_id": "adg01", "x": 762, "y": 324 } ] },
+                   { "kind": "session", "title": "Celebrity Marcato", "challenge": "session_01", "flag": 1733 } ] } ]
+}
+```
+
+* `groups` are unique ids with a title; an entry names one. `owners` are the
+  display names of the characters that can use it, `order` sorts, `icon` is a
+  pack relative image.
+* A source has a `kind` (an id; the PWA knows `chest`, `hidden`, `unison`,
+  `session`, `shop`, `give` and `start`, and shows any other as its raw name), a
+  `title`, an optional `flag` (the game flag set once that source was looted)
+  and optional `markers` (`map_id`, `x`, `y` in map pixels, like §4.1). A
+  `challenge` is the id of a challenges entry (§4.3), for a session reward.
+* `variants` may sit on an entry, a source and a marker; the server returns
+  the block for the effective variant as `pack.equipment`, and the PWA filters
+  again.
+* An entry is done once its id was ever held: in `state.inventory` now (held)
+  or in `inventory_seen` (seen before). A game that reports no inventory leaves
+  the entry unknown, which is not the same as not held.
+
 ## 5. Screenshots: storage budget
 
 Client side (defaults, overridable, and the server's `/sync` reply may lower
@@ -517,6 +569,9 @@ int rcomp_set_location(const char* map_id, double x, double y, const char* label
 int rcomp_set_location_heading(const char* map_id, double x, double y, double heading, const char* label); /* minor 3 */
 int rcomp_set_actors(const rcomp_actor* actors, int count); /* minor 5 */
 int rcomp_set_flags(int first, const uint8_t* bits, int byte_count); /* minor 5 */
+int rcomp_set_inventory(const rcomp_item* items, int item_count,
+                        const rcomp_holder* holders, int holder_count); /* minor 8 */
+int rcomp_clear_inventory(void); /* minor 8: sends inventory null */
 int rcomp_set_session_label(const char* label);
 int rcomp_set_variant(const char* variant); /* minor 6: "" or NULL clears */
 

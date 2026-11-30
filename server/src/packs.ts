@@ -55,6 +55,8 @@ export interface Pack {
   labels?: Record<string, Record<string, string>>;
   /** A list of things to do somewhere, each with rewards earned by holding items (§4.3). */
   challenges?: Challenges;
+  /** Every weapon, armor piece and accessory with where to find it (§4.4). */
+  equipment?: Equipment;
   /** Id of the stat holding play time in seconds, used for the per day summary. */
   play_time_stat?: string;
   /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
@@ -95,7 +97,35 @@ export interface Challenges {
   entries: ChallengeEntry[];
 }
 
-export const HOME_VIEWS = ["overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings", "timeline", "challenges"];
+export interface EquipmentSource {
+  kind: string;
+  title: string;
+  /** Game flag set once this source was looted. */
+  flag?: number;
+  /** Id of the challenges entry for a session reward. */
+  challenge?: string;
+  markers?: { map_id: string; x: number; y: number; variants?: string[] }[];
+  variants?: string[];
+}
+
+export interface EquipmentEntry {
+  id: string;
+  title: string;
+  group: string;
+  icon?: string;
+  owners?: string[];
+  order?: number;
+  sources?: EquipmentSource[];
+  variants?: string[];
+}
+
+export interface Equipment {
+  title?: string;
+  groups: { id: string; title: string }[];
+  entries: EquipmentEntry[];
+}
+
+export const HOME_VIEWS = ["overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings", "timeline", "challenges", "equipment"];
 
 export interface HomeOut {
   background?: string;
@@ -289,6 +319,49 @@ function validateChallenges(c: unknown, errors: string[]): void {
   });
 }
 
+function validateEquipment(q: unknown, errors: string[]): void {
+  if (q === undefined) return;
+  if (!isObj(q)) return void errors.push("equipment must be an object");
+  if (q.title !== undefined && typeof q.title !== "string") errors.push("equipment.title must be a string");
+  if (!Array.isArray(q.groups) || !Array.isArray(q.entries)) return void errors.push("equipment: groups and entries must be arrays");
+  const groups = new Set<string>();
+  q.groups.forEach((g, i) => {
+    if (!isObj(g) || typeof g.id !== "string" || !ID_RE.test(g.id) || typeof g.title !== "string" || !g.title) return void errors.push(`equipment.groups[${i}]: id and title required`);
+    if (groups.has(g.id)) errors.push(`equipment.groups[${i}]: duplicate id ${g.id}`);
+    groups.add(g.id);
+  });
+  const seen = new Set<string>();
+  q.entries.forEach((e, i) => {
+    const at = `equipment.entries[${i}]`;
+    if (!isObj(e) || typeof e.id !== "string" || !ID_RE.test(e.id)) return void errors.push(`${at}: bad id`);
+    if (typeof e.title !== "string" || !e.title) errors.push(`${at}: title required`);
+    if (seen.has(e.id)) errors.push(`${at}: duplicate id ${e.id}`);
+    seen.add(e.id);
+    if (typeof e.group !== "string" || !groups.has(e.group)) errors.push(`${at}: unknown group`);
+    if (e.icon !== undefined && !safeRel(e.icon)) errors.push(`${at}: bad icon`);
+    if (e.order !== undefined && (typeof e.order !== "number" || !Number.isFinite(e.order))) errors.push(`${at}: bad order`);
+    if (e.owners !== undefined && (!Array.isArray(e.owners) || e.owners.some((o) => typeof o !== "string" || !o))) errors.push(`${at}: owners must be a list of names`);
+    if (e.variants !== undefined && badVariants(e.variants)) errors.push(`${at}: bad variants`);
+    if (e.sources === undefined) return;
+    if (!Array.isArray(e.sources)) return void errors.push(`${at}: sources must be an array`);
+    e.sources.forEach((s, j) => {
+      const st = `${at}.sources[${j}]`;
+      if (!isObj(s)) return void errors.push(`${st}: must be an object`);
+      if (typeof s.kind !== "string" || !ID_RE.test(s.kind)) errors.push(`${st}: bad kind`);
+      if (typeof s.title !== "string" || !s.title) errors.push(`${st}: title required`);
+      if (s.flag !== undefined && !isFlag(s.flag)) errors.push(`${st}: bad flag`);
+      if (s.challenge !== undefined && (typeof s.challenge !== "string" || !ID_RE.test(s.challenge))) errors.push(`${st}: bad challenge`);
+      if (s.variants !== undefined && badVariants(s.variants)) errors.push(`${st}: bad variants`);
+      if (s.markers === undefined) return;
+      if (!Array.isArray(s.markers)) return void errors.push(`${st}: markers must be an array`);
+      s.markers.forEach((m, k) => {
+        if (!isObj(m) || typeof m.map_id !== "string" || typeof m.x !== "number" || typeof m.y !== "number") errors.push(`${st}.markers[${k}]: bad marker`);
+        else if (m.variants !== undefined && badVariants(m.variants)) errors.push(`${st}.markers[${k}]: bad variants`);
+      });
+    });
+  });
+}
+
 /** A map id may repeat when the entries name disjoint variants (one set of maps per release). */
 function validateMapVariants(maps: unknown, errors: string[]): void {
   if (!Array.isArray(maps)) return;
@@ -323,6 +396,7 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
   if (raw.default_variant !== undefined && (typeof raw.default_variant !== "string" || !VARIANT_RE.test(raw.default_variant))) errors.push("bad default_variant");
   validateExtras(raw, errors);
   validateChallenges(raw.challenges, errors);
+  validateEquipment(raw.equipment, errors);
   if (raw.theme !== undefined && !isObj(raw.theme)) errors.push("theme must be an object");
   return errors.length ? { errors } : { pack: raw as unknown as Pack, errors };
 }

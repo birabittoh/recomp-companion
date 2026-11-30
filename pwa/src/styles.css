@@ -341,4 +341,10 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .held-items { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0 28px; }
 .held { min-width: 26px; padding: 2px 6px; text-align: center; font-size: 0.8rem; border: 1px solid var(--accent); color: var(--text); }
 .held.missing { opacity: 0.35; border-color: var(--line); }
+/* equipment */
+.equip-head { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; min-height: 28px; overflow-wrap: anywhere; }
+.item.done .equip-head .title { color: var(--text); }
+.item .check.tick-seen { background: transparent; border-color: var(--ok); color: var(--ok); opacity: 0.55; }
+.item .check.tick-held { background: var(--ok); border-color: var(--ok); color: #06231a; }
+.item .check.tick-unknown { border-style: dashed; opacity: 0.5; }
 .item-icon { width: 24px; height: 24px; flex: none; vertical-align: -6px; margin-right: 6px; image-rendering: auto; }

@@ -8,7 +8,7 @@ import type { GameData, GameMap, Marker } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
-import { MAX_SCALE, centerOn, clampView, fitScale, zoomAt } from "../viewport";
+import { MAX_SCALE, centerOn, clampView, fitScale, parseAt, zoomAt } from "../viewport";
 import type { Size, View } from "../viewport";
 
 interface Pt {
@@ -161,6 +161,8 @@ function MapCanvas(props: {
   actors: ActorPin[];
   focusId: string | null;
   focusKey: string | null;
+  /** Pack pixels to frame (a link from the equipment list); the marker there opens its card. */
+  focusAt: { x: number; y: number } | null;
   locate: boolean;
   follow: boolean;
   onFollow: (on: boolean) => void;
@@ -274,19 +276,23 @@ function MapCanvas(props: {
   useEffect(() => {
     if (!size.w) return;
     const wanted = props.focusKey ? points.find((p) => p.key === props.focusKey) : undefined;
-    const id = `${map.id}|${props.focusId}|${props.locate}|${wanted ? props.focusKey : ""}`;
+    const at = props.focusAt;
+    const atPt = at ? points.find((p) => Math.abs(p.x - at.x) <= 2 && Math.abs(p.y - at.y) <= 2) : undefined;
+    const id = `${map.id}|${props.focusId}|${props.locate}|${wanted ? props.focusKey : ""}|${at ? `${at.x},${at.y},${atPt?.key ?? ""}` : ""}`;
     if (framed.current === id) {
       set(viewRef.current);
       return;
     }
     framed.current = id;
     const fit = fitScale(content, size);
-    const target = wanted ?? (props.focusId ? points.find((p) => p.focusId === props.focusId) : (props.locate || followAtMount.current) && pin ? pin : null);
+    const target =
+      wanted ??
+      (props.focusId ? points.find((p) => p.focusId === props.focusId) : at ? (atPt ?? at) : (props.locate || followAtMount.current) && pin ? pin : null);
     if (target) {
       commit(clampView(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), content, size));
       if ("title" in target) setSel(target as Pt);
     } else commit(clampView({ x: 0, y: 0, scale: fit }, content, size));
-  }, [size.w, size.h, map.id, props.focusId, props.locate, props.focusKey, points]);
+  }, [size.w, size.h, map.id, props.focusId, props.locate, props.focusKey, props.focusAt?.x, props.focusAt?.y, points]);
 
   // Follow mode: the frame loop keeps the player centred. Entering, resizing and
   // leaving resync the loop and the committed view state.
@@ -750,6 +756,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
         actors={shownActors}
         focusId={dropFocus ? null : params.get("focus")}
         focusKey={arrive}
+        focusAt={dropFocus ? null : parseAt(params.get("at"))}
         locate={params.get("locate") === "1"}
         follow={follow}
         onFollow={setFollow}

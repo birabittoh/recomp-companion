@@ -115,6 +115,9 @@ typedef struct { int unlocked; int64_t at; } ach_v;
 typedef struct { char id[65]; ach_v cur, ack; int ack_valid; } ach_st;
 #define RC_MAX_ACTORS 96
 #define RC_MAX_FLAG_BYTES 4096
+#define RC_MAX_INV_ITEMS 2048
+#define RC_MAX_INV_HOLDERS 64
+#define RC_MAX_INV_SLOTS 16
 typedef struct { char id[33]; double x, y, heading; int has_heading; char kind[17]; char label[65]; } act_v;
 typedef struct {
   char map_id[65];
@@ -204,6 +207,9 @@ static struct G {
   int loc_set, loc_ack_valid;
   flags_v flags, flags_ack;
   int flags_set, flags_ack_valid;
+  /* Canonical inventory object text. inv_set: 0 unset, 1 value, 2 cleared (sends null). */
+  char *inv, *inv_ack;
+  int inv_set, inv_ack_valid;
   sess_v sess, sess_ack;
   int sess_set, sess_ack_valid;
   int dirty, need_full;
@@ -246,6 +252,13 @@ static struct G {
   char last_error[128];
 } G;
 
+static char* dupstr(const char* s) {
+  size_t n = strlen(s);
+  char* p = (char*)malloc(n + 1);
+  if (p) memcpy(p, s, n + 1);
+  return p;
+}
+
 static void free_state(void) {
   for (int i = 0; i < G.stats.n; i++) free(VEC_AT(stat_st, G.stats, i)->bd);
   free(G.ms.p);
@@ -253,6 +266,8 @@ static void free_state(void) {
   free(G.achs.p);
   free(G.cat_json);
   free(G.st_json);
+  free(G.inv);
+  free(G.inv_ack);
 }
 
 static void logmsg(int level, const char* fmt, ...) {
@@ -505,6 +520,26 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
       }
     }
   }
+  if (G.inv_set) {
+    int has = mode == M_ACKED ? (G.inv_ack_valid && G.inv_ack != NULL) : 1;
+    const char* v = mode == M_ACKED ? G.inv_ack : (G.inv_set == 1 ? G.inv : NULL);
+    const char* acked = G.inv_ack_valid ? G.inv_ack : NULL;
+    int same = G.inv_ack_valid && ((!v && !acked) || (v && acked && strcmp(v, acked) == 0));
+    if (has && (mode != M_DELTA || !same)) {
+      if (!first) rc_buf_putc(b, ',');
+      first = 0;
+      rc_buf_puts(b, "\"inventory\":");
+      rc_buf_puts(b, v ? v : "null");
+      if (commit && mode != M_ACKED) {
+        char* keep = v ? dupstr(v) : NULL;
+        if (!v || keep) {
+          free(G.inv_ack);
+          G.inv_ack = keep;
+          G.inv_ack_valid = 1;
+        }
+      }
+    }
+  }
   {
     int has = mode == M_ACKED ? G.sess_ack_valid : G.sess_set;
     const sess_v* v = mode == M_ACKED ? &G.sess_ack : &G.sess;
@@ -748,6 +783,17 @@ static void load_state(const rj* st) {
     G.loc.heading = rj_num(grp, "heading", 0);
     G.loc_set = G.loc_ack_valid = 1;
     G.loc_ack = G.loc;
+  }
+  if ((grp = rj_get(st, "inventory")) && grp->t == RJ_OBJ) {
+    rc_buf ib;
+    rc_buf_init(&ib);
+    rj_dump(grp, &ib);
+    if (!ib.oom) {
+      G.inv = dupstr(rc_buf_cstr(&ib));
+      G.inv_ack = dupstr(rc_buf_cstr(&ib));
+      if (G.inv && G.inv_ack) G.inv_set = G.inv_ack_valid = 1;
+    }
+    rc_buf_free(&ib);
   }
   if ((grp = rj_get(st, "session")) && grp->t == RJ_OBJ) {
     G.sess.playing = rj_bool(grp, "playing", 0);
@@ -2402,6 +2448,101 @@ int rcomp_set_flags(int first, const uint8_t* bits, int byte_count) {
     G.flags.n = byte_count;
     memcpy(G.flags.bits, bits, (size_t)byte_count);
     G.flags_set = 1;
+    G.dirty = 1;
+  }
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+static int inv_cmp_item(const void* a, const void* b) {
+  return strcmp(((const rcomp_item*)a)->id, ((const rcomp_item*)b)->id);
+}
+static int inv_cmp_holder(const void* a, const void* b) {
+  return strcmp(((const rcomp_holder*)a)->holder, ((const rcomp_holder*)b)->holder);
+}
+
+/* An empty slot may be "" or "0". */
+static int inv_slot_ok(const char* s) { return s && (!s[0] || valid_id(s)); }
+
+/* Sorted by id so an unchanged inventory serialises to the same text. */
+int rcomp_set_inventory(const rcomp_item* items, int item_count, const rcomp_holder* holders, int holder_count) {
+  rcomp_item* it = NULL;
+  rcomp_holder* ho = NULL;
+  rc_buf b;
+  int n = 0, rc = RCOMP_OK;
+  if (item_count < 0 || holder_count < 0 || item_count > RC_MAX_INV_ITEMS || holder_count > RC_MAX_INV_HOLDERS ||
+      (item_count > 0 && !items) || (holder_count > 0 && !holders))
+    return RCOMP_ERR_ARG;
+  for (int i = 0; i < item_count; i++)
+    if (!valid_id(items[i].id)) return RCOMP_ERR_ARG;
+  for (int i = 0; i < holder_count; i++) {
+    if (!valid_id(holders[i].holder) || holders[i].slot_count < 0 || holders[i].slot_count > RC_MAX_INV_SLOTS ||
+        (holders[i].slot_count > 0 && !holders[i].slots))
+      return RCOMP_ERR_ARG;
+    for (int j = 0; j < holders[i].slot_count; j++)
+      if (!inv_slot_ok(holders[i].slots[j])) return RCOMP_ERR_ARG;
+  }
+  it = (rcomp_item*)malloc((size_t)(item_count + 1) * sizeof(*it));
+  ho = (rcomp_holder*)malloc((size_t)(holder_count + 1) * sizeof(*ho));
+  if (!it || !ho) {
+    free(it);
+    free(ho);
+    return RCOMP_ERR_NOMEM;
+  }
+  for (int i = 0; i < item_count; i++)
+    if (items[i].count > 0) it[n++] = items[i];
+  qsort(it, (size_t)n, sizeof(*it), inv_cmp_item);
+  if (holder_count) memcpy(ho, holders, (size_t)holder_count * sizeof(*ho));
+  qsort(ho, (size_t)holder_count, sizeof(*ho), inv_cmp_holder);
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"items\":{");
+  for (int i = 0; i < n; i++) {
+    if (i) rc_buf_putc(&b, ',');
+    rc_buf_json_str(&b, it[i].id);
+    rc_buf_putc(&b, ':');
+    rc_buf_json_i64(&b, it[i].count > 2147483648LL ? 2147483648LL : it[i].count);
+  }
+  rc_buf_puts(&b, "},\"worn\":{");
+  for (int i = 0; i < holder_count; i++) {
+    if (i) rc_buf_putc(&b, ',');
+    rc_buf_json_str(&b, ho[i].holder);
+    rc_buf_puts(&b, ":[");
+    for (int j = 0; j < ho[i].slot_count; j++) {
+      if (j) rc_buf_putc(&b, ',');
+      rc_buf_json_str(&b, ho[i].slots[j]);
+    }
+    rc_buf_putc(&b, ']');
+  }
+  rc_buf_puts(&b, "}}");
+  free(it);
+  free(ho);
+  if (b.oom) {
+    rc_buf_free(&b);
+    return RCOMP_ERR_NOMEM;
+  }
+  ENTER(RCOMP_ERR_STATE)
+  if (G.inv_set != 1 || strcmp(G.inv, rc_buf_cstr(&b)) != 0) {
+    char* copy = dupstr(rc_buf_cstr(&b));
+    if (copy) {
+      free(G.inv);
+      G.inv = copy;
+      G.inv_set = 1;
+      G.dirty = 1;
+    } else {
+      rc = RCOMP_ERR_NOMEM;
+    }
+  }
+  rc_unlock(&MU);
+  rc_buf_free(&b);
+  return rc;
+}
+
+int rcomp_clear_inventory(void) {
+  ENTER(RCOMP_ERR_STATE)
+  if (G.inv_set != 2) {
+    free(G.inv);
+    G.inv = NULL;
+    G.inv_set = 2;
     G.dirty = 1;
   }
   rc_unlock(&MU);

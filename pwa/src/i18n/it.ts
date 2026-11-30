@@ -231,6 +231,21 @@ const it: Record<string, string> = {
   "You hold something that earns a reward here": "Hai qualcosa che dà una ricompensa qui",
   "You hold what earns the best reward here": "Hai ciò che dà la ricompensa migliore qui",
   "{name} if you already have it": "{name} se lo hai già",
+  "Equipment": "Equipaggiamento",
+  "Hidden item": "Oggetto nascosto",
+  "Mysterious Unison": "Unisono misterioso",
+  "Session reward": "Premio di una sessione",
+  "Gift": "Regalo",
+  "Starting gear": "Equipaggiamento iniziale",
+  "Character": "Personaggio",
+  "Everyone": "Tutti",
+  "Held now": "Lo hai ora",
+  "Held before": "Lo hai avuto",
+  "Not held": "Non lo hai",
+  "Not reported by the game": "Il gioco non lo comunica",
+  "Already collected": "Già raccolto",
+  "Turn on spoilers to see where to find it": "Attiva gli spoiler per vedere dove trovarlo",
+  "No known source yet": "Nessuna fonte nota",
 };
 
 export default it;

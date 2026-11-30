@@ -82,7 +82,9 @@ bare array the server wraps it in the usual envelope:
 * `state` in the games reply: `milestones`, `stats` (plain numbers),
   `achievements`, `location` (`{map_id, x, y, heading?, label?, actors?, updated_at}` or null;
   an empty `map_id` means a label-only location), `session`, `flags`
-  (`{first, bits}` base64 bitset, absent until a game sends one).
+  (`{first, bits}` base64 bitset, absent until a game sends one), `inventory`
+  (`{items, worn}`, absent until a game sends one) and `inventory_seen` (item id
+  to the time it was first seen; sticky, see spec §1).
 * `summary.percent` is `done / total` over milestones plus achievements, one
   decimal.
 
@@ -176,7 +178,13 @@ snapshot callbacks.
   itself. Open sockets register a send function in `ctx.live` under
   `user:game`; the live POST patches only `$.location` of the device state with
   `json_set` and fans out. `parseLocation` (`src/device.ts`) validates the
-  optional `actors` (cap 96, see spec) and `parseFlags` the sync `state.flags`. `watching` is true while `ctx.live` has a socket for
+  optional `actors` (cap 96, see spec) and `parseFlags` the sync `state.flags`. `parseInventory` validates `state.inventory`
+  (limits and 413 in the spec) and `markSeen` ORs its ids into
+  `StateDoc.inventory_seen`, which `applyState` carries over even on a full
+  sync and `mergeStates` unions across devices and the archived base. The games
+  reply also returns `pack.equipment` for the effective variant
+  (`equipmentForVariant`); `validateEquipment` in `src/packs.ts` checks groups,
+  entries, sources and markers, and `equipment` is a valid home tile view. `watching` is true while `ctx.live` has a socket for
   the game or the game was fetched over REST in the last 8 s, and rides on ping
   and sync replies. Behind nginx the location needs the usual upgrade headers
   (`Upgrade`, `Connection`) and a read timeout above 25 s; SWAG's proxy.conf

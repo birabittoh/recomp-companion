@@ -113,6 +113,21 @@ persisted by the next sync) and also goes into the live stream. Call it as often
 as the host samples (the game does about 10 times a second); unchanged values
 cost nothing, so only throttle by a sensible move or turn threshold.
 
+### Inventory (ABI minor 8)
+
+`rcomp_set_inventory(items, item_count, holders, holder_count)` replaces what the
+loaded save holds. `rcomp_item` is `{id, count}`; `rcomp_holder` is `{holder,
+slots, slot_count}` with the ids worn in slot order (`"0"` or `""` for empty).
+Ids are `[a-z0-9_.:-]` up to 64 chars; at most 2048 items, 64 holders and 16
+slots each, else `RCOMP_ERR_ARG`; items with a count below 1 are dropped. The
+library sorts by id and keeps one canonical JSON text, so a host can call it on
+every poll: an unchanged inventory is not a change, and a change only marks the
+state dirty (no I/O, never blocks). It goes in the sync `state.inventory`, not in
+the live stream. The acked copy is saved in `companion.json` like the other
+acked sections, so a restart resends only a difference. `rcomp_clear_inventory()`
+sends `inventory: null` (unknown). Mods resolve `set_inventory` and
+`clear_inventory` (NULL on an older host).
+
 Live stream (ABI minor 4): while the ping or sync reply says `watching`, a
 separate thread sends the newest location to `/api/v1/device/live` (see the
 spec, 3.8). The setters only copy the sample into a small slot under its own

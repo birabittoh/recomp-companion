@@ -225,6 +225,43 @@ static void test_state_diff(void) {
   CHECK(strstr(b.p, "\"kills\":6") != NULL);
   rc_buf_free(&b);
 
+  /* Inventory: sorted, sent once, an identical set is not a change, clear sends null. */
+  {
+    rcomp_item items[3] = {{"281", 2}, {"1", 1}, {"7", 0}};
+    const char* slots[4] = {"1", "162", "0", ""};
+    rcomp_holder ho[1] = {{"1", slots, 4}};
+    rcomp_item bad[1] = {{"Bad Id", 1}};
+    CHECK(rcomp_set_inventory(bad, 1, NULL, 0) == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_inventory(NULL, 2049, NULL, 0) == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_inventory(items, 3, ho, 1) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"inventory\":{\"items\":{\"1\":1,\"281\":2},\"worn\":{\"1\":[\"1\",\"162\",\"0\",\"\"]}}") != NULL);
+    rc_buf_free(&b);
+    items[0].id = "1";
+    items[1].id = "281";
+    items[0].count = 1;
+    items[1].count = 2;
+    CHECK(rcomp_set_inventory(items, 3, ho, 1) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    j = rj_parse(b.p, b.len);
+    CHECK(j && rj_get(j, "state") && rj_get(j, "state")->n == 0);
+    rj_free(j);
+    rc_buf_free(&b);
+    items[0].count = 3;
+    CHECK(rcomp_set_inventory(items, 3, ho, 1) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"items\":{\"1\":3,\"281\":2}") != NULL);
+    rc_buf_free(&b);
+    CHECK(rcomp_clear_inventory() == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"inventory\":null") != NULL);
+    rc_buf_free(&b);
+  }
+
   rcomp_shutdown();
   CHECK(rcomp_set_stat_i64("kills", 1) == RCOMP_ERR_STATE);
 }

@@ -128,6 +128,17 @@ export function localizeGame(data: GameData, s: PackStrings | null): GameData {
         rewards: e.rewards.map((r) => ({ ...r, title: pt(r.title, s), instead: pt(r.instead, s) })),
       })),
     },
+    equipment: data.pack.equipment && {
+      ...data.pack.equipment,
+      title: pt(data.pack.equipment.title, s),
+      groups: data.pack.equipment.groups.map((g) => ({ ...g, title: pt(g.title, s) })),
+      entries: data.pack.equipment.entries.map((e) => ({
+        ...e,
+        title: pt(e.title, s),
+        owners: e.owners?.map((o) => pt(o, s)),
+        sources: e.sources?.map((x) => ({ ...x, title: pt(x.title, s) })),
+      })),
+    },
     labels: labelTables(data.pack.labels, s),
   };
   return { ...data, catalogue, pack };

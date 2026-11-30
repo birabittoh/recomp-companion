@@ -35,3 +35,9 @@ export function zoomAt(v: View, factor: number, px: number, py: number): View {
 export function centerOn(cx: number, cy: number, scale: number, box: Size): View {
   return { scale, x: box.w / 2 - cx * scale, y: box.h / 2 - cy * scale };
 }
+
+/** `x,y` of a map link's `at` parameter, in pack pixels; null when missing or malformed. */
+export function parseAt(v: string | null | undefined): { x: number; y: number } | null {
+  const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(v ?? "");
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}

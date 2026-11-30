@@ -17,7 +17,7 @@ npm run build        # tsc --noEmit, then vite build into pwa/dist
 ```
 
 The server serves `pwa/dist` same-origin. Routing uses real paths (`/`,
-`/games/:id` (home), `/games/:id/<view>` (`overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`, `challenges`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
+`/games/:id` (home), `/games/:id/<view>` (`overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`, `challenges`, `equipment`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
 non-API paths with `index.html` (the PWA's `/pair?code=` link depends on it).
 
 ## Screenshot harness
@@ -219,6 +219,11 @@ definitions are in spec.md, pack format. The mock serves forte, forte_inn,
 tide_keep, tide_vault and ember_gate to exercise all of it (`npm run dev:mock`);
 the mock player walks a circle in Forte Village with a heading.
 
+A link may carry `at=<x>,<y>` (pack pixels, parsed by `parseAt` in
+`src/viewport.ts`): the map frames those exact pixels and opens the card of the
+marker within 2 px, when there is one. The equipment list uses it, since a
+marker there has no `focus` id.
+
 Live enemies and NPCs: `location.actors` are drawn on the player's map as small red
 triangles (a dot without heading), one `PinAnimator` per id inside
 `ActorAnimator` (`src/pin.ts`) with the pin's 150 ms render delay, so they
@@ -292,6 +297,23 @@ add it to all five dictionaries.
 entries, `maps[]` entries and markers whose `variants` do not include the
 device's variant (`data.variant`, else `pack.default_variant`), as the server
 already did (spec §4.1). Fetched `markers_src` lists are filtered when loaded.
+
+## Equipment
+
+`/games/:id/equipment` lists `pack.equipment` (spec 4.4) as one tab per group with
+a done count ("Weapons 12/135"), filter chips All, Left and Done, a Spoilers toggle and, when the
+group names several characters, a Character select built from `owners`.
+`src/equipment.ts` holds the logic: an entry is **held** (in
+`state.inventory` or worn, bright tick), **seen** (in `state.inventory_seen`
+only, dim tick), **none** (empty circle) or **unknown** (dashed grey, when the
+game reports no inventory, never "not held"). Done means held or seen; unknown
+counts as left. A row shows its icon, name, a count above one and its owners.
+Tapping it expands its sources: a kind label, the title, "Already collected"
+when the source's flag is set, one Map chip per marker
+(`map?map=<id>&at=<x>,<y>`) and, for a session reward, a Challenges chip. With
+spoilers off an undone row does not show its sources. Source titles, item names
+and owners are translated through the pack's `text` strings. The view and its
+tile are hidden when the pack has no entries.
 
 ## Challenges
 

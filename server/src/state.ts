@@ -6,6 +6,8 @@ export interface Actor { id: string; x: number; y: number; heading?: number; kin
 export interface Loc { map_id: string; x: number; y: number; heading?: number; label?: string; actors?: Actor[]; t: number }
 /** Base64 bitset: bit i (LSB first in each byte) is flag first+i. */
 export interface Flags { first: number; bits: string; t: number }
+/** What the loaded save holds: loose item counts and what each holder wears. */
+export interface Inventory { items: Record<string, number>; worn: Record<string, string[]>; t: number }
 export interface Sess { playing: boolean; label?: string; variant?: string; t: number }
 
 /** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */
@@ -18,6 +20,9 @@ export interface StateDoc {
   location?: Loc;
   session?: Sess;
   flags?: Flags;
+  inventory?: Inventory;
+  /** Every item id ever reported held or worn, with the first time seen. Never lowered. */
+  inventory_seen?: Record<string, number>;
 }
 
 export interface Defs {
@@ -56,6 +61,11 @@ export function mergeStates(docs: StateDoc[]): StateDoc {
     }
     if (d.location && (!out.location || d.location.t >= out.location.t)) out.location = { ...d.location };
     if (d.flags && (!out.flags || d.flags.t >= out.flags.t)) out.flags = { ...d.flags };
+    if (d.inventory && (!out.inventory || d.inventory.t >= out.inventory.t)) out.inventory = { ...d.inventory };
+    for (const [id, at] of Object.entries(d.inventory_seen ?? {})) {
+      const seen = (out.inventory_seen ??= {});
+      seen[id] = seen[id] ? Math.min(seen[id], at) : at;
+    }
     if (d.session && (!out.session || d.session.t >= out.session.t)) out.session = { ...d.session };
   }
   return out;
@@ -67,6 +77,8 @@ export interface PublicState {
   achievements: Record<string, { unlocked: boolean; at: number }>;
   location: { map_id: string; x: number; y: number; heading?: number; label?: string; actors?: Actor[]; updated_at: number } | null;
   flags?: { first: number; bits: string };
+  inventory?: { items: Record<string, number>; worn: Record<string, string[]> };
+  inventory_seen?: Record<string, number>;
   session: { playing: boolean; label?: string; variant?: string; updated_at: number } | null;
 }
 
@@ -86,6 +98,8 @@ export function publicState(s: StateDoc): PublicState {
     location: s.location ? { ...(loc as Omit<Loc, "t">), updated_at: lt } : null,
     session: s.session ? { ...(sess as Omit<Sess, "t">), updated_at: st } : null,
     ...(s.flags ? { flags: { first: s.flags.first, bits: s.flags.bits } } : {}),
+    ...(s.inventory ? { inventory: { items: s.inventory.items, worn: s.inventory.worn } } : {}),
+    ...(s.inventory_seen ? { inventory_seen: s.inventory_seen } : {}),
   };
 }
 
@@ -185,6 +199,23 @@ export function challengesForVariant(c: Pack["challenges"], variant: string | un
         ...e,
         ...(e.markers ? { markers: e.markers.filter((m) => ok(m.variants)) } : {}),
         rewards: e.rewards.filter((r) => ok(r.variants)),
+      })),
+  };
+}
+
+/** The equipment list, entries, sources and markers meant for one variant. */
+export function equipmentForVariant(q: Pack["equipment"], variant: string | undefined): Pack["equipment"] | null {
+  if (!q) return null;
+  const ok = (v: string[] | undefined) => matchesVariant(v, variant);
+  return {
+    ...q,
+    entries: q.entries
+      .filter((e) => ok(e.variants))
+      .map((e) => ({
+        ...e,
+        ...(e.sources
+          ? { sources: e.sources.filter((s) => ok(s.variants)).map((s) => (s.markers ? { ...s, markers: s.markers.filter((m) => ok(m.variants)) } : s)) }
+          : {}),
       })),
   };
 }

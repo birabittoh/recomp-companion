@@ -4,7 +4,7 @@ import {
   type Ctx, type DeviceRow, authDevice, clientIp, defsFor, mergedState, readJson, loadBase, nowS, publicUser, removeDevice, saveBase, type UserRow,
 } from "./ctx.js";
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
-import { emptyState, mergeCatalogue, publicState, splitKey, type Actor, type AS, type Defs, type Loc, type MS, type StateDoc } from "./state.js";
+import { emptyState, mergeCatalogue, publicState, splitKey, type Actor, type AS, type Defs, type Inventory, type Loc, type MS, type StateDoc } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { pendingFor, storeResponses } from "./live.js";
 import { type Entry, type Pack, VARIANT_RE } from "./packs.js";
@@ -99,8 +99,8 @@ export interface Touched { milestones: string[]; achievements: string[] }
 /** Applies a state payload; with an authoritative pack anything it does not list is dropped and counted. */
 function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: Pack): { doc: StateDoc; ignored: Ignored; touched: Touched } {
   const out: StateDoc = full
-    ? emptyState()
-    : { ...cur, milestones: { ...cur.milestones }, stats: { ...cur.stats }, achievements: { ...cur.achievements }, breakdowns: cloneBreakdowns(cur.breakdowns) };
+    ? { ...emptyState(), ...(cur.inventory_seen ? { inventory_seen: { ...cur.inventory_seen } } : {}) }
+    : { ...cur, milestones: { ...cur.milestones }, stats: { ...cur.stats }, achievements: { ...cur.achievements }, breakdowns: cloneBreakdowns(cur.breakdowns), ...(cur.inventory_seen ? { inventory_seen: { ...cur.inventory_seen } } : {}) };
   const ignored: Ignored = { milestones: 0, stats: 0, achievements: 0 };
   const touched: Touched = { milestones: [], achievements: [] };
   if (v === undefined || v === null) return { doc: out, ignored, touched };
@@ -165,6 +165,11 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
   }
   if (v.flags === null) delete out.flags;
   else if (v.flags !== undefined) out.flags = parseFlags(v.flags, t);
+  if (v.inventory === null) delete out.inventory;
+  else if (v.inventory !== undefined) {
+    out.inventory = parseInventory(v.inventory, t);
+    markSeen(out, out.inventory, t);
+  }
   if (v.session === null) delete out.session;
   else if (v.session !== undefined) {
     const s = v.session;
@@ -192,6 +197,50 @@ export function parseLocation(l: unknown, t: number): Loc {
     map_id: l.map_id.slice(0, 64), x: labelOnly ? 0 : (l.x as number), y: labelOnly ? 0 : (l.y as number), ...(heading !== undefined ? { heading } : {}), t,
     ...(typeof l.label === "string" ? { label: l.label.slice(0, 128) } : {}), ...(actors ? { actors } : {}),
   };
+}
+
+const MAX_INV = { items: 2048, holders: 64, slots: 16, seen: 8192 };
+const MAX_COUNT = 2 ** 31;
+
+/** Loose item counts and worn slots; "" and "0" mark an empty slot. */
+function parseInventory(v: unknown, t: number): Inventory {
+  if (!isObj(v)) throw new HttpError(400, "bad_request");
+  const items: Record<string, number> = {};
+  const worn: Record<string, string[]> = {};
+  if (v.items !== undefined) {
+    if (!isObj(v.items)) throw new HttpError(400, "bad_request");
+    const ent = Object.entries(v.items);
+    if (ent.length > MAX_INV.items) throw new HttpError(413, "too_many");
+    for (const [id, n] of ent) {
+      checkId(id);
+      if (typeof n !== "number" || !Number.isFinite(n)) throw new HttpError(400, "bad_request");
+      if (n >= 1) items[id] = Math.min(MAX_COUNT, Math.floor(n));
+    }
+  }
+  if (v.worn !== undefined) {
+    if (!isObj(v.worn)) throw new HttpError(400, "bad_request");
+    const ent = Object.entries(v.worn);
+    if (ent.length > MAX_INV.holders) throw new HttpError(413, "too_many");
+    for (const [holder, slots] of ent) {
+      checkId(holder);
+      if (!Array.isArray(slots)) throw new HttpError(400, "bad_request");
+      if (slots.length > MAX_INV.slots) throw new HttpError(413, "too_many");
+      for (const s of slots) if (typeof s !== "string" || (s !== "" && !ID_RE.test(s))) throw new HttpError(400, "bad_id");
+      worn[holder] = slots as string[];
+    }
+  }
+  return { items, worn, t };
+}
+
+/** ORs the reported ids into the sticky "ever held" set. */
+function markSeen(doc: StateDoc, inv: Inventory, t: number): void {
+  const seen = (doc.inventory_seen ??= {});
+  const add = (id: string) => {
+    if (!id || id === "0" || seen[id] !== undefined || Object.keys(seen).length >= MAX_INV.seen) return;
+    seen[id] = t;
+  };
+  Object.keys(inv.items).forEach(add);
+  Object.values(inv.worn).forEach((slots) => slots.forEach(add));
 }
 
 const MAX_ACTORS = 96;

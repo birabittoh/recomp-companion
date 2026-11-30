@@ -170,8 +170,41 @@ export interface Challenges {
   entries: ChallengeEntry[];
 }
 
+export interface EquipmentSource {
+  /** chest, hidden, unison, session, shop, give or start; others show their raw name. */
+  kind: string;
+  title: string;
+  /** Game flag set once this source was looted. */
+  flag?: number;
+  /** Id of the challenges entry of a session reward. */
+  challenge?: string;
+  markers?: Marker[];
+  variants?: string[];
+}
+
+export interface EquipmentEntry {
+  /** The item id, matched against the game's inventory. */
+  id: string;
+  title: string;
+  group: string;
+  icon?: string;
+  /** Names of the characters that can use it. */
+  owners?: string[];
+  order?: number;
+  sources?: EquipmentSource[];
+  variants?: string[];
+}
+
+/** Every weapon, armor piece and accessory with where to find it (spec 4.4). */
+export interface Equipment {
+  title?: string;
+  groups: { id: string; title: string }[];
+  entries: EquipmentEntry[];
+}
+
 export interface Pack {
   challenges?: Challenges | null;
+  equipment?: Equipment | null;
   home?: Home | null;
   schema?: number;
   id: string;
@@ -235,6 +268,16 @@ export interface GameState {
   location?: Location | null;
   session?: { playing?: boolean; label?: string; variant?: string } | null;
   flags?: GameFlags;
+  /** Absent: the game does not report it (older build, or no save loaded). */
+  inventory?: Inventory;
+  /** Every item id ever held or worn, with the first time seen (unix s). */
+  inventory_seen?: Record<string, number>;
+}
+
+/** What the loaded save holds: loose item counts and what each holder wears. */
+export interface Inventory {
+  items: Record<string, number>;
+  worn: Record<string, string[]>;
 }
 
 export interface GameSummary {

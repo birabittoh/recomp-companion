@@ -1,0 +1,160 @@
+import { useMemo, useState } from "preact/hooks";
+import { packUrl } from "../api";
+import { type EquipFilter, type Possession, groupEntries, groupOwners, heldIds, isDone, matchesFilter, possession } from "../equipment";
+import { flagReader } from "../flags";
+import { t } from "../i18n";
+import type { EquipmentSource, GameData } from "../types";
+import { Check, SpoilerToggle } from "../ui";
+
+const KIND_TEXT: Record<string, () => string> = {
+  chest: () => t("Chest"),
+  hidden: () => t("Hidden item"),
+  unison: () => t("Mysterious Unison"),
+  session: () => t("Session reward"),
+  shop: () => t("Shop"),
+  give: () => t("Gift"),
+  start: () => t("Starting gear"),
+};
+const kindText = (k: string) => KIND_TEXT[k]?.() ?? k;
+
+const POSSESSION_TEXT: Record<Possession, () => string> = {
+  held: () => t("Held now"),
+  seen: () => t("Held before"),
+  none: () => t("Not held"),
+  unknown: () => t("Not reported by the game"),
+};
+
+function Tick({ p }: { p: Possession }) {
+  return (
+    <span class={`check tick-${p}`} role="img" aria-label={POSSESSION_TEXT[p]()} title={POSSESSION_TEXT[p]()}>
+      {isDone(p) && <Check />}
+    </span>
+  );
+}
+
+const chipStyle = { minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" };
+
+function Sources({ sources, gameId, maps, flag }: { sources: EquipmentSource[]; gameId: string; maps: Set<string>; flag: (n: number) => boolean | undefined }) {
+  const base = `/games/${encodeURIComponent(gameId)}`;
+  if (!sources.length) return <div class="muted small">{t("No known source yet")}</div>;
+  return (
+    <div class="rewards">
+      {sources.map((s, i) => {
+        const got = typeof s.flag === "number" ? flag(s.flag) : undefined;
+        const marks = (s.markers ?? []).filter((m) => m.map_id && maps.has(m.map_id));
+        return (
+          <div class={`reward${got ? " done" : ""}`} key={i}>
+            <div class="row">
+              <span class="badge" style={{ marginLeft: 0 }}>{kindText(s.kind)}</span>
+              <span class="grow">{s.title}</span>
+              {got && <span class="muted small">{t("Already collected")}</span>}
+            </div>
+            <div class="chips" style={{ paddingBottom: 0 }}>
+              {marks.map((m, j) => (
+                <a class="chip" key={j} style={chipStyle} href={`${base}/map?map=${encodeURIComponent(m.map_id!)}&at=${m.x},${m.y}`}>
+                  {marks.length > 1 ? `${t("Map")} ${j + 1}` : t("Map")}
+                </a>
+              ))}
+              {s.challenge && (
+                <a class="chip" style={chipStyle} href={`${base}/challenges?focus=${encodeURIComponent(s.challenge)}`}>
+                  {t("Challenges")}
+                </a>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function EquipmentView({ data, gameId, spoilers, onSpoilers }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
+  const eq = data.pack?.equipment;
+  const [group, setGroup] = useState<string | null>(null);
+  const [filter, setFilter] = useState<EquipFilter>("all");
+  const [owner, setOwner] = useState<string | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const held = useMemo(() => heldIds(data.state), [data.state.inventory]);
+  const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
+  if (!eq?.entries.length) return <div class="empty">{t("Nothing here.")}</div>;
+  const seen = data.state.inventory_seen;
+  const maps = new Set((data.pack?.maps ?? []).map((m) => m.id));
+  const groups = eq.groups.filter((g) => eq.entries.some((e) => e.group === g.id));
+  const cur = groups.find((g) => g.id === group) ?? groups[0];
+  if (!cur) return <div class="empty">{t("Nothing here.")}</div>;
+  const owners = groupOwners(eq.entries, cur.id);
+  const who = owner && owners.includes(owner) ? owner : null;
+  const poss = (id: string) => possession(id, held, seen);
+  const rows = groupEntries(eq.entries, cur.id, who).map((e) => ({ e, p: poss(e.id) }));
+  const shown = rows.filter((r) => matchesFilter(r.p, filter));
+  const doneIn = (id: string) => eq.entries.filter((e) => e.group === id && isDone(poss(e.id))).length;
+  const totalIn = (id: string) => eq.entries.filter((e) => e.group === id).length;
+  const doneN = rows.filter((r) => isDone(r.p)).length;
+  const label: Record<EquipFilter, () => string> = {
+    all: () => t("All {n}", { n: rows.length }),
+    left: () => t("Left {n}", { n: rows.length - doneN }),
+    done: () => t("Done {n}", { n: doneN }),
+  };
+  const toggle = (id: string) =>
+    setOpen((o) => {
+      const n = new Set(o);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+
+  return (
+    <div>
+      <div class="chips" role="tablist">
+        {groups.map((g) => (
+          <button class="chip" role="tab" key={g.id} aria-selected={g.id === cur.id} onClick={() => setGroup(g.id)}>
+            {g.title} {doneIn(g.id)}/{totalIn(g.id)}
+          </button>
+        ))}
+      </div>
+      <div class="chips" role="group" aria-label={t("Filter")}>
+        {(["all", "left", "done"] as const).map((f) => (
+          <button class="chip" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+            {label[f]()}
+          </button>
+        ))}
+        <SpoilerToggle on={spoilers} onChange={onSpoilers} />
+        {owners.length > 1 && (
+          <select class="btn" aria-label={t("Character")} value={who ?? ""} onChange={(e) => setOwner((e.target as HTMLSelectElement).value || null)}>
+            <option value="">{t("Everyone")}</option>
+            {owners.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {shown.length === 0 && <div class="empty">{t("Nothing here.")}</div>}
+      <div class="list">
+        {shown.map(({ e, p }) => {
+          const expanded = open.has(e.id);
+          const count = data.state.inventory?.items?.[e.id];
+          return (
+            <div class={`item${isDone(p) ? " done" : ""}`} key={e.id}>
+              <Tick p={p} />
+              <div class="body">
+                <button class="equip-head" aria-expanded={expanded} onClick={() => toggle(e.id)}>
+                  {e.icon && <img class="item-icon" src={packUrl(gameId, e.icon)} alt="" width={24} height={24} loading="lazy" />}
+                  <span class="title">{e.title}</span>
+                  {count && count > 1 ? <span class="counter"> x{count}</span> : null}
+                  {e.owners?.length ? <span class="muted small"> {e.owners.join(", ")}</span> : null}
+                </button>
+                {expanded &&
+                  (spoilers || isDone(p) ? (
+                    <Sources sources={e.sources ?? []} gameId={gameId} maps={maps} flag={flag} />
+                  ) : (
+                    <div class="muted small">{t("Turn on spoilers to see where to find it")}</div>
+                  ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

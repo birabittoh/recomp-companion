@@ -25,6 +25,12 @@ export function applyVariant(data: GameData): GameData {
           .filter(ok)
           .map((e) => ({ ...e, markers: e.markers?.filter(ok), rewards: e.rewards.filter(ok) })),
       },
+      equipment: data.pack.equipment && {
+        ...data.pack.equipment,
+        entries: data.pack.equipment.entries
+          .filter(ok)
+          .map((e) => ({ ...e, sources: e.sources?.filter(ok).map((s) => ({ ...s, markers: s.markers?.filter(ok) })) })),
+      },
     },
   };
 }
