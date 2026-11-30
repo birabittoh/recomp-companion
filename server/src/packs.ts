@@ -410,13 +410,19 @@ function validateParty(q: unknown, errors: string[]): void {
     if (c.portrait_big !== undefined && !safeRel(c.portrait_big)) errors.push(`${at}: bad portrait_big`);
     if (c.variants !== undefined && badVariants(c.variants)) errors.push(`${at}: bad variants`);
     if (!Array.isArray(c.magic)) return void errors.push(`${at}: magic must be an array`);
-    const mids = new Set<number>();
+    const mids = new Map<number, Set<string> | null>();
     c.magic.forEach((m, j) => {
       const mt = `${at}.magic[${j}]`;
       if (!isObj(m)) return void errors.push(`${mt}: must be an object`);
       if (typeof m.id !== "number" || !Number.isInteger(m.id) || m.id < 0) errors.push(`${mt}: bad id`);
-      else if (mids.has(m.id)) errors.push(`${mt}: duplicate id ${m.id}`);
-      else mids.add(m.id);
+      else {
+        // A release specific row may repeat an id when the variants are disjoint.
+        const vs = Array.isArray(m.variants) ? new Set(m.variants.filter((x): x is string => typeof x === "string")) : null;
+        const seen = mids.get(m.id);
+        if (seen === undefined) mids.set(m.id, vs);
+        else if (seen === null || vs === null || [...vs].some((v) => seen.has(v))) errors.push(`${mt}: duplicate id ${m.id} without disjoint variants`);
+        else vs.forEach((v) => seen.add(v));
+      }
       if (typeof m.name !== "string" || !m.name) errors.push(`${mt}: name required`);
       if (m.kind !== "light" && m.kind !== "dark") errors.push(`${mt}: kind must be light or dark`);
       if (typeof m.level !== "number" || !Number.isInteger(m.level) || m.level < 1 || m.level > 99) errors.push(`${mt}: level must be 1 to 99`);

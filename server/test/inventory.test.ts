@@ -155,6 +155,10 @@ test("party is validated and filtered by variant", async () => {
   assert.match(errs(m({ echoes: -1 })), /bad echoes/);
   assert.match(errs(m({ icon: "/abs.png" })), /bad icon/);
   assert.equal(errs(m({ level: 99 })), "");
+  const rep = (...v: (string[] | undefined)[]) => one({ magic: v.map((variants) => ({ id: 1, name: "M", kind: "light", level: 5, ...(variants ? { variants } : {}) })) });
+  assert.equal(errs(rep(["a"], ["b"])), "");
+  assert.match(errs(rep(["a"], ["a"])), /duplicate id 1/);
+  assert.match(errs(rep(undefined, ["b"])), /duplicate id 1/);
 
   const t = mk();
   const dir = path.join(t.dir, "packs", "ppack");
