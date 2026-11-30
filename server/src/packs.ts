@@ -33,7 +33,7 @@ export interface Pack {
   milestones: Entry[];
   stats: Entry[];
   achievements: Entry[];
-  maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[] }[];
+  maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[]; group?: string; markers_src?: string; transform?: { sx: number; ox: number; sz: number; oz: number } }[];
   /** Capture variants the game can produce on request, e.g. ["full", "no_ui"]. */
   screenshot_variants?: string[];
   /** Landing screen of the PWA; every path is relative to the pack folder. */
@@ -119,6 +119,30 @@ function validateList(pack: Record<string, unknown>, key: string, errs: string[]
   });
 }
 
+const safeRel = (v: unknown): v is string =>
+  typeof v === "string" && !!v && v.length <= 200 && !v.includes("..") && !v.includes("\\") && !v.includes("\0") && !v.startsWith("/") && !/^[a-z][a-z0-9+.-]*:/i.test(v);
+
+/** Optional map fields: group, markers_src, transform and the typed marker fields. */
+function validateMap(m: Record<string, unknown>, i: number, errors: string[]): void {
+  const at = `maps[${i}]`;
+  if (m.group !== undefined && (typeof m.group !== "string" || m.group.length > 100)) errors.push(`${at}: bad group`);
+  if (m.markers_src !== undefined && !safeRel(m.markers_src)) errors.push(`${at}: bad markers_src`);
+  if (m.transform !== undefined) {
+    const t = m.transform;
+    if (!isObj(t) || ["sx", "ox", "sz", "oz"].some((k) => typeof t[k] !== "number" || !Number.isFinite(t[k]))) errors.push(`${at}: transform needs finite sx, ox, sz, oz`);
+  }
+  if (m.markers !== undefined) {
+    if (!Array.isArray(m.markers)) return void errors.push(`${at}: markers must be an array`);
+    m.markers.forEach((k, j) => {
+      if (!isObj(k) || typeof k.x !== "number" || typeof k.y !== "number") return void errors.push(`${at}.markers[${j}]: x and y required`);
+      if (k.kind !== undefined && typeof k.kind !== "string") errors.push(`${at}.markers[${j}]: bad kind`);
+      if (k.detail !== undefined && typeof k.detail !== "string") errors.push(`${at}.markers[${j}]: bad detail`);
+      if (k.dest !== undefined && typeof k.dest !== "string") errors.push(`${at}.markers[${j}]: bad dest`);
+      if (k.flag !== undefined && typeof k.flag !== "number") errors.push(`${at}.markers[${j}]: bad flag`);
+    });
+  }
+}
+
 /** Breakdown, tier, label and flag checks (§8.1, §8.2). */
 function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
   if (raw.authoritative !== undefined && typeof raw.authoritative !== "boolean") errors.push("authoritative must be a boolean");
@@ -167,7 +191,8 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
   else if (!Array.isArray(raw.maps)) errors.push("maps must be an array");
   else
     raw.maps.forEach((m, i) => {
-      if (!isObj(m) || typeof m.id !== "string" || typeof m.image !== "string") errors.push(`maps[${i}]: id and image required`);
+      if (!isObj(m) || typeof m.id !== "string" || typeof m.image !== "string") return void errors.push(`maps[${i}]: id and image required`);
+      validateMap(m, i, errors);
     });
   validateExtras(raw, errors);
   if (raw.theme !== undefined && !isObj(raw.theme)) errors.push("theme must be an object");
@@ -203,7 +228,8 @@ export class PackRegistry {
           this.log("error", `pack ${name} rejected: ${errors.join("; ")}`);
           continue;
         }
-        for (const asset of [pack.icon, ...pack.maps.map((m) => m.image)]) {
+        // markers_src files are checked too, so a missing one shows up at load time.
+        for (const asset of [pack.icon, ...pack.maps.flatMap((m) => [m.image, m.markers_src])]) {
           if (asset && !fs.existsSync(path.join(this.dir, name, asset))) this.log("warn", `pack ${name}: missing file ${asset}`);
         }
         pack.catalogue_version = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);

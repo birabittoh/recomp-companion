@@ -45,7 +45,8 @@ docs/       this spec, protocol.md, integration guides
 * **Achievement**: native platform achievements (e.g. Xbox 360) plus
   mod-added ones. `id` is a string (stringify numeric ids).
 * **Location**: optional `{map_id, x, y, label}` in map pixel space, shown as
-  a "you are here" pin. An empty `map_id` is a label-only location.
+  a "you are here" pin. An empty `map_id` is a label-only location. When the
+  map has a `transform`, `x`/`y` are world coordinates instead (see §4).
 * **Screenshot**: kind `manual` (user pressed the bind) or `auto` (taken on
   an achievement or milestone). Tiny JPEG, see §5.
 
@@ -227,7 +228,22 @@ a grid of tiles. `tiles[].view` is one of `overview`, `goals`, `stats`,
 or `dark`. Every `home` field is optional and the PWA falls back to the theme,
 the title, a CSS frame, built-in icons and a default tile set. The server
 rewrites `home` paths to absolute `/packs/<id>/...` URLs and drops any that
-escape the pack folder. Paths are relative to the pack folder. Everything except `schema`, `id`,
+escape the pack folder. Paths are relative to the pack folder.
+
+Map extras, all optional. `group` is the region name the PWA picker sections
+maps by. `markers_src` is a pack relative JSON file holding a `Marker[]`,
+fetched only when that map opens and merged with inline `markers`, so a pack
+with hundreds of maps keeps `pack.json` small. `transform`
+`{sx, ox, sz, oz}` means `state.location` x/y on that map are world (x, z)
+and the pin sits at `px = sx*x + ox`, `py = sz*y + oz`; without it location
+stays in pixels. Marker fields beyond `x`, `y`, `id`, `title`: `kind`
+(`chest`, `npc`, `save`, `shop`, `interact`, `passage`; other values render
+as a generic marker), `detail` (text in the marker card), `dest` (passages:
+destination map id, the card offers a button to go there and frames the
+passage leading back), `flag` (number, reserved). Marker `x`/`y` are always
+map pixels.
+
+Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
 developer. A pack folder may also hold `strings/<lang>.json` overrides (later).
 

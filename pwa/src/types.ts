@@ -31,6 +31,13 @@ export interface Marker {
   id?: string;
   title?: string;
   milestone?: string;
+  /** chest, npc, save, shop, interact or passage; anything else renders generic. */
+  kind?: string;
+  detail?: string;
+  /** Passages: id of the destination map. */
+  dest?: string;
+  /** Reserved. */
+  flag?: number;
 }
 
 export interface Milestone {
@@ -75,6 +82,19 @@ export interface GameMap {
   width: number;
   height: number;
   markers?: Marker[];
+  /** Picker section. */
+  group?: string;
+  /** Pack relative JSON file holding Marker[], fetched when the map opens. */
+  markers_src?: string;
+  /** World (x, z) to pixels: px = sx*x + ox, py = sz*y + oz. Applies to state.location. */
+  transform?: MapTransform;
+}
+
+export interface MapTransform {
+  sx: number;
+  ox: number;
+  sz: number;
+  oz: number;
 }
 
 export interface HomeTile {

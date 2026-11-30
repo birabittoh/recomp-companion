@@ -129,6 +129,19 @@ test("pack validation: labels, breakdown, tiers, flags", () => {
   assert.match(ok({ labels: { a: { k: 1 } } })[0], /labels\.a/);
 });
 
+test("pack validation: map group, markers_src, transform, typed markers", () => {
+  const base = { schema: 1, id: "p", title: "P" };
+  const map = (extra: object) => validatePack({ ...base, maps: [{ id: "m", image: "m.webp", ...extra }] }, "p").errors;
+  const t = { sx: 2, ox: 1, sz: -2, oz: 0 };
+  assert.deepEqual(map({ group: "G", markers_src: "maps/m.json", transform: t, markers: [{ x: 1, y: 2, kind: "chest", detail: "d", dest: "n", flag: 3 }] }), []);
+  assert.match(map({ markers_src: "../x.json" })[0], /markers_src/);
+  assert.match(map({ markers_src: "/x.json" })[0], /markers_src/);
+  assert.match(map({ group: 4 })[0], /group/);
+  assert.match(map({ transform: { sx: 1 } })[0], /transform/);
+  assert.match(map({ markers: [{ x: 1, y: 2, kind: 5 }] })[0], /kind/);
+  assert.match(map({ markers: [{ x: "1", y: 2 }] })[0], /x and y/);
+});
+
 test("shipped example pack loads as authoritative with a version", () => {
   const reg = new PackRegistry(PACKS);
   const p = reg.get("example")!;

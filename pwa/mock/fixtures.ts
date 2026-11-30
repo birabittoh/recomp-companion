@@ -1,6 +1,6 @@
 // Fictional game used to develop the UI without the real server.
 import type {
-  Achievement, Category, GameMap, GameState, Milestone, Pack, Shot, Stat,
+  Achievement, Category, GameMap, GameState, Marker, Milestone, Pack, Shot, Stat,
 } from "../src/types";
 
 export const GAME_ID = "lumenquest";
@@ -79,7 +79,44 @@ const achievements: Achievement[] = [
 const maps: GameMap[] = [
   { id: "world", title: "World", image: "maps/world.svg", width: 2000, height: 2000, markers: [{ id: "inn", title: "Hearth Inn", x: 1000, y: 1000, map_id: "world" }, { id: "port", title: "Harbour", x: 1700, y: 400, map_id: "world" }] },
   { id: "cave", title: "The Underlight", image: "maps/cave.svg", width: 1200, height: 800, markers: [] },
+  // Region maps: lazy marker files, world coordinate location through a transform, one of each kind.
+  { id: "forte", title: "Forte Village", group: "Forte Village", image: "maps/forte.svg", width: 1600, height: 1200, markers_src: "maps/forte.json", transform: { sx: 2, ox: 800, sz: -2, oz: 600 } },
+  { id: "forte_inn", title: "Forte Inn", group: "Forte Village", image: "maps/forte_inn.svg", width: 1000, height: 700, markers_src: "maps/forte_inn.json" },
+  { id: "tide_keep", title: "Tidewater Keep", group: "Tidewater", image: "maps/tide_keep.svg", width: 1400, height: 1000, markers_src: "maps/tide_keep.json" },
+  { id: "tide_vault", title: "Tidewater Vault", group: "Tidewater", image: "maps/tide_vault.svg", width: 900, height: 900, markers_src: "maps/tide_vault.json" },
+  { id: "ember_gate", title: "Ember Gate", image: "maps/ember_gate.svg", width: 1200, height: 800, markers_src: "maps/ember_gate.json" },
 ];
+
+// Served by the mock as maps/<id>.json, the same shape a pack ships.
+export const mapMarkers: Record<string, Marker[]> = {
+  forte: [
+    { id: "c1", kind: "chest", title: "Old chest", detail: "Contains: Healing Herb x3", x: 300, y: 300 },
+    { id: "c2", kind: "chest", title: "Hidden chest", detail: "Contains: Silver Ring", x: 1350, y: 250 },
+    { id: "n1", kind: "npc", title: "Baker", detail: "Sells bread at dawn.", x: 700, y: 700 },
+    { id: "n2", kind: "npc", title: "Old sailor", x: 900, y: 880 },
+    { id: "s1", kind: "save", title: "Village save point", x: 800, y: 600 },
+    { id: "sh1", kind: "shop", title: "General store", detail: "Potions, herbs, rope.", x: 1100, y: 520 },
+    { id: "i1", kind: "interact", title: "Well", detail: "Something glints at the bottom.", x: 500, y: 950 },
+    { id: "p1", kind: "passage", title: "Inn door", dest: "forte_inn", x: 1200, y: 800 },
+    { id: "p2", kind: "passage", title: "To the world", dest: "world", x: 100, y: 1100 },
+    { id: "x1", kind: "lore", title: "Strange statue", x: 1450, y: 1050 },
+  ],
+  forte_inn: [
+    { id: "c1", kind: "chest", title: "Bedside chest", detail: "Contains: Room key", x: 200, y: 200 },
+    { id: "n1", kind: "npc", title: "Innkeeper", x: 500, y: 350 },
+    { id: "s1", kind: "save", title: "Hearth", x: 800, y: 300 },
+    { id: "p1", kind: "passage", title: "Front door", dest: "forte", x: 500, y: 650 },
+  ],
+  tide_keep: [
+    { id: "p1", kind: "passage", title: "Cellar stairs", dest: "tide_vault", x: 700, y: 500 },
+    { id: "sh1", kind: "shop", title: "Quartermaster", x: 300, y: 700 },
+  ],
+  tide_vault: [
+    { id: "c1", kind: "chest", title: "Vault chest", detail: "Contains: Tide Pearl", x: 450, y: 450 },
+    { id: "p1", kind: "passage", title: "Stairs up", dest: "tide_keep", x: 120, y: 780 },
+  ],
+  ember_gate: [{ id: "i1", kind: "interact", title: "Ember lever", x: 600, y: 400 }],
+};
 
 export const AREAS: Record<string, string> = {
   hearth: "Hearth Inn", glass: "Glass Fields", harbour: "Harbour of Echoes", moss: "Moss Cellar", tide: "Tidewater Keep",
@@ -134,7 +171,7 @@ export const initialState = (): GameState => {
     milestones: ms,
     stats: { play_time: 41 * 3600 + 12 * 60 + 9, gold: 128450, steps: 482130, area_time: { "first/hearth": 9000, "first/glass": 22000, "first/harbour": 15000, "first/moss": 6000, "first/tide": 4000, "first/clock": 2500, "encore/hearth": 3600, "encore/glass": 1800 }, battles: 312, accuracy: 87.35, luck: 1.618 },
     achievements: { "1": { unlocked: true, at: 1764000100 }, "2": { unlocked: true, at: 1764100100 }, "3": { unlocked: true, at: 1764200100 }, "m1": { unlocked: true, at: 1764250000 } },
-    location: { map_id: "world", x: 1180, y: 860, label: "Glass Fields" },
+    location: { map_id: "forte", x: -120, y: 80, label: "Forte Village" },
     session: { playing: true, label: "Chapter 4" },
   };
 };
@@ -178,7 +215,7 @@ export const mapSvg = (id: string) => {
     const r = 80 + ((i * 53) % 160);
     return `<circle cx="${(i * 397) % m.width}" cy="${(i * 211) % m.height}" r="${r}" fill="hsl(${id === "cave" ? 260 : 165} 35% ${18 + (i % 4) * 4}%)"/>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${m.width}" height="${m.height}" viewBox="0 0 ${m.width} ${m.height}"><rect width="100%" height="100%" fill="#0f2a2e"/>${blobs}${grid}<text x="30" y="60" font-size="40" fill="#fff" opacity=".4" font-family="sans-serif">${m.title}</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${m.width}" height="${m.height}" viewBox="0 0 ${m.width} ${m.height}"><rect width="100%" height="100%" fill="${m.group || m.id === "ember_gate" ? "#e6d5a8" : "#0f2a2e"}"/>${blobs}${grid}<text x="30" y="60" font-size="40" fill="#fff" opacity=".4" font-family="sans-serif">${m.title}</text></svg>`;
 };
 
 export const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#12303a"/><path d="M32 10l6 16 16 6-16 6-6 16-6-16-16-6 16-6z" fill="#ffcf5c"/></svg>`;

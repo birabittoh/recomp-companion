@@ -23,6 +23,13 @@ const P: Record<string, string> = {
   chev_left: "M15 5l-7 7 7 7",
   chev_right: "M9 5l7 7-7 7",
   gem: "M6 4h12l3 5-9 11L3 9z",
+  chest: "M4 11V8a3 3 0 013-3h10a3 3 0 013 3v3M4 11h16v8H4zM12 11v3",
+  npc: "M12 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM5 20a7 7 0 0114 0",
+  save: "M12 3l5 9-5 9-5-9z",
+  shop: "M9 4h6l-1.5 3h-3zM8.5 7C6 9.5 4 12 4 15.5A4.5 4.5 0 008.5 20h7a4.5 4.5 0 004.5-4.5C20 12 18 9.5 15.5 7",
+  interact: "M12 5v9m0 4h.01",
+  passage: "M6 21V4h9v17M4 21h13M12 12h.01M19 9l3 3-3 3",
+  marker: "M12 20s6-5 6-9.5a6 6 0 10-12 0C6 15 12 20 12 20zM12 12.5a2 2 0 100-4 2 2 0 000 4z",
 };
 
 export function Icon({ name, style }: { name: keyof typeof P; style?: Record<string, string> }) {

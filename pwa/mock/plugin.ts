@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import { AREAS, GAME_ID, SHOT_MAX, catalogue, frameLightSvg, homeBgSvg, iconSvg, iconSvg2, logoSvg, initialShots, initialState, mapSvg, pack, shotSvg } from "./fixtures.ts";
+import { AREAS, GAME_ID, SHOT_MAX, catalogue, frameLightSvg, homeBgSvg, iconSvg, iconSvg2, logoSvg, initialShots, initialState, mapMarkers, mapSvg, pack, shotSvg } from "./fixtures.ts";
 
 // In-memory stand-in for the real server: enough surface for UI work.
 export function mockPlugin(): Plugin {
@@ -106,6 +106,8 @@ export function mockPlugin(): Plugin {
           if (rest === "assets/frame_light.svg") return send(res, 200, frameLightSvg, "image/svg+xml");
           const ic = /^assets\/icons\/(\w+)\.svg$/.exec(rest);
           if (ic) return send(res, 200, iconSvg2(ic[1]), "image/svg+xml");
+          const mj = /^maps\/(\w+)\.json$/.exec(rest);
+          if (mj && mapMarkers[mj[1]]) return send(res, 200, mapMarkers[mj[1]]);
           const mm = /^maps\/(\w+)\.svg$/.exec(rest);
           if (mm) return send(res, 200, mapSvg(mm[1]), "image/svg+xml");
           return err(res, 404, "not_found");

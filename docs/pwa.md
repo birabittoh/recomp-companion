@@ -175,6 +175,18 @@ system scheme. A game's pack theme still overrides it while a game is open.
 missing one is generated from the brand colours. Without `RCOMP_BRAND_DIR` the
 neutral "Recomp Companion" brand is used.
 
+## Maps
+
+`src/views/maps.tsx`. Up to 6 maps show as chips; with 7 or more a button
+opens a searchable sheet grouped by `group`. The default map is the one in
+`state.location.map_id`, else the first. `markers_src` files load lazily
+and are cached per page. Marker `kind`s get a coloured icon and a filter
+chip with a count (hidden kinds persist in `localStorage`); a passage card
+with `dest` has a "Go to" button that switches map and frames the passage
+leading back. The player pin uses the map's `transform` when present. Field
+definitions are in spec.md, pack format. The mock serves forte, forte_inn,
+tide_keep, tide_vault and ember_gate to exercise all of it (`npm run dev:mock`).
+
 ## Adding a view
 
 1. Create `src/views/<name>.tsx` exporting a component that takes the

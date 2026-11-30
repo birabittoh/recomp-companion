@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { packUrl } from "../api";
 import { milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
-import type { GameData, GameMap, Location } from "../types";
+import type { GameData, GameMap, Marker } from "../types";
 import { MAX_SCALE, centerOn, clampView, fitScale, zoomAt } from "../viewport";
 import type { Size, View } from "../viewport";
 
@@ -13,15 +13,84 @@ interface Pt {
   title: string;
   done?: boolean;
   focusId?: string;
+  kind?: string;
+  detail?: string;
+  dest?: string;
+}
+
+interface Pin {
+  x: number;
+  y: number;
+  label?: string;
+}
+
+const KINDS: Record<string, { label: string; one: string; icon: string }> = {
+  chest: { label: "Chests", one: "Chest", icon: "chest" },
+  npc: { label: "NPCs", one: "NPC", icon: "npc" },
+  save: { label: "Save points", one: "Save point", icon: "save" },
+  shop: { label: "Shops", one: "Shop", icon: "shop" },
+  interact: { label: "Interactables", one: "Interactable", icon: "interact" },
+  passage: { label: "Passages", one: "Passage", icon: "passage" },
+};
+const kindInfo = (k: string) => {
+  const cap = k.charAt(0).toUpperCase() + k.slice(1);
+  return KINDS[k] ?? { label: cap, one: cap, icon: "marker" };
+};
+const kindClass = (k: string) => (k in KINDS ? k : "other");
+
+const HIDDEN_KEY = "rcomp.map.hidden-kinds";
+const loadHidden = (): string[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+const saveHidden = (v: string[]) => {
+  try {
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(v));
+  } catch {
+    // storage can be blocked; the choice then lasts for the session only
+  }
+};
+
+// One fetch per file for the life of the page; failures are not cached so a retry works.
+const srcCache = new Map<string, Promise<Marker[]>>();
+function loadMarkers(gameId: string, map: GameMap): Promise<Marker[]> {
+  if (!map.markers_src) return Promise.resolve([]);
+  const url = packUrl(gameId, map.markers_src);
+  let p = srcCache.get(url);
+  if (!p) {
+    p = fetch(url)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j) => (Array.isArray(j) ? (j as Marker[]) : Array.isArray(j?.markers) ? (j.markers as Marker[]) : []))
+      .catch(() => {
+        srcCache.delete(url);
+        return [] as Marker[];
+      });
+    srcCache.set(url, p);
+  }
+  return p;
+}
+
+// Inline and lazily loaded markers merged; the index keeps keys identical for every caller.
+function packPoints(map: GameMap, fetched: Marker[]): Pt[] {
+  return [...(map.markers ?? []), ...fetched]
+    .filter((m) => !m.map_id || m.map_id === map.id)
+    .map((m, i) => ({ key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: m.title ?? m.id ?? "Marker", kind: m.kind, detail: m.detail, dest: m.dest }));
 }
 
 function MapCanvas(props: {
   map: GameMap;
   src: string;
   points: Pt[];
-  pin: Location | null;
+  pin: Pin | null;
   focusId: string | null;
+  focusKey: string | null;
   locate: boolean;
+  destTitle: (id: string) => string | null;
+  onGo: (id: string) => void;
 }) {
   const { map, points, pin } = props;
   const content: Size = { w: map.width, h: map.height };
@@ -44,23 +113,25 @@ function MapCanvas(props: {
     return () => ro.disconnect();
   }, []);
 
-  // Initial framing: fit, or centre on the focused marker or the player.
+  // Initial framing: fit, or centre on the focused marker or the player. A marker that
+  // arrives later (lazy file) triggers one more framing.
   const framed = useRef("");
   useEffect(() => {
     if (!size.w) return;
-    const id = `${map.id}|${props.focusId}|${props.locate}`;
+    const wanted = props.focusKey ? points.find((p) => p.key === props.focusKey) : undefined;
+    const id = `${map.id}|${props.focusId}|${props.locate}|${wanted ? props.focusKey : ""}`;
     if (framed.current === id) {
       set(viewRef.current);
       return;
     }
     framed.current = id;
     const fit = fitScale(content, size);
-    const target = props.focusId ? points.find((p) => p.focusId === props.focusId) : props.locate && pin ? pin : null;
+    const target = wanted ?? (props.focusId ? points.find((p) => p.focusId === props.focusId) : props.locate && pin ? pin : null);
     if (target) {
       setView(clampView(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), content, size));
       if ("title" in target) setSel(target as Pt);
     } else setView(clampView({ x: 0, y: 0, scale: fit }, content, size));
-  }, [size.w, size.h, map.id, props.focusId, props.locate]);
+  }, [size.w, size.h, map.id, props.focusId, props.locate, props.focusKey, points]);
 
   // Gestures: one pointer pans, two pinch; wheel and double click zoom.
   const ptrs = useRef(new Map<number, { x: number; y: number }>());
@@ -127,6 +198,7 @@ function MapCanvas(props: {
   const zoomBy = (f: number) => set(zoomAt(view, f, size.w / 2, size.h / 2));
   const inv = 1 / view.scale;
   const atMax = view.scale >= MAX_SCALE - 0.01;
+  const selDest = sel?.dest ? props.destTitle(sel.dest) : null;
 
   return (
     <div
@@ -158,14 +230,16 @@ function MapCanvas(props: {
         {points.map((p) => (
           <button
             key={p.key}
-            class={`marker${p.done ? " done" : ""}${sel?.key === p.key ? " sel" : ""}`}
+            class={`marker${p.kind ? ` k k-${kindClass(p.kind)}` : ""}${p.done ? " done" : ""}${sel?.key === p.key ? " sel" : ""}`}
             style={{ left: `${p.x}px`, top: `${p.y}px` }}
             aria-label={p.title}
             onClick={(e) => {
               e.stopPropagation();
               if (!gesture.current.moved) setSel(p);
             }}
-          />
+          >
+            {p.kind && <Icon name={kindInfo(p.kind).icon} />}
+          </button>
         ))}
         {pin && <div class="pin" style={{ left: `${pin.x}px`, top: `${pin.y}px` }} role="img" aria-label="You are here" />}
       </div>
@@ -181,7 +255,83 @@ function MapCanvas(props: {
       {sel && (
         <div class="map-card" onPointerDown={(e) => e.stopPropagation()}>
           <b>{sel.title}</b>
+          {sel.kind && <div class="muted small">{kindInfo(sel.kind).one}</div>}
+          {sel.detail && <div class="detail">{sel.detail}</div>}
+          {selDest && <button class="btn small" onClick={() => props.onGo(sel.dest!)}>Go to {selDest}</button>}
           {sel.done !== undefined && <div class="muted small">{sel.done ? "Done" : "Not done yet"}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Chips are fine for a handful of maps; past this a searchable list scales better.
+const PICKER_MIN = 7;
+
+function MapPicker(props: { maps: GameMap[]; current: GameMap; hereId: string | null; onPick: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const close = () => {
+    setOpen(false);
+    setQ("");
+  };
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [open]);
+
+  const groups = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const out = new Map<string, GameMap[]>();
+    for (const m of props.maps) {
+      if (needle && !`${m.title ?? ""} ${m.id} ${m.group ?? ""}`.toLowerCase().includes(needle)) continue;
+      const g = m.group ?? "";
+      if (!out.has(g)) out.set(g, []);
+      out.get(g)!.push(m);
+    }
+    return [...out.entries()];
+  }, [props.maps, q]);
+  const grouped = props.maps.some((m) => m.group);
+
+  return (
+    <div class="picker">
+      <button class="chip picker-btn" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Icon name="map" />
+        <span>{props.current.title ?? props.current.id}</span>
+        <Icon name="chev_right" />
+      </button>
+      {open && (
+        <div class="sheet-back" onClick={close}>
+          <div class="sheet" role="dialog" aria-label="Choose a map" onClick={(e) => e.stopPropagation()}>
+            <div class="sheet-head">
+              <input class="text plain" type="search" placeholder="Search maps" value={q} autoFocus onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+              <button class="icon-btn" aria-label="Close" onClick={close}><Icon name="close" /></button>
+            </div>
+            <div class="sheet-list">
+              {groups.length === 0 && <div class="empty">No map matches.</div>}
+              {groups.map(([g, list]) => (
+                <div key={g}>
+                  {grouped && <div class="sheet-group">{g || "Other"}</div>}
+                  {list.map((m) => (
+                    <button
+                      key={m.id}
+                      class="sheet-item"
+                      aria-current={m.id === props.current.id}
+                      onClick={() => {
+                        props.onPick(m.id);
+                        close();
+                      }}
+                    >
+                      <span>{m.title ?? m.id}</span>
+                      {m.id === props.hereId && <span class="muted small">You are here</span>}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -193,34 +343,87 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
   const loc = data.state.location ?? null;
   const requested = params.get("map");
   const [mapId, setMapId] = useState(() => requested ?? (loc && maps.some((m) => m.id === loc.map_id) ? loc.map_id : maps[0]?.id));
+  const [arrive, setArrive] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<string[]>(loadHidden);
+  const [fetched, setFetched] = useState<{ id: string; list: Marker[] }>({ id: "", list: [] });
   useEffect(() => {
     if (requested) setMapId(requested);
   }, [requested]);
 
   const map = maps.find((m) => m.id === mapId) ?? maps[0];
-  const points = useMemo<Pt[]>(() => {
+  const curId = map?.id;
+  useEffect(() => {
+    if (!map) return;
+    let live = true;
+    loadMarkers(gameId, map).then((list) => live && setFetched({ id: map.id, list }));
+    return () => {
+      live = false;
+    };
+  }, [gameId, curId]);
+
+  const all = useMemo<Pt[]>(() => {
     if (!map) return [];
-    const out: Pt[] = (map.markers ?? [])
-      .filter((m) => !m.map_id || m.map_id === map.id)
-      .map((m, i) => ({ key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: m.title ?? m.id ?? "Marker" }));
+    const out = packPoints(map, fetched.id === map.id ? fetched.list : []);
     for (const m of milestoneViews(data.catalogue, data.state)) {
       if (m.marker && (m.marker.map_id ?? map.id) === map.id) {
         out.push({ key: `ms:${m.id}`, x: m.marker.x, y: m.marker.y, title: milestoneTitle(m), done: m.done, focusId: m.id });
       }
     }
     return out;
-  }, [map, data]);
+  }, [map, data, fetched]);
+
+  const kinds = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const p of all) if (p.kind) n.set(p.kind, (n.get(p.kind) ?? 0) + 1);
+    return [...n.entries()];
+  }, [all]);
+  const points = useMemo(() => all.filter((p) => !p.kind || !hidden.includes(p.kind)), [all, hidden]);
+  const toggle = (k: string) => {
+    const next = hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k];
+    setHidden(next);
+    saveHidden(next);
+  };
 
   if (!map) return <div class="empty">This game has no maps.</div>;
-  const pin = loc && loc.map_id === map.id ? loc : null;
+
+  // Location is in world units when the map has a transform, in map pixels otherwise.
+  const t = map.transform;
+  const pin: Pin | null =
+    loc && loc.map_id === map.id ? { x: t ? t.sx * loc.x + t.ox : loc.x, y: t ? t.sz * loc.y + t.oz : loc.y, label: loc.label } : null;
+  const unmapped = loc && !maps.some((m) => m.id === loc.map_id) ? loc : null;
+
+  const go = async (id: string) => {
+    const dest = maps.find((m) => m.id === id);
+    if (!dest) return;
+    // Load first so the way back can be framed on arrival.
+    const list = await loadMarkers(gameId, dest);
+    const back = packPoints(dest, list).find((p) => p.dest === map.id);
+    setArrive(back?.key ?? null);
+    setMapId(id);
+  };
+  const pick = (id: string) => {
+    setArrive(null);
+    setMapId(id);
+  };
 
   return (
     <div>
-      {maps.length > 1 && (
+      {maps.length >= PICKER_MIN && <MapPicker maps={maps} current={map} hereId={loc?.map_id ?? null} onPick={pick} />}
+      {maps.length > 1 && maps.length < PICKER_MIN && (
         <div class="chips" role="tablist">
           {maps.map((m) => (
-            <button class="chip" role="tab" key={m.id} aria-selected={m.id === map.id} onClick={() => setMapId(m.id)}>
+            <button class="chip" role="tab" key={m.id} aria-selected={m.id === map.id} onClick={() => pick(m.id)}>
               {m.title ?? m.id}
+            </button>
+          ))}
+        </div>
+      )}
+      {kinds.length > 0 && (
+        <div class="chips kinds">
+          {kinds.map(([k, n]) => (
+            <button class={`chip kind k-${kindClass(k)}`} key={k} aria-pressed={!hidden.includes(k)} onClick={() => toggle(k)}>
+              <Icon name={kindInfo(k).icon} />
+              {kindInfo(k).label} {n}
             </button>
           ))}
         </div>
@@ -232,10 +435,17 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
         points={points}
         pin={pin}
         focusId={params.get("focus")}
+        focusKey={arrive}
         locate={params.get("locate") === "1"}
+        destTitle={(id) => {
+          const m = maps.find((x) => x.id === id);
+          return m ? (m.title ?? m.id) : null;
+        }}
+        onGo={go}
       />
       <div class="legend">
         {pin && <span><i class="you" />You{pin.label ? `: ${pin.label}` : ""}</span>}
+        {unmapped?.label && <span><i class="you" />You: {unmapped.label}</span>}
         <span><i class="ok" />Done</span>
         <span><i />To do</span>
       </div>
