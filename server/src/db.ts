@@ -114,6 +114,9 @@ export function openDb(dataDir: string): DatabaseSync {
   const cols = db.prepare("PRAGMA table_info(users)").all() as { name: string }[];
   const sc = db.prepare("PRAGMA table_info(screenshots)").all() as { name: string }[];
   if (!sc.some((c) => c.name === "variant")) db.exec("ALTER TABLE screenshots ADD COLUMN variant TEXT NOT NULL DEFAULT ''");
+  // The optional UI layer: a transparent PNG stacked over the base image.
+  if (!sc.some((c) => c.name === "ui_key")) db.exec("ALTER TABLE screenshots ADD COLUMN ui_key TEXT NOT NULL DEFAULT ''");
+  if (!sc.some((c) => c.name === "ui_bytes")) db.exec("ALTER TABLE screenshots ADD COLUMN ui_bytes INTEGER NOT NULL DEFAULT 0");
   const dc = db.prepare("PRAGMA table_info(devices)").all() as { name: string }[];
   if (!dc.some((c) => c.name === "tz_offset_min")) db.exec("ALTER TABLE devices ADD COLUMN tz_offset_min INTEGER NOT NULL DEFAULT 0");
   if (!cols.some((c) => c.name === "settings")) db.exec("ALTER TABLE users ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'");

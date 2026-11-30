@@ -36,6 +36,11 @@ struct CapturedFrame {
   int stride = 0;
   std::vector<uint8_t> storage;
 
+  // Optional: the UI alone over transparency, straight alpha, same size as
+  // `rgba`, which is then the game image without it. Kept valid like `rgba`.
+  const uint8_t* ui_rgba = nullptr;
+  int ui_stride = 0;
+
   // In: true on the first call for a request. Out: set `retry` (and return
   // false) when the pixels are not ready yet; the call is repeated each frame
   // for a bounded number of frames. Set `use_presenter` (and return false) to

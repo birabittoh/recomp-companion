@@ -356,8 +356,9 @@ struct Companion::Impl {
     const bool ok = opt.capture(f);
     if (ok && f.rgba && f.width > 0 && f.height > 0) {
       r.active = false;
-      rcomp_submit_screenshot_rgba_ex(f.rgba, f.width, f.height, f.stride ? f.stride : f.width * 4, r.kind, r.trigger,
-                                      r.caption, r.variant);
+      rcomp_submit_screenshot_layers(f.rgba, f.stride ? f.stride : f.width * 4, f.ui_rgba,
+                                     f.ui_stride ? f.ui_stride : f.width * 4, f.width, f.height, r.kind, r.trigger,
+                                     r.caption, r.variant);
       return;
     }
     if (f.use_presenter) {

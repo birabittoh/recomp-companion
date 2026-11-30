@@ -25,7 +25,7 @@ test("sync full, delta, and merge across two devices", async () => {
   });
   assert.equal(r.status, 200);
   assert.equal(r.json.next_sync_in, 15);
-  assert.deepEqual(Object.keys(r.json.screenshots).sort(), ["auto_left", "manual_left", "max_bytes", "max_dim"]);
+  assert.deepEqual(Object.keys(r.json.screenshots).sort(), ["auto_left", "manual_left", "max_bytes", "max_dim", "max_ui_bytes"]);
   assert.equal(r.json.screenshots.auto_left, 12);
 
   t.clock.t += 5000;

@@ -288,6 +288,9 @@ export interface Shot {
   height: number;
   bytes: number;
   url: string;
+  /** The UI drawn over the game, a transparent PNG the size of `url`. */
+  has_ui?: boolean;
+  ui_url?: string;
 }
 
 export interface Quota {
@@ -364,7 +367,7 @@ export interface TimelineEvent {
   id: string;
   title: string;
   description?: string;
-  shot?: { id: string; url: string; width: number; height: number; variant?: string };
+  shot?: { id: string; url: string; width: number; height: number; variant?: string; has_ui?: boolean; ui_url?: string };
 }
 
 export interface TimelineStat {

@@ -13,6 +13,7 @@ export interface Config {
   devLogin: boolean;
   trustProxy: boolean;
   shotMaxBytes: number;
+  shotMaxUiBytes: number;
   shotMaxDim: number;
   shotMaxAuto: number;
   shotMaxManual: number;
@@ -62,6 +63,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     devLogin: flag(env.RCOMP_DEV_LOGIN),
     trustProxy: flag(env.RCOMP_TRUST_PROXY),
     shotMaxBytes: num(env.RCOMP_SHOT_MAX_BYTES, 160 * 1024),
+    shotMaxUiBytes: num(env.RCOMP_SHOT_MAX_UI_BYTES, 200 * 1024),
     shotMaxDim: num(env.RCOMP_SHOT_MAX_DIM, 1280),
     shotMaxAuto: num(env.RCOMP_SHOT_MAX_AUTO, 12),
     shotMaxManual: num(env.RCOMP_SHOT_MAX_MANUAL, 12),

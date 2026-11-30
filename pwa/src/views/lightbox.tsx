@@ -2,9 +2,9 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "../icons";
 import { t } from "../i18n";
-import { saveImage } from "../save";
+import { compositeLayers, saveBlob, saveImage } from "../save";
 
-export function SaveButton({ url, filename, class: cls = "icon-btn" }: { url: string; filename: string; class?: string }) {
+export function SaveButton({ url, uiUrl, filename, class: cls = "icon-btn" }: { url: string; uiUrl?: string; filename: string; class?: string }) {
   const [note, setNote] = useState("");
   return (
     <button
@@ -13,7 +13,10 @@ export function SaveButton({ url, filename, class: cls = "icon-btn" }: { url: st
       title={note || t("Save image")}
       onClick={async (e) => {
         e.stopPropagation();
-        const r = await saveImage(url, filename);
+        let r = null;
+        // With the UI shown, what is on screen is saved; the plain image is the fallback.
+        if (uiUrl) r = await compositeLayers(url, uiUrl).then((b) => saveBlob(b, filename)).catch(() => null);
+        r ??= await saveImage(url, filename);
         setNote(r === "cancelled" ? "" : r === "shared" ? t("Shared") : t("Downloading"));
         setTimeout(() => setNote(""), 2500);
       }}
@@ -26,6 +29,7 @@ export function SaveButton({ url, filename, class: cls = "icon-btn" }: { url: st
 
 export function Lightbox(props: {
   url: string;
+  uiUrl?: string;
   caption?: string | null;
   meta?: string;
   filename: string;
@@ -35,6 +39,8 @@ export function Lightbox(props: {
 }) {
   const { onClose } = props;
   const [sure, setSure] = useState(false);
+  const [showUi, setShowUi] = useState(true);
+  const ui = props.uiUrl && showUi ? props.uiUrl : undefined;
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -44,13 +50,19 @@ export function Lightbox(props: {
     <div class="lightbox" role="dialog" aria-modal="true" aria-label={t("Screenshot")}>
       <div class="stage" onClick={onClose}>
         <img src={props.url} alt={props.caption ?? ""} onClick={(e) => e.stopPropagation()} />
+        {ui && <img class="ui-layer" src={ui} alt="" onClick={(e) => e.stopPropagation()} />}
       </div>
       <div class="bar2">
         <div class="grow">
           <div>{props.caption} {props.tag}</div>
           {props.meta && <div class="small" style={{ opacity: 0.7 }}>{props.meta}</div>}
         </div>
-        <SaveButton url={props.url} filename={props.filename} />
+        {props.uiUrl && (
+          <button class="btn sm" style={{ color: "#fff" }} aria-pressed={showUi} onClick={() => setShowUi(!showUi)}>
+            {showUi ? t("Hide UI") : t("Show UI")}
+          </button>
+        )}
+        <SaveButton url={props.url} uiUrl={ui} filename={props.filename} />
         {props.onDelete &&
           (sure ? (
             <>

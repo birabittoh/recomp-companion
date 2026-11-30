@@ -20,6 +20,7 @@
 #define RC_MAX_ACH 500
 #define RC_SYNC_DEFAULT_MS 15000
 #define RC_SHOT_GAP_MS 10000 /* server allows 6 uploads per minute */
+#define RC_SHOT_UI_BYTES (200 * 1024) /* default UI layer PNG budget */
 #define RC_FINAL_FLUSH_MS 2000
 #define RC_PING_DEFAULT_S 30
 #define RC_MAX_RESP 32
@@ -134,6 +135,7 @@ typedef struct {
   int state;
   rc_shot s;
   uint8_t* rgb;
+  uint8_t* ui_rgba; /* optional UI layer at rw x rh, straight alpha */
   int rw, rh;
   char path[400];
 } qitem;
@@ -185,7 +187,7 @@ static struct G {
   rcomp_transport tp;
   void (*log)(void*, int, const char*);
   void* log_user;
-  int cfg_max_dim, cfg_max_bytes, max_dim, max_bytes;
+  int cfg_max_dim, cfg_max_bytes, max_dim, max_bytes, max_ui_bytes;
 
   char token[96], install_id[40];
   int persist_req;
@@ -303,7 +305,9 @@ static void item_remove(int idx) {
   qitem* it = &G.q[idx];
   sreq_item_gone(it->id, "dropped");
   free(it->s.jpg);
+  free(it->s.ui_png);
   free(it->rgb);
+  free(it->ui_rgba);
   trash_path(it->path);
   memmove(&G.q[idx], &G.q[idx + 1], (size_t)(G.nq - idx - 1) * sizeof(qitem));
   G.nq--;
@@ -1428,9 +1432,11 @@ static void do_encode(int idx) {
   qitem* it = &G.q[idx];
   uint8_t* rgb = it->rgb;
   unsigned id = it->id;
-  int w = it->rw, h = it->rh, max_bytes = G.max_bytes;
+  uint8_t* ui_rgba = it->ui_rgba;
+  int w = it->rw, h = it->rh, max_bytes = G.max_bytes, max_ui_bytes = G.max_ui_bytes;
   rc_shot meta = it->s;
   it->rgb = NULL;
+  it->ui_rgba = NULL;
   it->state = ITEM_ENCODING;
   rc_unlock(&MU);
 
@@ -1438,11 +1444,34 @@ static void do_encode(int idx) {
   size_t len = 0;
   int ow = 0, oh = 0;
   char path[400] = "";
+  uint8_t* png = NULL;
+  size_t png_len = 0;
   int rc = rc_jpeg_fit(rgb, w, h, max_bytes, &jpg, &len, &ow, &oh);
   free(rgb);
+  if (rc == RCOMP_OK && ui_rgba) {
+    /* The JPEG may have been halved to fit; the layer follows it. */
+    uint8_t* fitted = ui_rgba;
+    if (ow != w || oh != h) {
+      fitted = (uint8_t*)malloc((size_t)ow * (size_t)oh * 4);
+      if (fitted && rc_downscale_rgba(ui_rgba, w, h, w * 4, ow, oh, fitted) != RCOMP_OK) {
+        free(fitted);
+        fitted = NULL;
+      }
+    }
+    if (fitted && rc_png_encode(fitted, ow, oh, &png, &png_len) == RCOMP_OK && png_len > (size_t)max_ui_bytes) {
+      free(png);
+      png = NULL;
+      png_len = 0;
+    }
+    if (fitted != ui_rgba) free(fitted);
+    if (!png) logmsg(RCOMP_LOG_WARN, "screenshot UI layer dropped: over the %d byte budget", max_ui_bytes);
+  }
+  free(ui_rgba);
   if (rc == RCOMP_OK && G.persist) {
     meta.jpg = jpg;
     meta.jpg_len = len;
+    meta.ui_png = png;
+    meta.ui_png_len = png_len;
     meta.w = ow;
     meta.h = oh;
     if (rc_spool_write(G.spool_dir, &meta, id, path, sizeof(path)) != 0) path[0] = 0;
@@ -1451,6 +1480,7 @@ static void do_encode(int idx) {
   idx = item_find(id);
   if (idx < 0 || rc != RCOMP_OK) {
     free(jpg);
+    free(png);
     if (path[0]) rc_file_remove(path);
     if (idx >= 0) item_remove(idx);
     if (rc != RCOMP_OK) logmsg(RCOMP_LOG_WARN, "screenshot does not fit the budget (%d)", rc);
@@ -1459,6 +1489,8 @@ static void do_encode(int idx) {
   it = &G.q[idx];
   it->s.jpg = jpg;
   it->s.jpg_len = len;
+  it->s.ui_png = png;
+  it->s.ui_png_len = png_len;
   it->s.w = ow;
   it->s.h = oh;
   snprintf(it->path, sizeof(it->path), "%s", path);
@@ -1509,7 +1541,9 @@ static void do_sync(int final) {
       G.auto_left = (int)rj_int(sh, "auto_left", -1);
       G.manual_left = (int)rj_int(sh, "manual_left", -1);
       int mb = (int)rj_int(sh, "max_bytes", 0), md = (int)rj_int(sh, "max_dim", 0);
+      int mu = (int)rj_int(sh, "max_ui_bytes", 0);
       G.max_bytes = mb > 0 && mb < G.cfg_max_bytes ? mb : G.cfg_max_bytes;
+      G.max_ui_bytes = mu > 0 && mu < RC_SHOT_UI_BYTES ? mu : RC_SHOT_UI_BYTES;
       G.max_dim = md > 0 && md < G.cfg_max_dim ? md : G.cfg_max_dim;
     }
     G.persist_req = 1;
@@ -1666,6 +1700,16 @@ static void do_upload(int idx) {
     return;
   }
   memcpy(s.jpg, it->s.jpg, it->s.jpg_len);
+  s.ui_png = NULL;
+  if (it->s.ui_png && it->s.ui_png_len) {
+    s.ui_png = (uint8_t*)malloc(it->s.ui_png_len);
+    if (!s.ui_png) {
+      free(s.jpg);
+      G.next_upload_at = rc_mono_ms() + 5000;
+      return;
+    }
+    memcpy(s.ui_png, it->s.ui_png, it->s.ui_png_len);
+  }
   rc_buf_init(&b);
   rc_buf_puts(&b, "{\"device_token\":");
   rc_buf_json_str(&b, G.token);
@@ -1693,8 +1737,23 @@ static void do_upload(int idx) {
       b.oom = 1;
     }
   }
-  rc_buf_puts(&b, "\"}");
+  rc_buf_puts(&b, "\"");
+  if (s.ui_png) {
+    size_t n = rc_b64_encoded_len(s.ui_png_len);
+    char* tmp = (char*)malloc(n + 1);
+    rc_buf_puts(&b, ",\"ui_mime\":\"image/png\",\"ui_data\":\"");
+    if (tmp) {
+      rc_b64_encode(s.ui_png, s.ui_png_len, tmp);
+      rc_buf_append(&b, tmp, n);
+      free(tmp);
+    } else {
+      b.oom = 1;
+    }
+    rc_buf_puts(&b, "\"");
+  }
+  rc_buf_puts(&b, "}");
   free(s.jpg);
+  free(s.ui_png);
   rc_unlock(&MU);
   if (b.oom) memset(&r, 0, sizeof(r));
   else do_post("/api/v1/device/screenshot", b.p, b.len, &r);
@@ -1803,7 +1862,9 @@ static void worker_main(void* arg) {
   if (G.abandoned) { /* shutdown gave up waiting; nobody will join us */
     for (int i = 0; i < G.nq; i++) {
       free(G.q[i].s.jpg);
+      free(G.q[i].s.ui_png);
       free(G.q[i].rgb);
+      free(G.q[i].ui_rgba);
     }
     free(G.cats.p); free(G.mdefs.p); free(G.sdefs.p); free(G.adefs.p);
     for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
@@ -1859,6 +1920,7 @@ int rcomp_init(const rcomp_config* cfg) {
   if (!G.device_name[0]) cpy(G.device_name, sizeof(G.device_name), "unknown");
   G.cfg_max_dim = G.max_dim = c.shot_max_dim > 0 ? c.shot_max_dim : 960;
   G.cfg_max_bytes = G.max_bytes = c.shot_max_bytes > 0 ? c.shot_max_bytes : 120 * 1024;
+  G.max_ui_bytes = RC_SHOT_UI_BYTES;
   G.next_sync_ms = RC_SYNC_DEFAULT_MS;
   G.auto_left = G.manual_left = -1;
   G.last_shot[0] = G.last_shot[1] = -1000000;
@@ -1908,7 +1970,10 @@ int rcomp_init(const rcomp_config* cfg) {
   G.dirty = 1;
   G.inited = 1;
   if (rc_thread_start(&G.th, worker_main, NULL) != 0) {
-    for (int i = 0; i < G.nq; i++) free(G.q[i].s.jpg);
+    for (int i = 0; i < G.nq; i++) {
+      free(G.q[i].s.jpg);
+      free(G.q[i].s.ui_png);
+    }
     for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
     free_state();
     memset(&G, 0, sizeof(G));
@@ -1948,7 +2013,9 @@ void rcomp_shutdown(void) {
   rc_lock(&MU);
   for (int i = 0; i < G.nq; i++) {
     free(G.q[i].s.jpg);
+    free(G.q[i].s.ui_png);
     free(G.q[i].rgb);
+    free(G.q[i].ui_rgba);
   }
   free(G.cats.p); free(G.mdefs.p); free(G.sdefs.p); free(G.adefs.p);
   for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
@@ -2430,10 +2497,18 @@ int rcomp_submit_screenshot_rgba(const uint8_t* rgba, int w, int h, int stride, 
 
 int rcomp_submit_screenshot_rgba_ex(const uint8_t* rgba, int w, int h, int stride, int kind, const char* trigger,
                                     const char* caption, const char* variant) {
+  return rcomp_submit_screenshot_layers(rgba, stride, NULL, 0, w, h, kind, trigger, caption, variant);
+}
+
+int rcomp_submit_screenshot_layers(const uint8_t* rgba, int stride, const uint8_t* ui_rgba, int ui_stride, int w,
+                                   int h, int kind, const char* trigger, const char* caption, const char* variant) {
   int ow, oh, max_dim, rc;
   uint8_t* rgb;
+  uint8_t* ui = NULL;
   long long pitch = stride < 0 ? -(long long)stride : stride;
+  long long ui_pitch = ui_stride < 0 ? -(long long)ui_stride : ui_stride;
   if (!rgba || w <= 0 || h <= 0 || pitch < (long long)w * 4 || w > 16384 || h > 16384) return RCOMP_ERR_ARG;
+  if (ui_rgba && ui_pitch < (long long)w * 4) return RCOMP_ERR_ARG;
   if (kind != RCOMP_SHOT_MANUAL && kind != RCOMP_SHOT_AUTO) return RCOMP_ERR_ARG;
   if (!valid_variant(variant)) return RCOMP_ERR_ARG;
   ENTER(RCOMP_ERR_STATE)
@@ -2462,11 +2537,21 @@ int rcomp_submit_screenshot_rgba_ex(const uint8_t* rgba, int w, int h, int strid
     free(rgb);
     return rc;
   }
+  if (ui_rgba) {
+    ui = (uint8_t*)malloc((size_t)ow * (size_t)oh * 4);
+    rc = ui ? rc_downscale_rgba(ui_rgba, w, h, ui_stride, ow, oh, ui) : RCOMP_ERR_NOMEM;
+    if (rc != RCOMP_OK) {
+      free(rgb);
+      free(ui);
+      return rc;
+    }
+  }
 
   rc_lock(&MU);
   if (!G.inited || G.stopping) {
     rc_unlock(&MU);
     free(rgb);
+    free(ui);
     return RCOMP_ERR_STATE;
   }
   if (G.nq >= RC_MAXQ) { /* oldest auto first, then oldest overall */
@@ -2484,6 +2569,7 @@ int rcomp_submit_screenshot_rgba_ex(const uint8_t* rgba, int w, int h, int strid
     it->id = G.next_item_id++;
     it->state = ITEM_RAW;
     it->rgb = rgb;
+    it->ui_rgba = ui;
     it->rw = ow;
     it->rh = oh;
     it->s.kind = kind;

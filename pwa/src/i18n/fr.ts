@@ -159,6 +159,8 @@ const fr: Record<string, string> = {
   "Retry": "Réessayer",
   "Reveal secret milestones and achievements before you earn them.": "Révéler les étapes et succès secrets avant de les obtenir.",
   "Save image": "Enregistrer l'image",
+  "Show UI": "Afficher l'interface",
+  "Hide UI": "Masquer l'interface",
   "Save point": "Point de sauvegarde",
   "Save points": "Points de sauvegarde",
   "Screenshot {when}": "Capture {when}",

@@ -540,12 +540,29 @@ int main(void) {
     CHECK(rcomp_submit_screenshot_rgba_ex((const uint8_t*)"\0\0\0\xff", 1, 1, 4, k2, t2, c2, "Bad!") == RCOMP_ERR_ARG);
     uint8_t px[64 * 64 * 4];
     for (size_t i = 0; i < sizeof(px); i++) px[i] = (uint8_t)(i * 7);
-    CHECK(rcomp_submit_screenshot_rgba_ex(px, 64, 64, 64 * 4, k2, t2, c2, v2) == RCOMP_OK);
+    uint8_t ui[64 * 64 * 4];
+    memset(ui, 0, sizeof(ui));
+    for (int i = 0; i < 64 * 8; i++) ui[i * 4] = ui[i * 4 + 3] = 255; /* a red band over the top */
+    CHECK(rcomp_submit_screenshot_layers(px, 64 * 4, ui, 32, 64, 64, k2, t2, c2, v2) == RCOMP_ERR_ARG);
+    CHECK(rcomp_submit_screenshot_layers(px, 64 * 4, ui, 64 * 4, 64, 64, k2, t2, c2, v2) == RCOMP_OK);
   }
   fake_set(1, 3, 15, "");
   int up = wait_rec("/api/v1/device/screenshot", "\"variant\":\"no_ui\"", 0, 20000);
   CHECK(up >= 0);
   CHECK(find_rec("/api/v1/device/screenshot", "\"trigger\":\"remote\"", 0) >= 0);
+  /* the layered shot carries a PNG of the same size; the plain one carries none */
+  CHECK(find_rec("/api/v1/device/screenshot", "\"ui_mime\":\"image/png\"", 0) == up);
+  if (up >= 0) {
+    rj* sj = parse_rec(up);
+    const char* ud = rj_str(sj, "ui_data", "");
+    size_t ul = strlen(ud);
+    uint8_t* ur = (uint8_t*)malloc(ul + 1);
+    size_t urn = rc_b64_decode(ud, ul, ur);
+    CHECK(urn != (size_t)-1 && urn > 24 && ur[0] == 0x89 && ur[1] == 'P');
+    CHECK(urn > 24 && ur[19] == rj_int(sj, "width", 0) && ur[23] == rj_int(sj, "height", 0));
+    free(ur);
+    rj_free(sj);
+  }
   int p_shot = wait_rec("/api/v1/device/ping", "\"id\":\"r_shot\"", from, 8000);
   CHECK(p_shot >= 0);
   if (p_shot >= 0) {

@@ -93,7 +93,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   });
 
   // Body caps by route; the device clients can send far more than the browser does.
-  const shotBody = Math.ceil((cfg.shotMaxBytes * 4) / 3) + 16 * 1024;
+  const shotBody = Math.ceil(((cfg.shotMaxBytes + cfg.shotMaxUiBytes) * 4) / 3) + 16 * 1024;
   const limits = new Map<number, ReturnType<typeof bodyLimit>>();
   app.use("*", async (h, next) => {
     const p = h.req.path;

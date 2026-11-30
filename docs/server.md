@@ -41,6 +41,7 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | `RCOMP_DEV_LOGIN` | `0` | `1` enables `/auth/dev/login`. |
 | `RCOMP_TRUST_PROXY` | `0` | `1` reads the client IP from the last `X-Forwarded-For` hop for the rate limiters. Only enable behind a proxy that sets it. |
 | `RCOMP_SHOT_MAX_BYTES` | `163840` | Largest accepted screenshot (decoded). |
+| `RCOMP_SHOT_MAX_UI_BYTES` | `204800` | Largest accepted UI layer PNG (decoded); also sent to clients as `max_ui_bytes`. |
 | `RCOMP_SHOT_MAX_DIM` | `1280` | Largest accepted width or height. |
 | `RCOMP_SHOT_MAX_AUTO` / `_MANUAL` | `12` / `12` | Kept per user per game and kind; oldest evicted. |
 | `RCOMP_SHOT_USER_BYTES` | `8388608` | Per user cap across games; evicts oldest auto, then manual. |
@@ -55,7 +56,8 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | `RCOMP_LOG_LEVEL` | `info` | `silent` disables logging. |
 
 Hard limits that are not configurable: sync body 512 KiB, other JSON bodies
-64 KiB, screenshot body about 4/3 of `RCOMP_SHOT_MAX_BYTES`, 6 uploads per
+64 KiB, screenshot body about 4/3 of `RCOMP_SHOT_MAX_BYTES` plus
+`RCOMP_SHOT_MAX_UI_BYTES`, 6 uploads per
 minute per device, 10 `pair/start` per minute per IP.
 
 ## Endpoints
@@ -65,6 +67,8 @@ bare array the server wraps it in the usual envelope:
 
 * `GET /api/v1/games` returns `{ok, games: [...]}`.
 * `GET /api/v1/games/:id/screenshots` returns `{ok, screenshots: [...], quota}` with `quota` = `{max_auto, max_manual, auto_used, manual_used, user_bytes, user_bytes_max}`.
+  Each shot has `has_ui`, and `ui_url` when true; `bytes` and `user_bytes`
+  count the UI layer too. Timeline event shots carry the same two fields.
 * `GET /api/v1/devices` returns `{ok, devices: [...]}`.
 * `GET /api/v1/games/:id` returns `{ok, pack, catalogue, state, summary}`.
   `pack` is `{id, title, short_title, icon, base_url, theme, maps, strings, ...}` or `null`
@@ -130,6 +134,9 @@ a pack.
 * `GET /api/v1/screenshots/:id/raw?download=1` adds `Content-Disposition:
   attachment; filename="<game>-<yyyymmdd-hhmmss>-<kind>.jpg"` (UTC of `taken_at`;
   `.webp` for WebP shots).
+* `GET /api/v1/screenshots/:id/raw?layer=ui` streams the UI layer PNG (404
+  when the shot has none; `.ui.png` with `download=1`). `layer=base` or no
+  `layer` is the base image.
 
 History tables (created on startup, see Migration): `events` is one row per user,
 game, kind and id, written the first time a milestone is done or an achievement
@@ -216,9 +223,13 @@ Defaults per user: 12 auto + 12 manual screenshots per game, at most 160 KiB
 each, and 8 MiB across all games. A typical 960 px JPEG is 60 to 120 KiB, so a
 user costs 2 to 8 MiB at the very most. A free 10 GB bucket therefore holds
 well over a thousand heavy users; raise or lower the caps with the
-`RCOMP_SHOT_*` variables. Evicted shots are deleted from the bucket in the same
-request. A startup sweeper removes blobs without a database row and rows
-without a blob, so a crash between the two never leaks space. Unpairing keeps
+`RCOMP_SHOT_*` variables. A shot may carry a UI layer, a mostly transparent
+PNG stored as `<random>.ui.png` beside its `<random>.jpg` (columns `ui_key`,
+`ui_bytes`, added on startup); it counts once against the per kind caps and
+with both blobs against the byte cap. Evicted shots are deleted from the
+bucket in the same request, both blobs. A startup sweeper removes blobs
+without a database row and rows without a base blob, and clears a layer whose
+blob is gone, so a crash between the two never leaks space. Unpairing keeps
 screenshots; deleting the account deletes everything.
 
 ## Reverse proxy

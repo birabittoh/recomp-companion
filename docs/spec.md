@@ -148,7 +148,7 @@ The token is returned exactly once; the pair record is deleted after.
   milestones, ≤ 500 stats, ≤ 500 achievements, ids `^[a-z0-9_.:-]{1,64}$`,
   titles ≤ 128 chars, descriptions ≤ 512 chars.
 
-→ `{ ok, next_sync_in: 15, screenshots: { auto_left, manual_left, max_bytes, max_dim } }`
+→ `{ ok, next_sync_in: 15, screenshots: { auto_left, manual_left, max_bytes, max_dim, max_ui_bytes } }`
 
 State is stored per (user, game). Multiple devices of the same user merge:
 milestones/achievements OR together (done wins, `at` = earliest), stats take
@@ -158,9 +158,17 @@ the value from the most recently synced device.
 ```json
 { "device_token": "...", "kind": "auto", "trigger": "achievement:12",
   "caption": "Unlocked: Prelude", "taken_at": 1764400000,
-  "mime": "image/jpeg", "width": 960, "height": 540, "data": "<base64>" }
+  "mime": "image/jpeg", "width": 960, "height": 540, "data": "<base64>",
+  "ui_mime": "image/png", "ui_data": "<base64>" }
 ```
 → `{ ok, id, evicted: ["<id>", ...] }`. Validation in §5.
+
+`ui_mime` and `ui_data` are optional (ABI minor 7): the UI the game drew,
+alone over transparency, as a straight alpha PNG of exactly `width` x
+`height`. `data` is then the game image without that UI. The two are one shot:
+one id, one row in lists and quotas. Displayed and composited with ordinary
+source over (`ui.rgb * ui.a + game.rgb * (1 - ui.a)`). Servers that predate it
+ignore the two fields and keep the base image.
 
 ### 3.5 `POST /api/v1/device/unpair`
 `{ device_token }` → `{ ok }`.
@@ -183,10 +191,12 @@ the value from the most recently synced device.
   categories/milestones/stats/achievements, secrets redacted unless done),
   state, summary }`
 * `GET  /api/v1/games/:game_id/screenshots` → `[{ id, kind, caption,
-  trigger, taken_at, width, height, bytes, url }]` (url is a short-lived
-  presigned S3 GET when `RCOMP_S3_PROXY=0`, otherwise the authenticated
-  `/api/v1/screenshots/:id/raw`, which streams from the blob store; that is
-  the default, so the S3 service can stay internal).
+  trigger, taken_at, width, height, bytes, url, has_ui, ui_url? }]` (url is a
+  short-lived presigned S3 GET when `RCOMP_S3_PROXY=0`, otherwise the
+  authenticated `/api/v1/screenshots/:id/raw`, which streams from the blob
+  store; that is the default, so the S3 service can stay internal). `ui_url`,
+  present when `has_ui`, is the UI layer by the same rule
+  (`/api/v1/screenshots/:id/raw?layer=ui`); `bytes` counts both blobs.
 * `DELETE /api/v1/screenshots/:id`
 * `GET  /api/v1/devices`, `DELETE /api/v1/devices/:id`
 * `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
@@ -414,19 +424,32 @@ them):
 * Downscale so the long edge is ≤ **960 px** (box filter, sRGB, alpha dropped).
 * JPEG, start at quality 72, drop by 8 down to 40 until ≤ **120 KiB**; if still
   too large, halve the dimensions once more. 4:2:0 chroma.
+* An optional UI layer is downscaled to the same size (coverage weighted, so
+  transparent pixels do not darken edges) and follows the JPEG if that is
+  halved; PNG, alpha kept, ≤ **200 KiB** or the layer is dropped.
 * Queue ≤ 4 pending in memory, mirrored to `<data_dir>/spool/` (≤ 4 files) so
-  shots taken offline upload later. Oldest pending `auto` dropped first.
+  shots taken offline upload later. A spool file is one JSON header line, the
+  JPEG and, when the header has `"ui": <length>`, the PNG after it; both
+  layers upload and drop together. Oldest pending `auto` dropped first.
 * Auto shots: at most 1 per 30 s; manual: at most 1 per 5 s.
 
 Server side (env-configurable):
 * Reject unless JPEG (or WebP) magic matches `mime`, decoded header
   dimensions ≤ 1280 px each side and match the declared ones, size ≤
   `RCOMP_SHOT_MAX_BYTES` (default 160 KiB).
+* An optional UI layer must be a PNG (`ui_mime` `image/png`, magic and IHDR
+  checked) of the same dimensions, size ≤ `RCOMP_SHOT_MAX_UI_BYTES` (default
+  200 KiB; mostly transparent, so it compresses well). The client drops a
+  layer over its budget and uploads the base alone. Stored as
+  `<random>.ui.png` next to the base's `<random>.jpg`; deleting, evicting or
+  sweeping a shot removes both, and a layer whose blob is missing is dropped
+  from its row while the shot stays.
 * Per user per game: keep at most `RCOMP_SHOT_MAX_AUTO` (default 12) auto and
   `RCOMP_SHOT_MAX_MANUAL` (default 12) manual. Inserting past the cap deletes
-  the oldest of the same kind from the blob store in the same request.
-* Per user across all games: hard cap `RCOMP_SHOT_USER_BYTES` (default 8 MiB);
-  over it, evict oldest auto, then oldest manual.
+  the oldest of the same kind from the blob store in the same request. A shot
+  with a UI layer counts once.
+* Per user across all games: hard cap `RCOMP_SHOT_USER_BYTES` (default 8 MiB),
+  counting both blobs of a shot; over it, evict oldest auto, then oldest manual.
 * Rate: ≤ 6 uploads/min per device.
 * Objects keyed `shots/<user_id>/<game_id>/<random>.jpg`, uploaded with
   `Cache-Control: private, max-age=31536000, immutable`. A startup sweeper
@@ -538,6 +561,20 @@ int  rcomp_submit_screenshot_rgba_ex(const uint8_t* rgba, int w, int h, int stri
 Handlers run on the worker thread (must not block or touch game-thread state;
 use snapshots or answer later with `rcomp_respond` from any thread). The old
 screenshot functions call the `_ex` ones with a NULL variant. See 3.7.
+
+`RCOMP_ABI_MINOR = 7` adds the layered submit:
+
+```c
+int rcomp_submit_screenshot_layers(const uint8_t* rgba, int stride, const uint8_t* ui_rgba,
+                                   int ui_stride, int w, int h, int kind, const char* trigger,
+                                   const char* caption, const char* variant);
+```
+`rgba` is the game image without the UI, `ui_rgba` the UI alone over
+transparency (straight alpha, same `w` and `h`, own stride, negative for
+bottom-up). NULL `ui_rgba` is exactly `rcomp_submit_screenshot_rgba_ex`, which
+now forwards here. A host that can render the two apart no longer needs a
+`no_ui` capture variant to offer a clean image; the variant mechanism stays
+for hosts that cannot.
 
 Mods: when built with `RCOMP_EXPORT_SYMBOLS` the library marks every `rcomp_*`
 function exported from the host executable, so a mod resolves them with

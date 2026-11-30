@@ -175,18 +175,19 @@ export function registerHistory(app: Hono, c: Ctx): void {
 
     const evs = c.db
       .prepare(
-        `SELECT e.kind, e.id, e.at, s.id AS sid, s.blob_key, s.width, s.height, s.variant
+        `SELECT e.kind, e.id, e.at, s.id AS sid, s.blob_key, s.ui_key, s.width, s.height, s.variant
          FROM events e LEFT JOIN screenshots s ON s.id = e.shot_id
          WHERE e.user_id = ? AND e.game_id = ? AND e.day = ? ORDER BY e.at, e.kind, e.id`,
       )
-      .all(u.id, gid, date) as { kind: string; id: string; at: number; sid: string | null; blob_key: string | null; width: number; height: number; variant: string }[];
+      .all(u.id, gid, date) as { kind: string; id: string; at: number; sid: string | null; blob_key: string | null; ui_key: string | null; width: number; height: number; variant: string }[];
     const events = [];
     for (const e of evs) {
       const def = (e.kind === "milestone" ? ms : ach).get(e.id);
       const out: Record<string, unknown> = { at: e.at, kind: e.kind, id: e.id, title: def?.title ?? e.id, description: def?.description ?? "" };
       if (e.sid && e.blob_key) {
         const url = (await c.blobs.signedGetUrl(e.blob_key)) ?? `/api/v1/screenshots/${e.sid}/raw`;
-        out.shot = { id: e.sid, url, width: e.width, height: e.height, variant: e.variant };
+        const uiUrl = e.ui_key ? ((await c.blobs.signedGetUrl(e.ui_key)) ?? `/api/v1/screenshots/${e.sid}/raw?layer=ui`) : undefined;
+        out.shot = { id: e.sid, url, width: e.width, height: e.height, variant: e.variant, has_ui: !!e.ui_key, ...(uiUrl && { ui_url: uiUrl }) };
       }
       events.push(out);
     }

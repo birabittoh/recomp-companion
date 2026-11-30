@@ -190,6 +190,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
       {open?.shot && (
         <Lightbox
           url={open.shot.url}
+          uiUrl={open.shot.ui_url}
           caption={ptEntry(open.kind === "achievement" ? "achievements" : "milestones", open.id, "title", open.title)}
           meta={`${formatDateTime(open.at)}`}
           filename={shotFilename(gameId, open.at, "auto", open.shot.variant)}

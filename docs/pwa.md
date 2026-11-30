@@ -134,6 +134,12 @@ Nothing blocks the context menu, so long press works as well.
   level, hp, hp_max}`; the portrait is the pack file `assets/portraits/<id>.webp`
   (no schema field) and is hidden when missing. Add a new request type
   by calling `ask` from a view.
+* A shot with `ui_url` shows its UI layer stacked over the base image, in the
+  gallery and in the lightbox, which adds a Show UI / Hide UI toggle next to
+  the save button. Saving with the UI shown composites the two on a canvas at
+  the base image's size (the layer is straight alpha, so plain `drawImage`
+  source over), saved as JPEG; with it hidden, or if that fails, the base image
+  is saved as before. The timeline lightbox does the same for event shots.
 * Screenshots tagged `variant: "no_ui"` carry a "No UI" badge. Screenshot URLs
   may be same-origin `/api/v1/screenshots/:id/raw` (cookie auth); the service
   worker never handles `/api/*`.

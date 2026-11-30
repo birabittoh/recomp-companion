@@ -148,3 +148,60 @@ test("deleting the account removes everything including blobs", async () => {
   assert.equal((await upload(t, token)).json.error, "unpaired");
   t.close();
 });
+
+const png = (w: number, h: number, pad = 0): Buffer => {
+  const b = Buffer.alloc(33 + pad);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+  b.writeUInt32BE(13, 8);
+  b.write("IHDR", 12, "latin1");
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  return b;
+};
+
+test("a UI layer is one shot with two blobs", async () => {
+  const t = mk({ RCOMP_SHOT_MAX_UI_BYTES: "500" });
+  const cookie = await t.login();
+  const { token } = await t.pair(cookie);
+  t.ctx.cfg.shotRatePerMin = 1000;
+  const ui = { ui_mime: "image/png", ui_data: png(64, 36).toString("base64") };
+  const r = await upload(t, token, ui);
+  assert.equal(r.status, 200);
+  const files = blobFiles(t);
+  assert.equal(files.length, 2);
+  assert.ok(files.some((f) => /\.ui\.png$/.test(f)));
+
+  assert.equal((await upload(t, token, { ...ui, ui_mime: "image/jpeg" })).status, 400);
+  assert.equal((await upload(t, token, { ui_mime: "image/png", ui_data: png(65, 36).toString("base64") })).status, 400);
+  assert.equal((await upload(t, token, { ui_mime: "image/png", ui_data: png(64, 36, 600).toString("base64") })).status, 413);
+  assert.equal((await upload(t, token)).status, 200);
+  assert.equal(blobFiles(t).length, 3);
+
+  const body = (await t.call("GET", "/api/v1/games/example/screenshots", { cookie })).json;
+  const shot = body.screenshots.find((s: any) => s.id === r.json.id);
+  const plain = body.screenshots.find((s: any) => s.id !== r.json.id);
+  assert.equal(body.screenshots.length, 2);
+  assert.equal(body.quota.manual_used, 2);
+  assert.equal(shot.has_ui, true);
+  assert.equal(shot.ui_url, `/api/v1/screenshots/${shot.id}/raw?layer=ui`);
+  assert.equal(plain.has_ui, false);
+  assert.equal(plain.ui_url, undefined);
+  const total = (t.ctx.db.prepare("SELECT SUM(bytes + ui_bytes) AS n FROM screenshots").get() as { n: number }).n;
+  assert.equal(body.quota.user_bytes, total);
+  assert.equal(shot.bytes, jpegLen() + 33);
+
+  const layer = await t.call("GET", shot.ui_url, { cookie });
+  assert.equal(layer.status, 200);
+  assert.equal(layer.res.headers.get("content-type"), "image/png");
+  assert.equal((await t.call("GET", shot.url, { cookie })).res.headers.get("content-type"), "image/jpeg");
+  assert.equal((await t.call("GET", `/api/v1/screenshots/${plain.id}/raw?layer=ui`, { cookie })).status, 404);
+
+  const { sweepOrphans } = await import("../src/shots.js");
+  assert.deepEqual(await sweepOrphans(t.ctx), { blobs: 0, rows: 0 });
+
+  assert.equal((await t.call("DELETE", `/api/v1/screenshots/${shot.id}`, { cookie })).status, 200);
+  assert.equal(blobFiles(t).length, 1);
+  t.close();
+});
+
+const jpegLen = (): number => jpeg(64, 36).length;

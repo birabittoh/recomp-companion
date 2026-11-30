@@ -132,7 +132,9 @@ export function registerWeb(app: Hono, c: Ctx): void {
   app.delete("/api/v1/me", async (h) => {
     const u = await user(h);
     const keys = new Set<string>(
-      (c.db.prepare("SELECT blob_key FROM screenshots WHERE user_id = ?").all(u.id) as { blob_key: string }[]).map((r) => r.blob_key),
+      (c.db.prepare("SELECT blob_key, ui_key FROM screenshots WHERE user_id = ?").all(u.id) as { blob_key: string; ui_key: string }[]).flatMap((r) =>
+        r.ui_key ? [r.blob_key, r.ui_key] : [r.blob_key],
+      ),
     );
     try {
       for (const k of await c.blobs.list(`shots/${u.id}/`)) keys.add(k);
@@ -299,14 +301,22 @@ export function registerWeb(app: Hono, c: Ctx): void {
       .prepare("SELECT * FROM screenshots WHERE user_id = ? AND game_id = ? ORDER BY taken_at DESC, seq DESC")
       .all(u.id, h.req.param("game_id")) as unknown as {
       id: string; kind: string; caption: string; trig: string; variant: string; taken_at: number; width: number; height: number; bytes: number; blob_key: string;
+      ui_key: string; ui_bytes: number;
     }[];
-    const screenshots: { id: string; kind: string; caption: string; trigger: string; variant: string; taken_at: number; width: number; height: number; bytes: number; url: string }[] = [];
+    const screenshots: {
+      id: string; kind: string; caption: string; trigger: string; variant: string; taken_at: number; width: number; height: number; bytes: number; url: string;
+      has_ui: boolean; ui_url?: string;
+    }[] = [];
     for (const r of rows) {
       const url = (await c.blobs.signedGetUrl(r.blob_key)) ?? `/api/v1/screenshots/${r.id}/raw`;
-      screenshots.push({ id: r.id, kind: r.kind, caption: r.caption, trigger: r.trig, variant: r.variant, taken_at: r.taken_at, width: r.width, height: r.height, bytes: r.bytes, url });
+      const uiUrl = r.ui_key ? ((await c.blobs.signedGetUrl(r.ui_key)) ?? `/api/v1/screenshots/${r.id}/raw?layer=ui`) : undefined;
+      screenshots.push({
+        id: r.id, kind: r.kind, caption: r.caption, trigger: r.trig, variant: r.variant, taken_at: r.taken_at, width: r.width, height: r.height,
+        bytes: r.bytes + r.ui_bytes, url, has_ui: !!r.ui_key, ...(uiUrl && { ui_url: uiUrl }),
+      });
     }
     const n = (kind: string): number => screenshots.filter((s) => s.kind === kind).length;
-    const bytes = (c.db.prepare("SELECT COALESCE(SUM(bytes), 0) AS n FROM screenshots WHERE user_id = ?").get(u.id) as { n: number }).n;
+    const bytes = (c.db.prepare("SELECT COALESCE(SUM(bytes + ui_bytes), 0) AS n FROM screenshots WHERE user_id = ?").get(u.id) as { n: number }).n;
     return h.json({
       ok: true,
       screenshots,
@@ -319,27 +329,33 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/screenshots/:id/raw", async (h) => {
     const u = await user(h);
-    const r = c.db.prepare("SELECT blob_key, mime, game_id, kind, taken_at FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
-      | { blob_key: string; mime: string; game_id: string; kind: string; taken_at: number }
+    const r = c.db.prepare("SELECT blob_key, ui_key, mime, game_id, kind, taken_at FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
+      | { blob_key: string; ui_key: string; mime: string; game_id: string; kind: string; taken_at: number }
       | undefined;
-    const buf = r ? await c.blobs.get(r.blob_key) : null;
+    const layer = h.req.query("layer");
+    if (layer !== undefined && layer !== "ui" && layer !== "base") throw new HttpError(400, "bad_request");
+    const ui = layer === "ui";
+    const key = r ? (ui ? r.ui_key : r.blob_key) : "";
+    const buf = key ? await c.blobs.get(key) : null;
     if (!r || !buf) throw new HttpError(404, "not_found");
     // Keys are random and immutable, so the key doubles as a stable validator.
-    const tag = `"${sha256Hex(r.blob_key).slice(0, 32)}"`;
+    const tag = `"${sha256Hex(key).slice(0, 32)}"`;
     const headers = { etag: tag, "cache-control": "private, max-age=86400" };
     if (h.req.header("if-none-match") === tag) return h.body(null, 304, headers);
-    const out: Record<string, string> = { ...headers, "content-type": r.mime };
+    const mime = ui ? "image/png" : r.mime;
+    const out: Record<string, string> = { ...headers, "content-type": mime };
     if (h.req.query("download") === "1") {
       const stamp = new Date(r.taken_at * 1000).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-      out["content-disposition"] = `attachment; filename="${r.game_id}-${stamp}-${r.kind}.${r.mime === "image/webp" ? "webp" : "jpg"}"`;
+      const ext = ui ? "ui.png" : r.mime === "image/webp" ? "webp" : "jpg";
+      out["content-disposition"] = `attachment; filename="${r.game_id}-${stamp}-${r.kind}.${ext}"`;
     }
     return h.body(new Uint8Array(buf), 200, out);
   });
 
   app.delete("/api/v1/screenshots/:id", async (h) => {
     const u = await user(h);
-    const r = c.db.prepare("SELECT id, blob_key FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
-      | { id: string; blob_key: string }
+    const r = c.db.prepare("SELECT id, blob_key, ui_key FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
+      | { id: string; blob_key: string; ui_key: string }
       | undefined;
     if (!r) throw new HttpError(404, "not_found");
     await deleteShotRows(c, [r]);

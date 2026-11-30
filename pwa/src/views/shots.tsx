@@ -146,6 +146,7 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
           {list.map((s) => (
             <button class="shot" key={s.id} onClick={() => setOpen(s)} aria-label={s.caption || t("Screenshot {when}", { when: formatDate(s.taken_at) })}>
               <img src={s.url} alt="" loading="lazy" width={s.width} height={s.height} referrerpolicy="no-referrer" />
+              {s.ui_url && <img class="ui-layer" src={s.ui_url} alt="" loading="lazy" referrerpolicy="no-referrer" />}
               <span>{s.caption || formatDate(s.taken_at)} {tag(s)}</span>
             </button>
           ))}
@@ -154,6 +155,7 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
       {open && (
         <Lightbox
           url={open.url}
+          uiUrl={open.ui_url}
           caption={open.caption}
           meta={`${new Date(open.taken_at * 1000).toLocaleString(locale())} · ${open.width}×${open.height} · ${formatBytes(open.bytes)}`}
           filename={shotFilename(gameId, open.taken_at, open.kind, open.variant)}

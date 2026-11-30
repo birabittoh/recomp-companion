@@ -104,7 +104,87 @@ int rc_downscale(const uint8_t* src, int w, int h, int stride, int bpp, int ow, 
   return RCOMP_OK;
 }
 
+int rc_downscale_rgba(const uint8_t* src, int w, int h, int stride, int ow, int oh, uint8_t* out) {
+  if (!src || !out || w <= 0 || h <= 0 || ow <= 0 || oh <= 0 || ow > w || oh > h) return RCOMP_ERR_ARG;
+  size_t pitch = (size_t)(stride < 0 ? -(long long)stride : stride);
+  if (pitch < (size_t)w * 4) return RCOMP_ERR_ARG;
+
+  span* xs = (span*)malloc((size_t)w * sizeof(span));
+  span* ys = (span*)malloc((size_t)h * sizeof(span));
+  float* acc = (float*)calloc((size_t)ow * (size_t)oh * 4, sizeof(float));
+  float* row = (float*)malloc((size_t)ow * 4 * sizeof(float));
+  if (!xs || !ys || !acc || !row) {
+    free(xs);
+    free(ys);
+    free(acc);
+    free(row);
+    return RCOMP_ERR_NOMEM;
+  }
+  make_spans(xs, w, ow);
+  make_spans(ys, h, oh);
+
+  for (int y = 0; y < h; y++) {
+    const uint8_t* r = src + (stride >= 0 ? (size_t)y * pitch : (size_t)(h - 1 - y) * pitch);
+    memset(row, 0, (size_t)ow * 4 * sizeof(float));
+    for (int x = 0; x < w; x++) {
+      const uint8_t* px = r + (size_t)x * 4;
+      const float a = px[3];
+      const span* s = &xs[x];
+      for (int k = 0; k < 2; k++) {
+        int d = k ? s->d1 : s->d0;
+        float wt = k ? s->w1 : s->w0;
+        if (d < 0) continue;
+        float* o = row + d * 4;
+        o[0] += px[0] * a * wt;
+        o[1] += px[1] * a * wt;
+        o[2] += px[2] * a * wt;
+        o[3] += a * wt;
+      }
+    }
+    const span* s = &ys[y];
+    float* a = acc + (size_t)s->d0 * (size_t)ow * 4;
+    for (int i = 0; i < ow * 4; i++) a[i] += row[i] * s->w0;
+    if (s->d1 >= 0) {
+      a = acc + (size_t)s->d1 * (size_t)ow * 4;
+      for (int i = 0; i < ow * 4; i++) a[i] += row[i] * s->w1;
+    }
+  }
+  for (size_t i = 0; i < (size_t)ow * (size_t)oh; i++) {
+    const float* p = acc + i * 4;
+    uint8_t* o = out + i * 4;
+    float alpha = p[3];
+    if (alpha <= 0.f) {
+      memset(o, 0, 4);
+      continue;
+    }
+    for (int c = 0; c < 3; c++) {
+      float v = p[c] / alpha + 0.5f;
+      o[c] = v >= 255.f ? 255 : (v <= 0.f ? 0 : (uint8_t)v);
+    }
+    float v = alpha + 0.5f;
+    o[3] = v >= 255.f ? 255 : (uint8_t)v;
+  }
+  free(xs);
+  free(ys);
+  free(acc);
+  free(row);
+  return RCOMP_OK;
+}
+
 static void jpg_sink(void* ctx, void* data, int size) { rc_buf_append((rc_buf*)ctx, data, (size_t)size); }
+
+int rc_png_encode(const uint8_t* rgba, int w, int h, uint8_t** png, size_t* png_len) {
+  rc_buf b;
+  if (!rgba || w <= 0 || h <= 0 || !png || !png_len) return RCOMP_ERR_ARG;
+  rc_buf_init(&b);
+  if (!stbi_write_png_to_func(jpg_sink, &b, w, h, 4, rgba, w * 4) || b.oom) {
+    rc_buf_free(&b);
+    return RCOMP_ERR_NOMEM;
+  }
+  *png = (uint8_t*)b.p;
+  *png_len = b.len;
+  return RCOMP_OK;
+}
 
 int rc_jpeg_fit(const uint8_t* rgb, int w, int h, int max_bytes, uint8_t** jpg, size_t* jpg_len, int* ow, int* oh) {
   uint8_t* cur = NULL; /* owned halved copy, NULL while using rgb */

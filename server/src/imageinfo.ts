@@ -1,5 +1,5 @@
 export interface ImageInfo {
-  mime: "image/jpeg" | "image/webp";
+  mime: "image/jpeg" | "image/webp" | "image/png";
   width: number;
   height: number;
 }
@@ -54,7 +54,16 @@ function webp(b: Buffer): ImageInfo | null {
   return width && height ? { mime: "image/webp", width, height } : null;
 }
 
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function png(b: Buffer): ImageInfo | null {
+  if (b.length < 24 || !b.subarray(0, 8).equals(PNG_MAGIC) || b.toString("latin1", 12, 16) !== "IHDR") return null;
+  const width = b.readUInt32BE(16);
+  const height = b.readUInt32BE(20);
+  return width && height ? { mime: "image/png", width, height } : null;
+}
+
 /** Sniffs the real format and dimensions from the header; null if unsupported. */
 export function sniffImage(b: Buffer): ImageInfo | null {
-  return jpeg(b) ?? webp(b);
+  return jpeg(b) ?? webp(b) ?? png(b);
 }

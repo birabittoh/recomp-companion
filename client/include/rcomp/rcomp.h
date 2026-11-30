@@ -14,8 +14,9 @@ extern "C" {
 
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
-   2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant. */
-#define RCOMP_ABI_MINOR 6
+   2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant.
+   7: screenshot UI layer. */
+#define RCOMP_ABI_MINOR 7
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -176,6 +177,16 @@ RCOMP_API int rcomp_poll_capture_request_ex(int* kind, char* trigger, size_t tle
 RCOMP_API int rcomp_submit_screenshot_rgba_ex(const uint8_t* rgba, int w, int h, int stride,
                                               int kind, const char* trigger, const char* caption,
                                               const char* variant);
+
+/* One shot in two layers (ABI minor 7): `rgba` is the game image without the
+   UI, `ui_rgba` the UI alone over transparency, straight (not premultiplied)
+   alpha, same w and h, with its own stride. It is uploaded as a PNG next to
+   the JPEG and shown stacked over it. A NULL ui_rgba behaves like the _ex
+   call; a layer that does not fit the UI byte budget is dropped and the shot
+   kept. */
+RCOMP_API int rcomp_submit_screenshot_layers(const uint8_t* rgba, int stride, const uint8_t* ui_rgba,
+                                             int ui_stride, int w, int h, int kind, const char* trigger,
+                                             const char* caption, const char* variant);
 
 /* Presence and requests (ABI minor 1).
    The worker pings the server every next_ping_in seconds (30, or 3 while a

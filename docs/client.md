@@ -62,8 +62,16 @@ Downscaling happens in `submit` (box filter, long edge <= 960); JPEG encoding,
 the 120 KiB ladder (q72 down to q40, then halving), the spool and the upload run
 on the worker. Limits: 1 auto shot per 30 s, 1 manual per 5 s (`RCOMP_ERR_RATE`),
 4 queued; shots need a paired device (`RCOMP_ERR_STATE` otherwise). The values in
-the sync reply may lower `max_bytes` and `max_dim`; `auto_left`/`manual_left` are
-informational (the server evicts the oldest instead of refusing).
+the sync reply may lower `max_bytes`, `max_dim` and `max_ui_bytes`;
+`auto_left`/`manual_left` are informational (the server evicts the oldest
+instead of refusing).
+
+A host that can render its UI apart submits both with
+`rcomp_submit_screenshot_layers(rgba, stride, ui_rgba, ui_stride, w, h, ...)`
+(ABI minor 7): the game image without the UI, and the UI alone in straight
+alpha. The layer is scaled like the base and sent as a PNG of at most 200 KiB;
+one over that is dropped and the shot goes up without it. A NULL `ui_rgba` is a
+plain submit.
 
 ### Location heading (ABI minor 3)
 
@@ -273,7 +281,7 @@ temp + rename). The first sync after start is full (cached state is merged in, s
 an unset key is not wiped), then deltas every `next_sync_in` seconds only when
 something changed; failures back off to 5 minutes and force a full resync. A 401
 drops the token. `rcomp_shutdown()` flushes one delta within 2 s. Spooled shots
-keep their variant across restarts.
+keep their variant and UI layer across restarts; a spool file holds both.
 
 ## ReXGlue adapter (`adapters/rexglue/`)
 

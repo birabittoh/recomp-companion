@@ -10,7 +10,9 @@ interface ShotRow {
   game_id: string;
   kind: string;
   blob_key: string;
+  ui_key: string;
   bytes: number;
+  ui_bytes: number;
 }
 
 export function shotQuota(c: Ctx, userId: string, gameId: string) {
@@ -20,6 +22,7 @@ export function shotQuota(c: Ctx, userId: string, gameId: string) {
     auto_left: Math.max(0, c.cfg.shotMaxAuto - n("auto")),
     manual_left: Math.max(0, c.cfg.shotMaxManual - n("manual")),
     max_bytes: Math.min(c.cfg.shotClientBytes, c.cfg.shotMaxBytes),
+    max_ui_bytes: c.cfg.shotMaxUiBytes,
     max_dim: Math.min(c.cfg.shotClientDim, c.cfg.shotMaxDim),
   };
 }
@@ -33,11 +36,23 @@ async function dropBlob(c: Ctx, key: string): Promise<void> {
   }
 }
 
-export async function deleteShotRows(c: Ctx, rows: { id: string; blob_key: string }[]): Promise<void> {
+export async function deleteShotRows(c: Ctx, rows: { id: string; blob_key: string; ui_key?: string }[]): Promise<void> {
   for (const r of rows) {
     c.db.prepare("DELETE FROM screenshots WHERE id = ?").run(r.id);
     await dropBlob(c, r.blob_key);
+    if (r.ui_key) await dropBlob(c, r.ui_key);
   }
+}
+
+/** The optional UI layer: a PNG the size of the base image, or null when absent. */
+function uiLayer(c: Ctx, b: Record<string, unknown>, w: number, h: number): Buffer | null {
+  if (b.ui_data === undefined || b.ui_data === null || b.ui_data === "") return null;
+  if (typeof b.ui_data !== "string" || b.ui_mime !== "image/png") throw new HttpError(400, "bad_ui_layer");
+  const buf = Buffer.from(b.ui_data, "base64");
+  if (buf.length > c.cfg.shotMaxUiBytes) throw new HttpError(413, "too_large");
+  const info = sniffImage(buf);
+  if (!info || info.mime !== "image/png" || info.width !== w || info.height !== h) throw new HttpError(400, "bad_ui_layer");
+  return buf;
 }
 
 export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>) {
@@ -56,6 +71,7 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
   if (!info || info.mime !== mime) throw new HttpError(400, "bad_image");
   if (info.width > c.cfg.shotMaxDim || info.height > c.cfg.shotMaxDim) throw new HttpError(400, "bad_dimensions");
   if (info.width !== w || info.height !== h) throw new HttpError(400, "bad_dimensions");
+  const ui = uiLayer(c, b, w, h);
 
   const trig = typeof b.trigger === "string" ? b.trigger.slice(0, 64) : "";
   // What was captured, e.g. "full" or "no_ui" (a renderer can skip UI layers).
@@ -66,7 +82,10 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
 
   const id = `s_${randomHex(8)}`;
   const ext = mime === "image/webp" ? "webp" : "jpg";
-  const key = `shots/${d.user_id}/${d.game_id}/${randomB64u(12)}.${ext}`;
+  const stem = `shots/${d.user_id}/${d.game_id}/${randomB64u(12)}`;
+  const key = `${stem}.${ext}`;
+  const uiKey = ui ? `${stem}.ui.png` : "";
+  const size = (r: ShotRow): number => r.bytes + r.ui_bytes;
 
   // Decide evictions first so the DB stays within caps even if the upload fails.
   const evict: ShotRow[] = [];
@@ -82,13 +101,13 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
     const all = c.db
       .prepare("SELECT * FROM screenshots WHERE user_id = ? ORDER BY CASE kind WHEN 'auto' THEN 0 ELSE 1 END, seq ASC")
       .all(d.user_id) as unknown as ShotRow[];
-    let total = buf.length + all.filter((r) => !gone.has(r.id)).reduce((s, r) => s + r.bytes, 0);
+    let total = buf.length + (ui?.length ?? 0) + all.filter((r) => !gone.has(r.id)).reduce((s, r) => s + size(r), 0);
     for (const r of all) {
       if (total <= c.cfg.shotUserBytes) break;
       if (gone.has(r.id)) continue;
       gone.add(r.id);
       evict.push(r);
-      total -= r.bytes;
+      total -= size(r);
     }
     if (total > c.cfg.shotUserBytes) throw new HttpError(413, "quota_exceeded");
     for (const r of evict) c.db.prepare("DELETE FROM screenshots WHERE id = ?").run(r.id);
@@ -96,32 +115,38 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
 
   try {
     await c.blobs.put(key, buf, mime);
+    if (ui) await c.blobs.put(uiKey, ui, "image/png");
   } catch (e) {
     c.log("error", `blob put failed: ${(e as Error).message}`);
+    await dropBlob(c, key);
     throw new HttpError(503, "storage_unavailable");
   }
   try {
     const seq = (c.db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM screenshots").get() as { s: number }).s;
     c.db
       .prepare(
-        `INSERT INTO screenshots (id, user_id, game_id, device_id, kind, trig, variant, caption, taken_at, created_at, mime, width, height, bytes, blob_key, seq)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO screenshots (id, user_id, game_id, device_id, kind, trig, variant, caption, taken_at, created_at, mime, width, height, bytes, blob_key, ui_key, ui_bytes, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, d.user_id, d.game_id, d.id, kind, trig, variant, caption, taken, nowS(c), mime, info.width, info.height, buf.length, key, seq);
+      .run(id, d.user_id, d.game_id, d.id, kind, trig, variant, caption, taken, nowS(c), mime, info.width, info.height, buf.length, key, uiKey, ui?.length ?? 0, seq);
   } catch (e) {
     await dropBlob(c, key);
+    if (uiKey) await dropBlob(c, uiKey);
     throw e;
   }
   if (kind === "auto") attachShot(c, d, id, trig);
-  for (const r of evict) await dropBlob(c, r.blob_key);
+  for (const r of evict) {
+    await dropBlob(c, r.blob_key);
+    if (r.ui_key) await dropBlob(c, r.ui_key);
+  }
   return { id, evicted: evict.map((r) => r.id) };
 }
 
 /** Removes blobs without a row and rows without a blob. */
 export async function sweepOrphans(c: Ctx): Promise<{ blobs: number; rows: number }> {
   const keys = new Set(await c.blobs.list("shots/"));
-  const rows = c.db.prepare("SELECT id, blob_key FROM screenshots").all() as { id: string; blob_key: string }[];
-  const known = new Set(rows.map((r) => r.blob_key));
+  const rows = c.db.prepare("SELECT id, blob_key, ui_key FROM screenshots").all() as { id: string; blob_key: string; ui_key: string }[];
+  const known = new Set(rows.flatMap((r) => (r.ui_key ? [r.blob_key, r.ui_key] : [r.blob_key])));
   let blobs = 0;
   let missing = 0;
   for (const k of keys) {
@@ -133,7 +158,11 @@ export async function sweepOrphans(c: Ctx): Promise<{ blobs: number; rows: numbe
   for (const r of rows) {
     if (!keys.has(r.blob_key)) {
       c.db.prepare("DELETE FROM screenshots WHERE id = ?").run(r.id);
+      if (r.ui_key && keys.has(r.ui_key)) await dropBlob(c, r.ui_key);
       missing++;
+    } else if (r.ui_key && !keys.has(r.ui_key)) {
+      // The shot survives without its layer.
+      c.db.prepare("UPDATE screenshots SET ui_key = '', ui_bytes = 0 WHERE id = ?").run(r.id);
     }
   }
   return { blobs, rows: missing };

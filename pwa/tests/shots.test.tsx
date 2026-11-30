@@ -105,3 +105,62 @@ describe("Take screenshot", () => {
     expect((screen.getByRole("button", { name: "Take screenshot" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("UI layer", () => {
+  const layered: Shot = { ...shot("u1", "manual", 5), has_ui: true, ui_url: "/api/v1/screenshots/u1/raw?layer=ui" };
+  const fetched: string[] = [];
+  beforeEach(() => {
+    fetched.length = 0;
+    vi.stubGlobal("fetch", (url: string) => {
+      fetched.push(url);
+      if (url.includes("/raw")) return Promise.resolve(new Response(new Blob(["x"], { type: "image/jpeg" }), { status: 200 }));
+      return json({ ok: true, screenshots: [layered, ...shots], quota: { auto_left: 10, manual_left: 11 } });
+    });
+  });
+
+  it("stacks the layer and toggles it only for shots that have one", async () => {
+    render(<ShotsTab gameId="g" />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Manual/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "cap u1" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector("img.ui-layer")?.getAttribute("src")).toBe(layered.ui_url);
+    fireEvent.click(screen.getByRole("button", { name: "Hide UI" }));
+    expect(dialog.querySelector("img.ui-layer")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show UI" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "cap m1" }));
+    expect(screen.queryByRole("button", { name: /UI$/ })).toBeNull();
+  });
+
+  it("saves the composite with the UI shown and the base image with it hidden", async () => {
+    const drawn: number[] = [];
+    vi.stubGlobal("createImageBitmap", () => Promise.resolve({ width: 960, height: 540 }));
+    const ctx = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage: (_i: unknown, x: number) => drawn.push(x),
+    } as unknown as CanvasRenderingContext2D);
+    const enc = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb) => cb(new Blob(["c"], { type: "image/jpeg" })));
+    const url = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      render(<ShotsTab gameId="g" />);
+      fireEvent.click(await screen.findByRole("tab", { name: /Manual/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "cap u1" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save image" }));
+      await waitFor(() => expect(drawn).toEqual([0, 0]));
+      expect(fetched).toContain(layered.url);
+      expect(fetched).toContain(layered.ui_url);
+      expect(enc).toHaveBeenCalled();
+
+      fetched.length = 0;
+      fireEvent.click(screen.getByRole("button", { name: "Hide UI" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save image" }));
+      await waitFor(() => expect(fetched).toEqual([layered.url]));
+      expect(drawn).toEqual([0, 0]);
+    } finally {
+      ctx.mockRestore();
+      enc.mockRestore();
+      url.mockRestore();
+      click.mockRestore();
+    }
+  });
+});

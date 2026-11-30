@@ -82,6 +82,11 @@ int rc_downscale(const uint8_t* src, int w, int h, int stride, int bpp,
    *jpg is malloc'd. */
 int rc_jpeg_fit(const uint8_t* rgb, int w, int h, int max_bytes,
                 uint8_t** jpg, size_t* jpg_len, int* ow, int* oh);
+/* Straight alpha RGBA8 to RGBA8 at ow x oh (<= the source), weighting colour
+   by coverage so transparent pixels do not darken the edges. */
+int rc_downscale_rgba(const uint8_t* src, int w, int h, int stride, int ow, int oh, uint8_t* out);
+/* RGBA8 to PNG, alpha kept. *png is malloc'd. */
+int rc_png_encode(const uint8_t* rgba, int w, int h, uint8_t** png, size_t* png_len);
 
 /* ---- spool ---- */
 typedef struct rc_shot {
@@ -93,12 +98,14 @@ typedef struct rc_shot {
   int w, h;
   uint8_t* jpg;
   size_t jpg_len;
+  uint8_t* ui_png; /* optional UI layer, same size as the JPEG */
+  size_t ui_png_len;
 } rc_shot;
 #define RC_SPOOL_MAX 4
 /* path_out receives the written file path. */
 int rc_spool_write(const char* dir, const rc_shot* s, unsigned seq, char* path_out, size_t path_cap);
 /* Loads up to RC_SPOOL_MAX files oldest first; extras and unreadable files are
-   deleted. Returns the count. Caller frees jpg of each. */
+   deleted. Returns the count. Caller frees jpg and ui_png of each. */
 int rc_spool_load(const char* dir, rc_shot* shots, char paths[][400]);
 
 /* ---- built-in transport ---- */

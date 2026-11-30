@@ -116,6 +116,24 @@ static void test_image(void) {
   CHECK(o3[0] == 255);                 /* top-down: first memory row is the top */
 }
 
+static void test_ui_layer(void) {
+  /* A transparent pixel does not darken its opaque neighbour. */
+  uint8_t px[2 * 1 * 4] = {255, 0, 0, 255, 0, 0, 0, 0};
+  uint8_t o[4];
+  CHECK(rc_downscale_rgba(px, 2, 1, 8, 1, 1, o) == RCOMP_OK);
+  CHECK(o[0] == 255 && o[1] == 0 && o[3] >= 127 && o[3] <= 128);
+  uint8_t clear[4 * 4] = {0};
+  CHECK(rc_downscale_rgba(clear, 2, 2, 8, 1, 1, o) == RCOMP_OK);
+  CHECK(o[0] == 0 && o[3] == 0);
+
+  uint8_t* png = NULL;
+  size_t len = 0;
+  CHECK(rc_png_encode(px, 2, 1, &png, &len) == RCOMP_OK);
+  CHECK(len > 24 && png[0] == 0x89 && png[1] == 'P' && png[12] == 'I' && png[19] == 2 && png[23] == 1);
+  CHECK(png[25] == 6); /* colour type RGBA */
+  free(png);
+}
+
 static void test_qr(void) {
   uint8_t mod[64 * 64];
   int size = 0;
@@ -345,8 +363,25 @@ static void test_spool(void) {
   CHECK(strcmp(loaded[0].variant, "no_ui") == 0);
   CHECK(loaded[0].w == 960 && loaded[0].h == 540);
   CHECK(loaded[0].jpg_len == 300 && memcmp(loaded[0].jpg, jpg, 300) == 0);
+  CHECK(loaded[0].ui_png == NULL && loaded[0].ui_png_len == 0);
   for (int i = 0; i < n; i++) {
     free(loaded[i].jpg);
+    rc_file_remove(paths[i]);
+  }
+
+  /* Both layers travel in one file and go together. */
+  uint8_t ui[50];
+  for (int i = 0; i < 50; i++) ui[i] = (uint8_t)(i * 7);
+  s.ui_png = ui;
+  s.ui_png_len = sizeof(ui);
+  CHECK(rc_spool_write(dir, &s, 9, path, sizeof(path)) == 0);
+  n = rc_spool_load(dir, loaded, paths);
+  CHECK(n == 1);
+  CHECK(loaded[0].jpg_len == 300 && memcmp(loaded[0].jpg, jpg, 300) == 0);
+  CHECK(loaded[0].ui_png_len == 50 && memcmp(loaded[0].ui_png, ui, 50) == 0);
+  for (int i = 0; i < n; i++) {
+    free(loaded[i].jpg);
+    free(loaded[i].ui_png);
     rc_file_remove(paths[i]);
   }
   rmdir(dir);
@@ -356,6 +391,7 @@ int main(void) {
   test_json();
   test_base64();
   test_image();
+  test_ui_layer();
   test_qr();
   test_state_diff();
   test_breakdown();
