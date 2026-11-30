@@ -3,6 +3,8 @@ import { breakdownRows, statTotal, tierOf } from "../breakdown";
 import { groupStats } from "../catalogue";
 import { bandText, statBar } from "../community";
 import { formatStat } from "../format";
+import { flagReader } from "../flags";
+import { heldIds, isDone, possession } from "../equipment";
 import { t } from "../i18n";
 import type { Aggregate, GameData, Stat } from "../types";
 import { CommunityNote } from "../ui";
@@ -48,6 +50,50 @@ export function CommunityTotals({ data, agg }: { data: GameData; agg: Aggregate 
   );
 }
 
+export interface Collected {
+  done: number;
+  total: number;
+}
+
+/** Session rewards whose flag is set, of those with a flag; undefined while the game has sent no flags. */
+export function sessionRewards(data: GameData): Collected | undefined {
+  const flag = flagReader(data.state.flags);
+  const flags = (data.pack?.challenges?.entries ?? []).flatMap((e) => e.rewards.flatMap((r) => (typeof r.flag === "number" ? [r.flag] : [])));
+  if (!flags.length) return undefined;
+  const got = flags.map(flag);
+  return got.every((g) => g === undefined) ? undefined : { done: got.filter(Boolean).length, total: flags.length };
+}
+
+/** Equipment ever held, of every entry; undefined while the game reports no inventory. */
+export function equipmentFound(data: GameData): Collected | undefined {
+  const entries = data.pack?.equipment?.entries ?? [];
+  const held = heldIds(data.state);
+  if (!entries.length || !held) return undefined;
+  const seen = data.state.inventory_seen;
+  return { done: entries.filter((e) => isDone(possession(e.id, held, seen))).length, total: entries.length };
+}
+
+function CollectionStats({ data }: { data: GameData }) {
+  const rows = [
+    { id: "session_rewards", title: t("Session rewards collected"), c: sessionRewards(data) },
+    { id: "equipment_found", title: t("Equipment found"), c: equipmentFound(data) },
+  ].filter((r) => r.c);
+  if (rows.length === 0) return null;
+  return (
+    <section>
+      <h2 class="section-title">{t("Collection")}</h2>
+      <div class="grid2">
+        {rows.map((r) => (
+          <div class="card stat" key={r.id} data-testid={`collected-${r.id}`}>
+            <div class="muted small">{r.title}</div>
+            <div class="v">{`${r.c!.done} / ${r.c!.total}`}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function StatsTab({ data, agg }: { data: GameData; agg: Aggregate | null }) {
   const groups = groupStats(data.catalogue);
   if (groups.length === 0) return <div class="empty">{t("This game has not reported any stats yet.")}</div>;
@@ -80,6 +126,7 @@ export function StatsTab({ data, agg }: { data: GameData; agg: Aggregate | null 
           </div>
         </section>
       ))}
+      <CollectionStats data={data} />
     </div>
   );
 }
