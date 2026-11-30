@@ -203,7 +203,10 @@ changes on the same map the pin glides (and turns the short way round) from the
 old spot over the time since the previous update; the first show and a map change
 do not animate. The locate button centres on the player and follows each update
 until a pan, pinch, wheel or double click zoom turns it off (the button is
-highlighted while it is on, and `?locate=1` starts with it on). If the player
+highlighted while it is on, and `?locate=1` starts with it on). The button shows
+on every map while the player is on a map of the pack: from another map it opens
+the player's map already following; it is hidden when there is no location or the
+map is not in the pack. If the player
 moves to another map of the pack, the view switches with them when it was on
 their previous map or following; a map picked by hand is left alone. Field
 definitions are in spec.md, pack format. The mock serves forte, forte_inn,

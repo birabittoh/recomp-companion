@@ -150,6 +150,8 @@ function MapCanvas(props: {
   locate: boolean;
   follow: boolean;
   onFollow: (on: boolean) => void;
+  /** Player is on a mapped map other than this one; the button then jumps there. */
+  onFindElsewhere: (() => void) | null;
   destTitle: (id: string) => string | null;
   onGo: (id: string) => void;
 }) {
@@ -435,12 +437,16 @@ function MapCanvas(props: {
       <div class="map-ctl" onPointerDown={(e) => e.stopPropagation()}>
         <button class="icon-btn" aria-label={t("Zoom in")} disabled={atMax} onClick={() => zoomBy(1.6)}><Icon name="plus" /></button>
         <button class="icon-btn" aria-label={t("Zoom out")} onClick={() => zoomBy(1 / 1.6)}><Icon name="minus" /></button>
-        {pin && (
+        {(pin || props.onFindElsewhere) && (
           <button
             class={`icon-btn${props.follow ? " on" : ""}`}
             aria-label={t("Find me")}
             aria-pressed={props.follow}
             onClick={() => {
+              if (!pin) {
+                props.onFindElsewhere?.();
+                return;
+              }
               props.onFollow(true);
               set(centerOn(pin.x, pin.y, Math.max(viewRef.current.scale, fitScale(content, size) * 3), size));
             }}
@@ -543,6 +549,8 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
   const requested = params.get("map");
   const [mapId, setMapId] = useState(() => requested ?? (loc && maps.some((m) => m.id === loc.map_id) ? loc.map_id : maps[0]?.id));
   const [arrive, setArrive] = useState<string | null>(null);
+  // Set once Find me jumps maps, so a ?focus= marker does not out-rank the player framing.
+  const [dropFocus, setDropFocus] = useState(false);
   const [follow, setFollow] = useState(() => params.get("locate") === "1");
   const [hidden, setHidden] = useState<string[]>(loadHidden);
   const [spoilers, setSpoilers] = useState(loadSpoilers);
@@ -651,6 +659,17 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
       : null;
   const unmapped = loc && !maps.some((m) => m.id === loc.map_id) ? loc : null;
 
+  // Opens the player's map already following; MapCanvas remounts per map and centres on the pin at mount.
+  const findElsewhere =
+    loc && !pin && maps.some((m) => m.id === loc.map_id)
+      ? () => {
+          setArrive(null);
+          setDropFocus(true);
+          setFollow(true);
+          setMapId(loc.map_id);
+        }
+      : null;
+
   const go = async (id: string) => {
     const dest = maps.find((m) => m.id === id);
     if (!dest) return;
@@ -700,11 +719,12 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
         points={points}
         pin={pin}
         actors={shownActors}
-        focusId={params.get("focus")}
+        focusId={dropFocus ? null : params.get("focus")}
         focusKey={arrive}
         locate={params.get("locate") === "1"}
         follow={follow}
         onFollow={setFollow}
+        onFindElsewhere={findElsewhere}
         destTitle={(id) => {
           const m = maps.find((x) => x.id === id);
           return m ? (m.title ?? m.id) : null;
