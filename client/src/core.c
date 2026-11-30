@@ -2344,7 +2344,7 @@ int rcomp_set_flags(int first, const uint8_t* bits, int byte_count) {
 int rcomp_set_session_label(const char* label) {
   sess_v nv;
   ENTER(RCOMP_ERR_STATE)
-  nv.playing = G.sess.playing;
+  nv = G.sess;
   cpy(nv.label, sizeof(nv.label), label);
   if (!G.sess_set || !sess_eq(&nv, &G.sess)) {
     G.sess = nv;
