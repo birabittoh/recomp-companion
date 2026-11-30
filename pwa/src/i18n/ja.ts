@@ -238,6 +238,7 @@ const ja: Record<string, string> = {
   "Starting gear": "初期装備",
   "Character": "キャラクター",
   "Everyone": "全員",
+  "Everyone but {names}": "{names}以外の全員",
   "Held now": "現在所持",
   "Held before": "以前に所持",
   "Not held": "未所持",

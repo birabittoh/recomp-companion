@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { packUrl } from "../api";
-import { type EquipFilter, type Possession, groupEntries, groupOwners, heldIds, isDone, matchesFilter, possession } from "../equipment";
+import { type EquipFilter, type Possession, groupEntries, groupOwners, heldIds, isDone, matchesFilter, ownersText, possession } from "../equipment";
 import { flagReader } from "../flags";
 import { t } from "../i18n";
 import type { EquipmentSource, GameData } from "../types";
@@ -89,6 +89,7 @@ export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus }: { d
   const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
   if (!eq?.entries.length) return <div class="empty">{t("Nothing here.")}</div>;
   const seen = data.state.inventory_seen;
+  const roster = [...new Set(eq.entries.flatMap((e) => e.owners ?? []))];
   const maps = new Set((data.pack?.maps ?? []).map((m) => m.id));
   const groups = eq.groups.filter((g) => eq.entries.some((e) => e.group === g.id));
   const cur = groups.find((g) => g.id === group) ?? groups[0];
@@ -153,7 +154,7 @@ export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus }: { d
                   {e.icon && <img class="item-icon" src={packUrl(gameId, e.icon)} alt="" width={24} height={24} loading="lazy" />}
                   <span class="title">{e.title}</span>
                   {count && count > 1 ? <span class="counter"> x{count}</span> : null}
-                  {e.owners?.length ? <span class="muted small"> {e.owners.join(", ")}</span> : null}
+                  {e.owners?.length ? <span class="muted small"> {ownersText(e.owners, roster)}</span> : null}
                 </button>
                 {expanded &&
                   (spoilers || isDone(p) ? (

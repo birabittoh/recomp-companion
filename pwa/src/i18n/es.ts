@@ -238,6 +238,7 @@ const es: Record<string, string> = {
   "Starting gear": "Equipo inicial",
   "Character": "Personaje",
   "Everyone": "Todos",
+  "Everyone but {names}": "Todos menos {names}",
   "Held now": "Lo tienes ahora",
   "Held before": "Lo tuviste",
   "Not held": "No lo tienes",

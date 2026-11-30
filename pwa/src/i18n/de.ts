@@ -238,6 +238,7 @@ const de: Record<string, string> = {
   "Starting gear": "Startausrüstung",
   "Character": "Charakter",
   "Everyone": "Alle",
+  "Everyone but {names}": "Alle außer {names}",
   "Held now": "Aktuell im Besitz",
   "Held before": "Früher besessen",
   "Not held": "Nicht im Besitz",
