@@ -1,4 +1,6 @@
 export interface Member {
+  /** The game's character id, used for the portrait path. */
+  id?: string;
   name: string;
   level?: number;
   hp?: number;
@@ -13,9 +15,12 @@ export function partyMembers(data: unknown): Member[] | null {
   if (!Array.isArray(list) || list.length === 0) return null;
   const out: Member[] = [];
   for (const m of list) {
-    if (!isObj(m) || typeof m.name !== "string") return null;
+    if (!isObj(m)) return null;
+    const id = typeof m.id === "string" ? m.id : undefined;
+    const name = typeof m.name === "string" ? m.name : id ? id[0].toUpperCase() + id.slice(1) : null;
+    if (name === null) return null;
     const num = (v: unknown) => (typeof v === "number" ? v : undefined);
-    out.push({ name: m.name, level: num(m.level), hp: num(m.hp), hp_max: num(m.hp_max) });
+    out.push({ id, name, level: num(m.level), hp: num(m.hp), hp_max: num(m.hp_max) });
   }
   return out;
 }

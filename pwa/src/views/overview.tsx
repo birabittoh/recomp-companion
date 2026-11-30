@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { packUrl } from "../api";
 import { AskError, ask, askMessage } from "../ask";
 import { asLocation, partyMembers, partySupport } from "../party";
 import { statTotal } from "../breakdown";
@@ -6,6 +7,16 @@ import { achievementTotals, achievementViews, milestoneViews, milestoneTitle, ov
 import { formatDate, formatStat } from "../format";
 import type { GameData, Location } from "../types";
 import { Bar, Ring } from "../ui";
+
+/** Convention path assets/portraits/<id>.webp; hidden when the pack lacks the file. */
+function Portrait({ gameId, id }: { gameId: string; id?: string }) {
+  const [bad, setBad] = useState(false);
+  if (!id || bad || !/^[a-z0-9_-]+$/i.test(id)) return null;
+  return (
+    <img class="portrait" src={packUrl(gameId, `assets/portraits/${id}.webp`)} alt="" width="48" height="48"
+      loading="lazy" draggable={false} onError={() => setBad(true)} />
+  );
+}
 
 export function PartyPanel({ gameId, page = false }: { gameId: string; page?: boolean }) {
   const [data, setData] = useState<unknown>(undefined);
@@ -48,8 +59,9 @@ export function PartyPanel({ gameId, page = false }: { gameId: string; page?: bo
       {members ? (
         <div class="list">
           {members.map((m) => (
-            <div key={m.name}>
+            <div key={m.id ?? m.name}>
               <div class="row">
+                <Portrait gameId={gameId} id={m.id} />
                 <b class="grow">{m.name}</b>
                 {m.level !== undefined && <span class="counter">Lv {m.level}</span>}
                 {m.hp !== undefined && m.hp_max ? <span class="counter">{m.hp}/{m.hp_max} HP</span> : null}
