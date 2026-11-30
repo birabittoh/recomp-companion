@@ -22,6 +22,15 @@ describe("challenges", () => {
     expect(standing(entry, () => undefined)).toBeUndefined();
   });
 
+  it("leaves out the rewards already collected", () => {
+    expect(standing(entry, holding(["b"]), (n) => n === 10)).toBe("best");
+    expect(standing(entry, holding(["a"]), (n) => n === 10)).toBe("none");
+    expect(standing(entry, holding(["a"]), (n) => n === 10 || n === 11)).toBe("none");
+    expect(standing(entry, holding(["d"]), (n) => n !== 12)).toBe("best");
+    expect(standing(entry, holding(["a"]), () => true)).toBeUndefined();
+    expect(standing(entry, holding(["a"]), () => undefined)).toBe("best");
+  });
+
   it("is done once every reward flag is set", () => {
     expect(entryDone(entry, (n) => n !== 12)).toBe(false);
     expect(entryDone(entry, () => true)).toBe(true);

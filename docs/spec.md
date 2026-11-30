@@ -426,9 +426,10 @@ items the player holds (Eternal Sonata's score piece sessions).
 * A reward is named by `title` or by a `milestone`'s title, with an optional
   pack relative `icon`; `instead` is what is given when it cannot be. `flag` is set once it is collected, `tier` ranks
   the result that earns it (1 the best) and `items` are the items that earn it.
-* An entry is done when every reward flag is set. The PWA colours an entry
-  green when the player holds an item of its best tier, yellow when they hold
-  any item that earns a reward, red otherwise, and shows rewards and items
+* An entry is done when every reward flag is set. Against the rewards not yet
+  collected, the PWA colours an entry green when the player holds an item of
+  their best tier, yellow when they hold any item that earns one, red
+  otherwise, and no colour once all are collected. It shows rewards and items
   only with spoilers on, greying the items not held.
 * `variants` may sit on an entry, a marker and a reward; the server returns
   the block for the effective variant as `pack.challenges`.

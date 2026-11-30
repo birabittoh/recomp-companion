@@ -14,13 +14,15 @@ export type Standing = "none" | "some" | "best";
 type Held = (milestone: string) => boolean | undefined;
 type Flag = (n: number) => boolean | undefined;
 
-/** How the held items do against an entry; undefined while the game has not reported them. */
-export function standing(e: ChallengeEntry, held: Held): Standing | undefined {
-  if (!e.rewards.length) return undefined;
-  const best = Math.min(...e.rewards.map((r) => r.tier));
+/** How the held items do against the rewards still to collect; undefined
+ *  while the game has not reported them or when nothing is left. */
+export function standing(e: ChallengeEntry, held: Held, flag: Flag = () => undefined): Standing | undefined {
+  const open = e.rewards.filter((r) => typeof r.flag !== "number" || flag(r.flag) !== true);
+  if (!open.length) return undefined;
+  const best = Math.min(...open.map((r) => r.tier));
   let known = false;
   let some = false;
-  for (const r of e.rewards)
+  for (const r of open)
     for (const id of r.items) {
       const h = held(id);
       if (h === undefined) continue;
@@ -102,7 +104,7 @@ export function ChallengesView({ data, gameId, spoilers, onSpoilers }: { data: G
   const held: Held = (id) => (ch.held && typeof ch.held[id] === "number" ? flag(ch.held[id]) : undefined);
   const titleOf = (id: string) => titles.get(id) ?? id;
   const maps = new Set((data.pack?.maps ?? []).map((m) => m.id));
-  const rows = ch.entries.map((e) => ({ e, done: entryDone(e, flag), p: entryProgress(e, flag), s: standing(e, held) }));
+  const rows = ch.entries.map((e) => ({ e, done: entryDone(e, flag), p: entryProgress(e, flag), s: standing(e, held, flag) }));
   const shown = rows.filter((r) => filter === "all" || r.p === filter);
   const count = (p: Progress) => rows.filter((r) => r.p === p).length;
   const label: Record<Filter, () => string> = {
