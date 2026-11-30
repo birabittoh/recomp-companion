@@ -61,7 +61,6 @@ function Dot({ s }: { s: Standing }) {
 type Reward = ChallengeEntry["rewards"][number];
 
 function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref, gearHref }: { e: ChallengeEntry; ch: Challenges; flag: Flag; held: Held; titleOf: (id: string) => string; gameId: string; pieceHref: (id: string) => string | undefined; gearHref: (e: ChallengeEntry, r: Reward) => string | undefined }) {
-  const best = Math.min(...e.rewards.map((r) => r.tier));
   const rewards = [...e.rewards].sort((a, b) => a.tier - b.tier);
   return (
     <div class="rewards">
@@ -82,7 +81,6 @@ function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref, gearHref }: { 
                 return (
                   <span class="grow">
                     {href ? <a class="equip-link" href={href}>{body}</a> : body}
-                    {r.tier === best && <span class="badge">{t("Best result")}</span>}
                   </span>
                 );
               })()}

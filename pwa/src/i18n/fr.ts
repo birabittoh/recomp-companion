@@ -223,7 +223,6 @@ const fr: Record<string, string> = {
   "You": "Vous",
   "Zoom in": "Zoom avant",
   "Zoom out": "Zoom arrière",
-  "Best result": "Meilleur résultat",
   "Challenges": "Défis",
   "Earned with": "Obtenu avec",
   "You hold nothing that earns a reward here": "Vous n'avez rien qui rapporte une récompense ici",
