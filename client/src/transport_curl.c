@@ -1,4 +1,5 @@
 #include <curl/curl.h>
+#include <pthread.h>
 #include <stdlib.h>
 
 #include "internal.h"
@@ -9,20 +10,17 @@ static size_t on_write(char* p, size_t sz, size_t n, void* user) {
   return ((rc_buf*)user)->oom ? 0 : sz * n;
 }
 
-int rc_builtin_post(void* user, const char* url, const char* body, size_t len, char** out_body, size_t* out_len) {
-  (void)user;
-  static volatile int inited = 0;
-  if (!inited) { /* only the worker thread posts, so this is not racy in practice */
-    curl_global_init(CURL_GLOBAL_DEFAULT);
-    inited = 1;
-  }
+static pthread_once_t once = PTHREAD_ONCE_INIT;
+static void global_init(void) { curl_global_init(CURL_GLOBAL_DEFAULT); }
+
+int rc_builtin_post_ms(const char* url, const char* body, size_t len, int ms, char** out_body, size_t* out_len) {
+  pthread_once(&once, global_init); /* the worker and the live thread both post */
   CURL* c = curl_easy_init();
   if (!c) return 0;
   rc_buf resp;
   rc_buf_init(&resp);
   struct curl_slist* hdr = curl_slist_append(NULL, "Content-Type: application/json");
   long status = 0;
-  int ms = rc_builtin_timeout_ms();
   curl_easy_setopt(c, CURLOPT_URL, url);
   curl_easy_setopt(c, CURLOPT_POST, 1L);
   curl_easy_setopt(c, CURLOPT_POSTFIELDS, body);

@@ -161,6 +161,17 @@ snapshot callbacks.
   30 s normally and 3 s while a PWA is viewing the game or a request is waiting
   (`live: true`), so an unwatched game costs almost nothing. `sync` also accepts
   `responses` and returns `requests`, `live` and `next_ping_in`.
+* Live location: `POST /api/v1/device/live` and the WebSocket
+  `GET /api/v1/games/:id/live` (spec 3.8). The upgrade is handled in `src/ws.ts`
+  (`attachLive(server, ctx)`, called from `main.ts`, built on the `ws` package in
+  `noServer` mode); it checks the session cookie, the origin and game ownership
+  itself. Open sockets register a send function in `ctx.live` under
+  `user:game`; the live POST patches only `$.location` of the device state with
+  `json_set` and fans out. `watching` is true while `ctx.live` has a socket for
+  the game or the game was fetched over REST in the last 8 s, and rides on ping
+  and sync replies. Behind nginx the location needs the usual upgrade headers
+  (`Upgrade`, `Connection`) and a read timeout above 25 s; SWAG's proxy.conf
+  already has both.
 * Presence: `GET /api/v1/games/:id` has `presence: {online, playing, last_seen}`
   and the games list has `online` and `playing`. `online` means a device
   contacted the server in the last 90 s; `playing` also needs `playing: true`.

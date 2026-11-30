@@ -4,7 +4,7 @@ import {
   type Ctx, type DeviceRow, authDevice, clientIp, defsFor, mergedState, readJson, loadBase, nowS, publicUser, removeDevice, saveBase, type UserRow,
 } from "./ctx.js";
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
-import { emptyState, mergeCatalogue, publicState, splitKey, type AS, type Defs, type MS, type StateDoc } from "./state.js";
+import { emptyState, mergeCatalogue, publicState, splitKey, type AS, type Defs, type Loc, type MS, type StateDoc } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { pendingFor, storeResponses } from "./live.js";
 import type { Entry, Pack } from "./packs.js";
@@ -157,15 +157,7 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
   }
   if (v.location === null) delete out.location;
   else if (v.location !== undefined) {
-    const l = v.location;
-    if (!isObj(l) || typeof l.map_id !== "string") throw new HttpError(400, "bad_request");
-    // An empty map_id is a label-only location; coordinates are then irrelevant.
-    const labelOnly = l.map_id === "";
-    if (!labelOnly && (typeof l.x !== "number" || typeof l.y !== "number")) throw new HttpError(400, "bad_request");
-    // Radians; direction (sin h, cos h) in the location's own x/y space.
-    if (l.heading !== undefined && (typeof l.heading !== "number" || !Number.isFinite(l.heading))) throw new HttpError(400, "bad_request");
-    const heading = labelOnly ? undefined : (l.heading as number | undefined);
-    out.location = { map_id: l.map_id.slice(0, 64), x: labelOnly ? 0 : (l.x as number), y: labelOnly ? 0 : (l.y as number), ...(heading !== undefined ? { heading } : {}), t, ...(typeof l.label === "string" ? { label: l.label.slice(0, 128) } : {}) };
+    out.location = parseLocation(v.location, t);
   }
   if (v.session === null) delete out.session;
   else if (v.session !== undefined) {
@@ -174,6 +166,17 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
     out.session = { playing: s.playing === true, t, ...(typeof s.label === "string" ? { label: s.label.slice(0, 128) } : {}) };
   }
   return { doc: out, ignored, touched };
+}
+
+/** Validates a location from a device; an empty map_id is a label-only location with no coordinates. */
+export function parseLocation(l: unknown, t: number): Loc {
+  if (!isObj(l) || typeof l.map_id !== "string") throw new HttpError(400, "bad_request");
+  const labelOnly = l.map_id === "";
+  if (!labelOnly && (typeof l.x !== "number" || typeof l.y !== "number" || !Number.isFinite(l.x) || !Number.isFinite(l.y))) throw new HttpError(400, "bad_request");
+  // Radians; direction (sin h, cos h) in the location's own x/y space.
+  if (l.heading !== undefined && (typeof l.heading !== "number" || !Number.isFinite(l.heading))) throw new HttpError(400, "bad_request");
+  const heading = labelOnly ? undefined : (l.heading as number | undefined);
+  return { map_id: l.map_id.slice(0, 64), x: labelOnly ? 0 : (l.x as number), y: labelOnly ? 0 : (l.y as number), ...(heading !== undefined ? { heading } : {}), t, ...(typeof l.label === "string" ? { label: l.label.slice(0, 128) } : {}) };
 }
 
 function cloneBreakdowns(b: StateDoc["breakdowns"]): StateDoc["breakdowns"] {

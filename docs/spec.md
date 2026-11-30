@@ -194,6 +194,29 @@ the value from the most recently synced device.
 * Backoff: failed pings wait 15 s doubling to 5 min on their own counter; a 4xx
   other than 401 or 429 discards the responses it carried. 401 unpairs.
 * The screenshot upload (3.4) may carry `"variant"` (`^[a-z0-9_-]{1,16}$`).
+* Replies from ping and sync also carry `watching: bool`: a PWA socket is open
+  for this game (or a viewer fetched it in the last 8 s). It tells the game
+  whether to stream the live location below.
+
+### 3.8 Live location
+
+* `POST /api/v1/device/live` `{ device_token, map_id, x, y, heading?, label? }`
+  stores the location like a sync `location` (same validation, `t` is the
+  server time) and pushes it to the sockets. Reply `{ ok, watching }`. Limited
+  to 20 requests per second per device (429). The client sends it at most 10
+  times a second, one request at a time, only while `watching`, and stops when a
+  reply says `watching: false` or a request fails (backoff 1, 2, 5, 10, 30 s,
+  resumed by the next ping or sync that says `watching`). Sync keeps persisting
+  the location as before.
+* `GET /api/v1/games/:game_id/live` upgrades to a WebSocket. It needs the same
+  session cookie as the REST API (401 otherwise, 404 for a game the user does
+  not have) and an `Origin` equal to the public URL when the browser sends one
+  (403). At most 8 sockets per user and game. Server to browser only; text
+  frames, JSON: `{"type":"location","location":{map_id,x,y,heading?,label?,updated_at}}`,
+  sent once on connect (`location` is `null` when unknown) and then for every
+  live POST. The server pings every 25 s and drops a socket that does not
+  answer. The PWA keeps polling `GET /games/:id` as the fallback, and a poll
+  never replaces a socket location with an older `updated_at`.
 
 ## 4. Game pack format (`packs/<game_id>/pack.json`)
 

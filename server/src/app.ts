@@ -51,6 +51,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
     secret: resolveSecret(cfg),
     log,
     watch: new Map(),
+    live: new Map(),
   };
 
   // SVGs from packs are only ever shown via <img>; sandbox them if opened directly.
@@ -71,7 +72,8 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
-        connectSrc: ["'self'"],
+        // Older Safari does not count same origin ws(s) under 'self'.
+        connectSrc: ["'self'", cfg.publicUrl.replace(/^http/, "ws")],
         manifestSrc: ["'self'"],
         workerSrc: ["'self'"],
         objectSrc: ["'none'"],

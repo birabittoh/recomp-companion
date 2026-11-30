@@ -26,6 +26,8 @@ export interface Ctx {
   log: (level: "info" | "warn" | "error", msg: string) => void;
   /** user:game -> last time a PWA viewed it (ms); makes devices ping faster. */
   watch: Map<string, number>;
+  /** user:game -> open live sockets (as send functions); non empty means a viewer is watching live. */
+  live: Map<string, Set<(msg: string) => void>>;
 }
 
 export const nowS = (c: Ctx): number => Math.floor(c.now() / 1000);
@@ -87,15 +89,18 @@ export async function endSession(c: Ctx, h: Context): Promise<void> {
   clearCookie(h, SESSION_COOKIE);
 }
 
-export async function requireUser(c: Ctx, h: Context): Promise<UserRow> {
-  const sid = await getSignedCookie(h, c.secret, SESSION_COOKIE);
-  const u = sid
+export function userBySid(c: Ctx, sid: string | false | undefined | null): UserRow | undefined {
+  return sid
     ? (c.db
         .prepare(
           "SELECT u.id, u.name, u.avatar_url FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ? AND s.expires_at > ?",
         )
         .get(sha256Hex(sid), nowS(c)) as UserRow | undefined)
     : undefined;
+}
+
+export async function requireUser(c: Ctx, h: Context): Promise<UserRow> {
+  const u = userBySid(c, await getSignedCookie(h, c.secret, SESSION_COOKIE));
   if (!u) throw new HttpError(401, "unauthorized");
   return u;
 }

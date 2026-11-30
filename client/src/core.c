@@ -31,6 +31,8 @@
 #define RC_MAX_BD_KEYS 1000
 #define RC_FETCH_CAT 1
 #define RC_FETCH_STATE 2
+#define RC_LIVE_TIMEOUT_MS 3000
+#define RC_LIVE_MIN_GAP_MS 100
 
 /* ---- small helpers ---- */
 
@@ -766,6 +768,177 @@ static int64_t backoff_ms_for(int fails) {
 
 static int64_t backoff_ms(void) { return backoff_ms_for(G.fail); }
 
+/* ---- live location stream ----
+ * Its own thread, mutex and sample slot, so the game thread never waits on
+ * the network or on the sync worker: a setter copies the newest sample under
+ * LMU (no I/O under it) and the thread coalesces to it. Lock order is MU then
+ * LMU; the live thread never takes MU. The state is static (not in G) so a
+ * thread left behind by a slow shutdown never touches freed memory. */
+static rc_mutex LMU = RC_MUTEX_INIT;
+static rc_cond LCV = RC_COND_INIT;
+typedef int (*live_post_fn)(void*, const char*, const char*, size_t, int, char**, size_t*);
+static struct {
+  int running, stop; /* thread alive / asked to exit */
+  int calling;       /* inside the transport, which may use host state */
+  int watching, have, fail;
+  int64_t next_at;
+  loc_v loc;
+  char url[420], token[96];
+  rcomp_transport tp;
+  live_post_fn timed;
+  void (*abort_fn)(void*);
+} LV;
+
+static const int LIVE_BACKOFF_MS[] = {1000, 2000, 5000, 10000, 30000};
+
+static void live_build(const loc_v* l, const char* token, rc_buf* b) {
+  rc_buf_puts(b, "{\"device_token\":");
+  rc_buf_json_str(b, token);
+  rc_buf_puts(b, ",\"map_id\":");
+  rc_buf_json_str(b, l->map_id);
+  rc_buf_puts(b, ",\"x\":");
+  rc_buf_json_f64(b, l->x);
+  rc_buf_puts(b, ",\"y\":");
+  rc_buf_json_f64(b, l->y);
+  if (l->has_heading) {
+    rc_buf_puts(b, ",\"heading\":");
+    rc_buf_json_f64(b, l->heading);
+  }
+  rc_buf_puts(b, ",\"label\":");
+  rc_buf_json_str(b, l->label);
+  rc_buf_putc(b, '}');
+}
+
+static void live_thread(void* arg) {
+  (void)arg;
+  rc_lock(&LMU);
+  while (!LV.stop) {
+    int64_t now = rc_mono_ms();
+    if (!(LV.watching && LV.token[0] && LV.have) || now < LV.next_at) {
+      int w = (LV.watching && LV.have && LV.next_at > now) ? (int)(LV.next_at - now) : 500;
+      rc_cond_wait_ms(&LCV, &LMU, w < 1 ? 1 : w > 500 ? 500 : w);
+      continue;
+    }
+    {
+      loc_v l = LV.loc;
+      rcomp_transport tp = LV.tp;
+      live_post_fn timed = LV.timed;
+      char url[440], token[96];
+      rc_buf b;
+      char* out = NULL;
+      size_t olen = 0;
+      int status, watching = 0, ok;
+      LV.have = 0;
+      LV.calling = 1;
+      snprintf(url, sizeof(url), "%s/api/v1/device/live", LV.url);
+      snprintf(token, sizeof(token), "%s", LV.token);
+      rc_buf_init(&b);
+      live_build(&l, token, &b);
+      rc_unlock(&LMU);
+      if (timed) status = timed(tp.user, url, b.p, b.len, RC_LIVE_TIMEOUT_MS, &out, &olen);
+      else if (tp.post_json == rc_builtin_post) status = rc_builtin_post_ms(url, b.p, b.len, RC_LIVE_TIMEOUT_MS, &out, &olen);
+      else status = tp.post_json(tp.user, url, b.p, b.len, &out, &olen);
+      ok = status >= 200 && status < 300;
+      if (ok && out && olen) {
+        rj* j = rj_parse(out, olen);
+        ok = rj_bool(j, "ok", 1);
+        watching = rj_bool(j, "watching", 0);
+        rj_free(j);
+      }
+      if (out) {
+        if (tp.free_body) tp.free_body(tp.user, out);
+        else free(out);
+      }
+      rc_buf_free(&b);
+      rc_lock(&LMU);
+      LV.calling = 0;
+      rc_cond_broadcast(&LCV);
+      now = rc_mono_ms();
+      if (ok) {
+        LV.fail = 0;
+        LV.next_at = now + RC_LIVE_MIN_GAP_MS;
+        LV.watching = watching && LV.watching;
+      } else {
+        int n = LV.fail++;
+        LV.next_at = now + LIVE_BACKOFF_MS[n > 4 ? 4 : n];
+        LV.watching = 0; /* resumes when a ping or sync says so again */
+      }
+    }
+  }
+  LV.running = 0;
+  rc_cond_broadcast(&LCV);
+  rc_unlock(&LMU);
+}
+
+/* MU held. Mirrors the token and the server's watching hint into LV. */
+static void live_refresh_locked(int watching) {
+  rc_lock(&LMU);
+  if (strcmp(LV.token, G.token) != 0) {
+    snprintf(LV.token, sizeof(LV.token), "%s", G.token);
+    LV.fail = 0;
+    LV.next_at = 0;
+  }
+  if (watching && !LV.watching && G.loc_set) { /* first sample right away */
+    LV.loc = G.loc;
+    LV.have = 1;
+  }
+  LV.watching = watching && G.token[0];
+  if (LV.watching) rc_cond_broadcast(&LCV);
+  rc_unlock(&LMU);
+}
+
+/* MU held, called by the location setters. */
+static void live_push_locked(const loc_v* l) {
+  rc_lock(&LMU);
+  LV.loc = *l;
+  LV.have = 1;
+  if (LV.watching) rc_cond_broadcast(&LCV);
+  rc_unlock(&LMU);
+}
+
+/* MU held. Starts the thread, or revives one a slow shutdown left running. */
+static void live_start_locked(const rcomp_config* c, const rcomp_transport* tp) {
+  rc_thread th;
+  int ext = c->struct_size >= offsetof(rcomp_config, abort_live) + sizeof(c->abort_live);
+  rc_lock(&LMU);
+  LV.stop = 0;
+  LV.watching = LV.have = LV.fail = 0;
+  LV.next_at = 0;
+  LV.token[0] = 0;
+  snprintf(LV.url, sizeof(LV.url), "%s", G.server_url);
+  LV.tp = *tp;
+  LV.timed = ext ? c->post_json_timed : NULL;
+  LV.abort_fn = ext ? c->abort_live : NULL;
+  if (!LV.running) {
+    LV.running = 1;
+    if (rc_thread_start(&th, live_thread, NULL) == 0) rc_thread_detach(&th);
+    else LV.running = 0; /* no live stream; sync still works */
+  }
+  rc_unlock(&LMU);
+}
+
+/* No lock held. Cancels the call in flight and waits for it to leave the
+ * transport, since the host may free it after shutdown. The abort is sticky,
+ * so this is normally quick; the timeout bounds it otherwise. */
+static void live_stop(void) {
+  void (*ab)(void*);
+  void* user;
+  rc_lock(&LMU);
+  LV.stop = 1;
+  LV.watching = 0;
+  ab = LV.abort_fn;
+  user = LV.tp.user;
+  rc_cond_broadcast(&LCV);
+  rc_unlock(&LMU);
+  if (ab) ab(user);
+  rc_lock(&LMU);
+  {
+    int64_t deadline = rc_mono_ms() + RC_LIVE_TIMEOUT_MS + 500;
+    while (LV.calling && rc_mono_ms() < deadline) rc_cond_wait_ms(&LCV, &LMU, 20);
+  }
+  rc_unlock(&LMU);
+}
+
 /* ---- presence, requests and responses (lock held unless noted) ---- */
 
 static int shot_gap_ms(int kind) { return kind == RCOMP_SHOT_AUTO ? 30000 : 5000; }
@@ -991,6 +1164,7 @@ static void process_live(const rj* json) {
   /* Watched: let a delta sync follow at the fast cadence too. */
   if (G.live && G.fail == 0 && G.last_sync_mono && G.next_sync_at > G.last_sync_mono + G.next_ping_ms)
     G.next_sync_at = G.last_sync_mono + G.next_ping_ms;
+  live_refresh_locked(rj_bool(json, "watching", 0));
   if (reqs && reqs->t == RJ_ARR)
     for (size_t i = 0; i < reqs->n && !G.stopping; i++) dispatch_request(&reqs->kids[i]);
 }
@@ -999,6 +1173,7 @@ static void drop_token_locked(const char* why) {
   G.token[0] = 0;
   G.user_name[0] = 0;
   G.live = 0;
+  live_refresh_locked(0);
   free(G.st_json);
   G.st_json = NULL;
   G.st_len = 0;
@@ -1553,6 +1728,9 @@ static void worker_main(void* arg) {
 int rcomp_abi_version(void) { return RCOMP_ABI_VERSION; }
 int rcomp_abi_minor(void) { return RCOMP_ABI_MINOR; }
 const rcomp_transport* rcomp_builtin_transport(void) { return rc_builtin_transport(); }
+int rcomp_builtin_post_timed(const char* url, const char* body, size_t len, int timeout_ms, char** out_body, size_t* out_len) {
+  return rc_builtin_post_ms(url, body, len, timeout_ms, out_body, out_len);
+}
 
 int rcomp_init(const rcomp_config* cfg) {
   rcomp_config c;
@@ -1647,12 +1825,14 @@ int rcomp_init(const rcomp_config* cfg) {
     rc_unlock(&MU);
     return RCOMP_ERR_STATE;
   }
+  live_start_locked(&c, tp);
   rc_unlock(&MU);
   return RCOMP_OK;
 }
 
 void rcomp_shutdown(void) {
   rc_thread th;
+  live_stop();
   rc_lock(&MU);
   if (!G.inited || G.stopping) {
     rc_unlock(&MU);
@@ -1742,6 +1922,7 @@ int rcomp_unpair(void) {
   G.token[0] = 0;
   G.user_name[0] = 0;
   G.live = 0;
+  live_refresh_locked(0);
   free(G.st_json);
   G.st_json = NULL;
   G.st_len = 0;
@@ -1997,6 +2178,7 @@ static int set_location_impl(const char* map_id, double x, double y, int has_hea
     G.loc = nv;
     G.loc_set = 1;
     G.dirty = 1;
+    live_push_locked(&nv);
   }
   rc_unlock(&MU);
   return RCOMP_OK;

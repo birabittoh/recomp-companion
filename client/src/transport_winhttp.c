@@ -10,8 +10,7 @@
 #endif
 
 
-int rc_builtin_post(void* user, const char* url, const char* body, size_t len, char** out_body, size_t* out_len) {
-  (void)user;
+int rc_builtin_post_ms(const char* url, const char* body, size_t len, int ms, char** out_body, size_t* out_len) {
   int status = 0;
   int n = MultiByteToWideChar(CP_UTF8, 0, url, -1, NULL, 0);
   wchar_t* wurl = n > 0 ? (wchar_t*)malloc((size_t)n * sizeof(wchar_t)) : NULL;
@@ -29,7 +28,6 @@ int rc_builtin_post(void* user, const char* url, const char* body, size_t len, c
   HINTERNET ses = NULL, con = NULL, req = NULL;
   rc_buf resp;
   rc_buf_init(&resp);
-  int ms = rc_builtin_timeout_ms();
 
   if (!WinHttpCrackUrl(wurl, 0, 0, &uc)) goto out;
   ses = WinHttpOpen(L"rcomp/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,

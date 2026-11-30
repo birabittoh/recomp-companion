@@ -3,6 +3,7 @@ import { ApiError, api, isNetworkError } from "../api";
 import { cacheGet, cacheSet } from "../cache";
 import { loadAggregate } from "../community";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
+import { openLive } from "../livesock";
 import { applyTheme } from "../theme";
 import type { Aggregate, GameData, Location, User } from "../types";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
@@ -39,6 +40,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
   const unauthorized = useRef(onUnauthorized);
   unauthorized.current = onUnauthorized;
   const onlineRef = useRef(false);
+  const sockLoc = useRef<{ gameId: string; loc: Location } | null>(null);
   const route = LEGACY_ROUTE[tab ?? ""] ?? tab ?? "";
   const [agg, setAgg] = useState<Aggregate | null>(null);
   const wantsAgg = ["goals", "trophies", "stats", "community"].includes(route);
@@ -57,6 +59,9 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
   const load = useCallback(async () => {
     try {
       const d = await api.game(gameId);
+      // A socket sample at least as new as the polled one stays.
+      const sock = sockLoc.current;
+      if (sock && sock.gameId === gameId && (sock.loc.updated_at ?? 0) >= (d.state.location?.updated_at ?? 0)) d.state.location = sock.loc;
       setData(d);
       setAt(cacheSet(key, d));
       setStale(false);
@@ -77,6 +82,15 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
     // 5 s while the game is online, 60 s otherwise; paused while the page is hidden.
     return startPolling(load, () => (onlineRef.current ? LIVE_MS : IDLE_MS));
   }, [load, key]);
+
+  // The socket carries the location the moment the game sends it; the poll above stays as fallback.
+  useEffect(() => {
+    sockLoc.current = null;
+    return openLive(gameId, (loc) => {
+      sockLoc.current = { gameId, loc };
+      setData((d) => (d ? { ...d, state: { ...d.state, location: loc } } : d));
+    });
+  }, [gameId]);
 
   onlineRef.current = !!data?.presence?.online && !stale;
 

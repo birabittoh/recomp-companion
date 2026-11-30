@@ -3,8 +3,7 @@ import { packUrl } from "../api";
 import { milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
 import type { GameData, GameMap, Marker } from "../types";
-import { nextTrack, pinAngle } from "../pin";
-import type { Track } from "../pin";
+import { PinAnimator, pinAngle } from "../pin";
 import { MAX_SCALE, centerOn, clampView, fitScale, zoomAt } from "../viewport";
 import type { Size, View } from "../viewport";
 
@@ -26,14 +25,6 @@ interface Pin {
   /** Degrees clockwise from up; null draws a plain dot. */
   angle: number | null;
   label?: string;
-}
-
-// Animation state for the pin: moves glide from the old spot to the new one. Only
-// changes of the pin itself advance it, so pans and zooms leave it alone.
-function usePinTrack(pin: Pin | null): Track | null {
-  const ref = useRef<Track | null>(null);
-  ref.current = pin ? nextTrack(ref.current, pin.x, pin.y, pin.angle, performance.now()) : null;
-  return ref.current;
 }
 
 const KINDS: Record<string, { label: string; one: string; icon: string }> = {
@@ -114,14 +105,65 @@ function MapCanvas(props: {
   const [dragging, setDragging] = useState(false);
   const [sel, setSel] = useState<Pt | null>(null);
   const viewRef = useRef(view);
-  viewRef.current = view;
   const sizeRef = useRef(size);
   sizeRef.current = size;
-  const track = usePinTrack(pin);
-  // Layer glide while following, so the view moves in step with the pin.
-  const [glide, setGlide] = useState(0);
   const followAtMount = useRef(props.follow);
-  const set = (v: View) => setView(clampView(v, content, sizeRef.current));
+  // The layer transform and the pin are driven per animation frame, outside Preact's
+  // render, so follow mode moves the view in the same frame as the pin.
+  const layerEl = useRef<HTMLDivElement>(null);
+  const pinEl = useRef<HTMLDivElement>(null);
+  const arrowEl = useRef<SVGSVGElement>(null);
+  const anim = useRef<PinAnimator | null>(null);
+  const raf = useRef(0);
+  const followRef = useRef(props.follow);
+  followRef.current = props.follow;
+  const apply = (v: View) => {
+    viewRef.current = v;
+    const el = layerEl.current;
+    if (!el) return;
+    el.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.scale})`;
+    el.style.setProperty("--inv", String(1 / v.scale));
+  };
+  const commit = (v: View) => {
+    apply(v);
+    setView(v);
+  };
+  const set = (v: View) => commit(clampView(v, content, sizeRef.current));
+  // Draws the pin at its smoothed pose and, when following, centres the view on it. True when at rest.
+  const paint = (now: number): boolean => {
+    const a = anim.current;
+    const el = pinEl.current;
+    if (!a || !el) return true;
+    const p = a.at(now);
+    el.style.left = `${p.x}px`;
+    el.style.top = `${p.y}px`;
+    if (p.a !== null && arrowEl.current) arrowEl.current.style.transform = `rotate(${p.a}deg)`;
+    const sz = sizeRef.current;
+    if (followRef.current && sz.w) apply(clampView(centerOn(p.x, p.y, viewRef.current.scale, sz), content, sz));
+    return a.settled(now);
+  };
+  const loop = () => {
+    raf.current = 0;
+    if (!paint(performance.now())) raf.current = requestAnimationFrame(loop);
+  };
+  const kick = () => {
+    if (!raf.current) raf.current = requestAnimationFrame(loop);
+  };
+  useLayoutEffect(() => {
+    apply(viewRef.current);
+    return () => cancelAnimationFrame(raf.current);
+  }, []);
+  useLayoutEffect(() => {
+    if (!pin) {
+      anim.current = null;
+      return;
+    }
+    anim.current ??= new PinAnimator(0.25 * Math.max(map.width, map.height));
+    const now = performance.now();
+    anim.current.push(pin.x, pin.y, pin.angle, now);
+    paint(now);
+    kick();
+  }, [pin?.x, pin?.y, pin?.angle]);
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -146,18 +188,19 @@ function MapCanvas(props: {
     const fit = fitScale(content, size);
     const target = wanted ?? (props.focusId ? points.find((p) => p.focusId === props.focusId) : (props.locate || followAtMount.current) && pin ? pin : null);
     if (target) {
-      setView(clampView(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), content, size));
+      commit(clampView(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), content, size));
       if ("title" in target) setSel(target as Pt);
-    } else setView(clampView({ x: 0, y: 0, scale: fit }, content, size));
+    } else commit(clampView({ x: 0, y: 0, scale: fit }, content, size));
   }, [size.w, size.h, map.id, props.focusId, props.locate, props.focusKey, points]);
 
-  // Follow mode: keep the player centred on every update. The functional update
-  // composes with a framing set in the same pass.
+  // Follow mode: the frame loop keeps the player centred. Entering, resizing and
+  // leaving resync the loop and the committed view state.
   useEffect(() => {
-    if (!props.follow || !track || !size.w) return;
-    setGlide(track.ms);
-    setView((v) => clampView(centerOn(track.x, track.y, v.scale, size), content, size));
-  }, [props.follow, track?.x, track?.y, size.w, size.h]);
+    if (props.follow) {
+      paint(performance.now());
+      kick();
+    } else setView(viewRef.current);
+  }, [props.follow, size.w, size.h]);
 
   // Gestures: one pointer pans, two pinch; wheel and double click zoom.
   const ptrs = useRef(new Map<number, { x: number; y: number }>());
@@ -226,10 +269,8 @@ function MapCanvas(props: {
 
   // Zooming about the centre keeps a followed player centred, so follow stays on.
   const zoomBy = (f: number) => {
-    setGlide(0);
-    set(zoomAt(view, f, size.w / 2, size.h / 2));
+    set(zoomAt(viewRef.current, f, size.w / 2, size.h / 2));
   };
-  const inv = 1 / view.scale;
   const atMax = view.scale >= MAX_SCALE - 0.01;
   const selDest = sel?.dest ? props.destTitle(sel.dest) : null;
 
@@ -244,7 +285,7 @@ function MapCanvas(props: {
       onDblClick={(e) => {
         const p = local(e);
         props.onFollow(false);
-        set(zoomAt(view, 2, p.x, p.y));
+        set(zoomAt(viewRef.current, 2, p.x, p.y));
       }}
       onClick={(e) => {
         if (gesture.current.moved) return;
@@ -253,12 +294,10 @@ function MapCanvas(props: {
     >
       <div
         class="map-layer"
+        ref={layerEl}
         style={{
           width: `${map.width}px`,
           height: `${map.height}px`,
-          transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-          transition: props.follow && glide > 0 && !dragging ? `transform ${glide}ms linear` : "none",
-          ["--inv" as string]: inv,
         }}
       >
         <img src={props.src} width={map.width} height={map.height} alt={map.title ?? map.id} draggable={false} />
@@ -276,18 +315,13 @@ function MapCanvas(props: {
             {p.kind && <Icon name={kindInfo(p.kind).icon} />}
           </button>
         ))}
-        {track && (
-          <div
-            class="pin"
-            style={{ left: `${track.x}px`, top: `${track.y}px`, transition: track.ms ? `left ${track.ms}ms linear, top ${track.ms}ms linear` : "none" }}
-            role="img"
-            aria-label="You are here"
-          >
+        {pin && (
+          <div class="pin" ref={pinEl} role="img" aria-label="You are here">
             <i class="pin-aura" />
-            {track.a === null ? (
+            {pin.angle === null ? (
               <i class="pin-dot" />
             ) : (
-              <svg class="pin-arrow" viewBox="0 0 24 24" style={{ transform: `rotate(${track.a}deg)`, transition: track.ms ? `transform ${track.ms}ms linear` : "none" }}>
+              <svg class="pin-arrow" ref={arrowEl} viewBox="0 0 24 24">
                 <path d="M12 2.5 L20.5 21.5 H3.5 Z" />
               </svg>
             )}
@@ -303,9 +337,8 @@ function MapCanvas(props: {
             aria-label="Find me"
             aria-pressed={props.follow}
             onClick={() => {
-              setGlide(0);
               props.onFollow(true);
-              set(centerOn(pin.x, pin.y, Math.max(view.scale, fitScale(content, size) * 3), size));
+              set(centerOn(pin.x, pin.y, Math.max(viewRef.current.scale, fitScale(content, size) * 3), size));
             }}
           >
             <Icon name="locate" />
@@ -445,7 +478,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
       }
     }
     return out;
-  }, [map, data, fetched]);
+  }, [map, data.catalogue, data.state.milestones, fetched]);
 
   const kinds = useMemo(() => {
     const n = new Map<string, number>();

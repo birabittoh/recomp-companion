@@ -16,27 +16,74 @@ export function unwrapAngle(prev: number, next: number): number {
   return next - 360 * Math.round((next - prev) / 360);
 }
 
-export interface Track {
+/** The pin is drawn this far behind the newest sample so there is always a next one to move towards. */
+export const RENDER_DELAY_MS = 150;
+/** A move never takes longer than this, however far apart the samples arrived. */
+export const MAX_SPAN_MS = 6000;
+
+interface Sample {
   x: number;
   y: number;
   /** Cumulative degrees, or null when there is no heading. */
   a: number | null;
-  /** Transition length for the move that produced this value; 0 on first show. */
-  ms: number;
-  at: number;
+  /** Arrival time in ms. */
+  t: number;
 }
 
-export const MIN_GLIDE_MS = 250;
-export const MAX_GLIDE_MS = 6000;
+export interface Pose {
+  x: number;
+  y: number;
+  a: number | null;
+}
 
 /**
- * Next animation state for a pin. Moves glide over the time since the previous
- * update (so a steady stream looks continuous); the first value does not animate.
+ * Smooths a stream of location samples. The pin shows the position RENDER_DELAY_MS
+ * ago, linearly interpolated between the two samples around that time, so a steady
+ * 10 Hz stream is continuous and a 3 s poll glides like before. A jump farther
+ * than `jump` (a teleport) snaps. Headings take the short way round.
  */
-export function nextTrack(prev: Track | null, x: number, y: number, angle: number | null, now: number): Track {
-  if (!prev) return { x, y, a: angle, ms: 0, at: now };
-  if (prev.x === x && prev.y === y && (angle === null ? prev.a === null : prev.a !== null && unwrapAngle(prev.a, angle) === prev.a)) return prev;
-  const ms = Math.min(MAX_GLIDE_MS, Math.max(MIN_GLIDE_MS, now - prev.at));
-  const a = angle === null ? null : prev.a === null ? angle : unwrapAngle(prev.a, angle);
-  return { x, y, a, ms, at: now };
+export class PinAnimator {
+  private s: Sample[] = [];
+  constructor(
+    private jump: number,
+    private delay = RENDER_DELAY_MS,
+  ) {}
+
+  push(x: number, y: number, angle: number | null, t: number): void {
+    const last = this.s[this.s.length - 1];
+    if (!last) {
+      this.s.push({ x, y, a: angle, t });
+      return;
+    }
+    if (Math.hypot(x - last.x, y - last.y) > this.jump) {
+      this.s = [{ x, y, a: angle, t }];
+      return;
+    }
+    const a = angle === null ? null : last.a === null ? angle : unwrapAngle(last.a, angle);
+    if (last.x === x && last.y === y && a === last.a) return;
+    this.s.push({ x, y, a, t: Math.max(t, last.t + 1) });
+    if (this.s.length > 64) this.s.shift();
+  }
+
+  at(now: number): Pose {
+    const s = this.s;
+    const r = now - this.delay;
+    while (s.length > 2 && s[1].t <= r) s.shift();
+    const a = s[0];
+    if (s.length === 1 || r >= s[1].t) {
+      const e = s[s.length - 1];
+      return { x: e.x, y: e.y, a: e.a };
+    }
+    const b = s[1];
+    const start = Math.max(a.t, b.t - MAX_SPAN_MS);
+    if (r <= start) return { x: a.x, y: a.y, a: a.a };
+    const f = (r - start) / (b.t - start);
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, a: b.a === null ? null : a.a === null ? b.a : a.a + (b.a - a.a) * f };
+  }
+
+  /** True once the pin has reached the newest sample, so the frame loop can rest. */
+  settled(now: number): boolean {
+    const last = this.s[this.s.length - 1];
+    return !last || now - this.delay >= last.t;
+  }
 }

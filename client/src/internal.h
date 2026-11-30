@@ -107,6 +107,9 @@ void rc_builtin_set_timeout_ms(int ms);
 int rc_builtin_timeout_ms(void);
 int rc_builtin_post(void* user, const char* url, const char* body, size_t len,
                     char** out_body, size_t* out_len);
+/* Same with an explicit total timeout; safe to call from several threads. */
+int rc_builtin_post_ms(const char* url, const char* body, size_t len, int timeout_ms,
+                       char** out_body, size_t* out_len);
 void rc_builtin_free(void* user, char* body);
 
 /* ---- core hooks for tests ---- */

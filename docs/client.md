@@ -75,15 +75,26 @@ heading goes out in the sync `location` object, and a change of heading alone
 counts as a change. Mods resolve it as the optional `set_location_heading`
 (NULL on an older host).
 
-Latency of a moving pin: a changed location marks the state dirty and the worker
-syncs it on the next sync slot, 15 s apart normally and 3 s apart while the
-server reports `live` (a viewer is watching). Call it as often as the host
-polls; unchanged values cost nothing, so only throttle by a sensible move or
-turn threshold.
+Latency of a moving pin: a changed location marks the state dirty (it is
+persisted by the next sync) and also goes into the live stream. Call it as often
+as the host samples (the game does about 10 times a second); unchanged values
+cost nothing, so only throttle by a sensible move or turn threshold.
+
+Live stream (ABI minor 4): while the ping or sync reply says `watching`, a
+separate thread sends the newest location to `/api/v1/device/live` (see the
+spec, 3.8). The setters only copy the sample into a small slot under its own
+mutex, with no I/O and no wait for the network or the sync worker. The thread
+sends one request at a time, at most 10 a second, coalesced to the newest
+sample, with a 3 s timeout, and backs off 1, 2, 5, 10, 30 s after a failure. A
+hung request never delays sync, and shutdown cancels it (`abort_live`) and waits
+at most 100 ms. Hosts can supply `post_json_timed` and `abort_live` in
+`rcomp_config` (read only when `struct_size` covers them) for a per call
+timeout and cancellation; otherwise the built-in transport (with
+`rcomp_builtin_post_timed` for plain http) or `post_json` is used.
 
 ### Presence, requests and screenshot variants (ABI 1.1)
 
-`RCOMP_ABI_MINOR` is 3 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
+`RCOMP_ABI_MINOR` is 4 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
 because every addition is a new function. The worker pings
 `/api/v1/device/ping` every `next_ping_in` seconds from the last ping or sync
 reply (30 by default, 3 while `live`); a sync reply counts as a heartbeat, so a

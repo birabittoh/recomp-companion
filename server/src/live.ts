@@ -1,7 +1,8 @@
 import type { Context, Hono } from "hono";
 import { type Ctx, type DeviceRow, authDevice, nowS, readJson, requireUser } from "./ctx.js";
 import { HttpError, ID_RE, randomHex } from "./util.js";
-import type { StateDoc } from "./state.js";
+import type { Loc, StateDoc } from "./state.js";
+import { parseLocation } from "./device.js";
 
 export const REQUEST_TTL_S = 60;
 const ONLINE_S = 90;
@@ -55,14 +56,27 @@ export function storeResponses(c: Ctx, d: DeviceRow, v: unknown): void {
   }
 }
 
+const WATCH_REST_MS = 8000;
+
+/** A live socket is open, or a viewer without one fetched the game a moment ago. */
+export function isWatching(c: Ctx, userId: string, gameId: string): boolean {
+  const k = `${userId}:${gameId}`;
+  return (c.live.get(k)?.size ?? 0) > 0 || c.now() - (c.watch.get(k) ?? 0) < WATCH_REST_MS;
+}
+
+export const locationMsg = (l: Loc): string => {
+  const { t, ...rest } = l;
+  return JSON.stringify({ type: "location", location: { ...rest, updated_at: t } });
+};
+
 /** Fast polling while a viewer is watching or a request waits, slow heartbeat otherwise. */
-export function pollHint(c: Ctx, d: DeviceRow): { live: boolean; next_ping_in: number } {
+export function pollHint(c: Ctx, d: DeviceRow): { live: boolean; watching: boolean; next_ping_in: number } {
   const watched = c.now() - (c.watch.get(`${d.user_id}:${d.game_id}`) ?? 0) < 60_000;
   const pending = c.db
     .prepare("SELECT 1 FROM requests WHERE user_id = ? AND game_id = ? AND status IN ('pending','sent') AND created_at > ?")
     .get(d.user_id, d.game_id, nowS(c) - REQUEST_TTL_S);
   const live = watched || !!pending;
-  return { live, next_ping_in: live ? 3 : 30 };
+  return { live, watching: isWatching(c, d.user_id, d.game_id), next_ping_in: live ? 3 : 30 };
 }
 
 export function pendingFor(c: Ctx, d: DeviceRow) {
@@ -81,6 +95,20 @@ export function registerLive(app: Hono, c: Ctx): void {
     }
     storeResponses(c, d, b.responses);
     return h.json({ ok: true, ...pendingFor(c, d) });
+  });
+
+  // High rate location stream; the response tells the game whether to keep sending.
+  app.post("/api/v1/device/live", async (h: Context) => {
+    const b = await readJson(h);
+    const d = authDevice(c, h, b);
+    if (!c.limiter.allow(`live:${d.id}`, 20, 1000)) throw new HttpError(429, "rate_limited");
+    const loc = parseLocation({ map_id: b.map_id, x: b.x, y: b.y, heading: b.heading, label: b.label }, nowS(c));
+    // Patch only the location: the device state document can be large.
+    c.db.prepare("UPDATE devices SET state = json_set(state, '$.location', json(?)) WHERE id = ?").run(JSON.stringify(loc), d.id);
+    const key = `${d.user_id}:${d.game_id}`;
+    const msg = locationMsg(loc);
+    for (const send of c.live.get(key) ?? []) send(msg);
+    return h.json({ ok: true, watching: isWatching(c, d.user_id, d.game_id) });
   });
 
   app.post("/api/v1/games/:game_id/requests", async (h) => {

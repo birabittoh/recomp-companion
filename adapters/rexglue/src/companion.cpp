@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <thread>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -88,6 +91,74 @@ struct Companion::Impl {
   rex::Runtime* runtime = nullptr;
   rex::ui::ImGuiDrawer* drawer = nullptr;
   rex::net::CancelToken cancel;
+
+  // Live location stream: own cancel token per call, armed with a deadline because
+  // rex::net has no per call timeout. A watchdog cancels the call when it expires.
+  std::mutex live_mu;
+  std::condition_variable live_cv;
+  std::shared_ptr<rex::net::CancelToken> live_tok;
+  std::chrono::steady_clock::time_point live_deadline{};
+  bool wd_quit = false;
+  bool live_aborted = false;  // sticky: a call that starts after the abort must not run
+  std::thread wd;
+
+  void Watchdog() {
+    std::unique_lock lock(live_mu);
+    while (!wd_quit) {
+      if (!live_tok) {
+        live_cv.wait(lock);
+      } else if (live_cv.wait_until(lock, live_deadline) == std::cv_status::timeout && live_tok &&
+                 std::chrono::steady_clock::now() >= live_deadline) {
+        live_tok->Cancel();
+        live_tok.reset();
+      }
+    }
+  }
+
+  void StopWatchdog() {
+    {
+      std::lock_guard lock(live_mu);
+      wd_quit = true;
+      if (live_tok) live_tok->Cancel();
+    }
+    live_cv.notify_all();
+    if (wd.joinable()) wd.join();
+  }
+
+  static int PostJsonTimed(void* user, const char* url, const char* body, size_t len, int timeout_ms,
+                           char** out, size_t* out_len) {
+    auto* self = static_cast<Impl*>(user);
+    if (!StartsWith(url, "https://"))
+      return self->builtin ? rcomp_builtin_post_timed(url, body, len, timeout_ms, out, out_len) : 0;
+    auto tok = std::make_shared<rex::net::CancelToken>();
+    {
+      std::lock_guard lock(self->live_mu);
+      if (self->wd_quit || self->live_aborted) return 0;
+      if (!self->wd.joinable()) self->wd = std::thread([self] { self->Watchdog(); });
+      self->live_tok = tok;
+      self->live_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    }
+    self->live_cv.notify_all();
+    auto res = rex::net::HttpPostJson(url, std::string_view(body, len), tok.get());
+    {
+      std::lock_guard lock(self->live_mu);
+      if (self->live_tok == tok) self->live_tok.reset();
+    }
+    if (!res.error.empty()) return 0;
+    *out = static_cast<char*>(std::malloc(res.body.size() + 1));
+    if (!*out) return 0;
+    std::memcpy(*out, res.body.data(), res.body.size());
+    (*out)[res.body.size()] = 0;
+    *out_len = res.body.size();
+    return static_cast<int>(res.status);
+  }
+
+  static void AbortLive(void* user) {
+    auto* self = static_cast<Impl*>(user);
+    std::lock_guard lock(self->live_mu);
+    self->live_aborted = true;
+    if (self->live_tok) self->live_tok->Cancel();
+  }
   rcomp_transport transport{};
   const rcomp_transport* builtin = nullptr;
 
@@ -149,6 +220,13 @@ struct Companion::Impl {
     cfg.device_name = opt.device_name.empty() ? nullptr : opt.device_name.c_str();
     cfg.data_dir = opt.data_dir.empty() ? nullptr : opt.data_dir.c_str();
     cfg.transport = &transport;
+    cfg.post_json_timed = &Impl::PostJsonTimed;
+    cfg.abort_live = &Impl::AbortLive;
+    {
+      std::lock_guard lock(live_mu);  // a later init after a shutdown streams again
+      wd_quit = false;
+      live_aborted = false;
+    }
     cfg.log = [](void* user, int level, const char* msg) { static_cast<Impl*>(user)->Log(level, msg); };
     cfg.log_user = this;
     const int rc = rcomp_init(&cfg);
@@ -546,6 +624,7 @@ void Companion::OnShutdown() {
     }
     rcomp_shutdown();
     d.cancel.Cancel();  // aborts a request that outlived the 2 s flush budget
+    d.StopWatchdog();
   }
 }
 

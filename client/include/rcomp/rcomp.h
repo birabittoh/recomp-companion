@@ -15,7 +15,7 @@ extern "C" {
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. */
-#define RCOMP_ABI_MINOR 3
+#define RCOMP_ABI_MINOR 4
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -75,6 +75,14 @@ typedef struct rcomp_config {
   void* log_user;
   int shot_max_dim;          /* 0: 960 */
   int shot_max_bytes;        /* 0: 120 KiB */
+  /* ABI minor 4, read only when struct_size covers them. The live location stream
+     runs on its own thread and prefers these: post_json_timed gives it a short
+     per call timeout (called from the live thread only), abort_live cancels a
+     call in flight and may run on any thread. Both receive transport->user.
+     Without them the stream uses the transport's post_json. */
+  int (*post_json_timed)(void* user, const char* url, const char* body, size_t len,
+                         int timeout_ms, char** out_body, size_t* out_len);
+  void (*abort_live)(void* user);
 } rcomp_config;
 
 RCOMP_API int rcomp_abi_version(void);
@@ -82,6 +90,9 @@ RCOMP_API int rcomp_abi_minor(void);
 /* The built-in transport (WinHTTP / libcurl), or NULL when none was compiled in.
    Lets a host wrap it, e.g. to use its own HTTPS client for https and this for http. */
 RCOMP_API const rcomp_transport* rcomp_builtin_transport(void);
+/* The built-in POST with an explicit timeout (ABI minor 4); 0 when no built-in transport exists. */
+RCOMP_API int rcomp_builtin_post_timed(const char* url, const char* body, size_t len, int timeout_ms,
+                                       char** out_body, size_t* out_len);
 RCOMP_API int rcomp_init(const rcomp_config* cfg);
 RCOMP_API void rcomp_shutdown(void);   /* flushes one last delta sync (2 s budget) */
 

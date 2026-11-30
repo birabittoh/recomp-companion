@@ -143,6 +143,8 @@ export interface Location {
   /** Radians; direction (sin h, cos h) in the x/y space above. */
   heading?: number;
   label?: string;
+  /** Server time (s) of the sample; lets a newer socket location win over an older poll. */
+  updated_at?: number;
 }
 
 export interface GameState {

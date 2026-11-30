@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
   const mock = env.RCOMP_MOCK === "1";
   const proxy = mock
     ? undefined
-    : Object.fromEntries(["/api", "/auth", "/packs"].map((p) => [p, { target, changeOrigin: false }]));
+    : Object.fromEntries(["/api", "/auth", "/packs"].map((p) => [p, { target, changeOrigin: false, ws: p === "/api" }]));
   return {
     plugins: [preact(), brandPlugin(env.RCOMP_BRAND_DIR), ...(mock ? [mockPlugin()] : [])],
     server: { host: true, proxy },

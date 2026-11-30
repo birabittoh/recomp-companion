@@ -113,6 +113,17 @@ Nothing blocks the context menu, so long press works as well.
 * While a game view is open and the page is visible, `src/live.ts` refetches
   the game every 3 s if the game is online, else every 60 s; nothing runs while
   the page is hidden, and it refreshes once on return.
+* `src/livesock.ts` opens the live location WebSocket (`/api/v1/games/:id/live`,
+  spec 3.8) while a game view is open and the page is visible: reconnect with
+  backoff up to 30 s, closed while hidden. Each message replaces
+  `state.location` at once; the poll above stays as the fallback and does not
+  overwrite a socket location with an older `updated_at`.
+* The map pin (`PinAnimator` in `src/pin.ts`) is drawn 150 ms behind the newest
+  sample and interpolated linearly between samples on `requestAnimationFrame`
+  (a 3 s poll glides over the gap, up to 6 s), headings the short way round, and
+  a jump over a quarter of the map size snaps. The pin and, in follow mode, the
+  map layer transform are written directly each frame (no CSS transitions), so
+  they move together.
 * `ask(gameId, type, params)` in `src/ask.ts` queues a request, polls every 1 s
   for up to 60 s and rejects with an `AskError` (`offline` on 409, `expired`,
   `failed`, `timeout`). Used by: the Photos "Take screenshot" button (`type:
