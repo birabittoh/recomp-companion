@@ -14,6 +14,12 @@ import { Lightbox, SaveButton } from "./lightbox";
 
 type Tab = "timeline" | "data";
 
+// Still in the catalogue for the Stats view, just noise as a daily delta.
+const HIDDEN_DATA = new Set(["scenario", "chapter", "encore_count", "highest_level", "photos_in_album"]);
+export const dataStat = (id: string) => !HIDDEN_DATA.has(id) && !id.startsWith("level_");
+// Cumulative counters that also show their running total under the day's delta.
+const RUNNING_TOTAL = new Set(["photos_taken"]);
+
 export function dayNeighbours(days: Day[], date: string): { older?: Day; newer?: Day } {
   const i = days.findIndex((d) => d.date === date);
   if (i < 0) return {};
@@ -150,11 +156,11 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
             {tl.events.map((e) => <EventRow key={`${e.kind}:${e.id}`} e={e} gameId={gameId} onOpen={setOpen} />)}
           </ol>
         )
-      ) : tl.stats.length === 0 ? (
+      ) : tl.stats.filter((s) => dataStat(s.id)).length === 0 ? (
         <div class="empty">No stats changed on this day.</div>
       ) : (
         <div class="stack">
-          {tl.stats.map((s) => {
+          {tl.stats.filter((s) => dataStat(s.id)).map((s) => {
             const def = data.catalogue.stats.find((x) => x.id === s.id);
             const p = deltaParts(s.delta, s.unit);
             return (
@@ -163,6 +169,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
                   <h3 class="grow">{s.title}</h3>
                   <span class="delta-num">{p.num}{p.unit && <small> {p.unit}</small>}</span>
                 </div>
+                {RUNNING_TOTAL.has(s.id) && <div class="muted">Total {s.value.toLocaleString()}</div>}
                 {s.breakdown && s.breakdown.length > 0 && (
                   <Breakdown rows={s.breakdown} unit={s.unit} delta groupTitles={def?.breakdown?.groups} />
                 )}
