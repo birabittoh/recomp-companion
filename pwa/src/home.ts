@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+import { tileTitle } from "./packstrings";
 import type { GameData, Home, HomeTile } from "./types";
 
 /** Home tile view name to the route segment under /games/:id (identical today; kept as the single place to change it). */
@@ -13,23 +15,30 @@ export const VIEW_ROUTE: Record<string, string> = {
   party: "party",
 };
 
-export const VIEW_TITLE: Record<string, string> = {
-  overview: "Overview",
-  timeline: "Daily progress",
-  goals: "Goals",
-  stats: "Stats",
-  trophies: "Trophies",
-  photos: "Photos",
-  map: "Map",
-  community: "Community",
-  party: "Party",
-  settings: "Settings",
-};
+/** Built-in title of a view in the current language; a pack can override it through its `tiles` strings. */
+export const viewTitle = (view: string, category?: string): string | undefined =>
+  tileTitle(view, category) ??
+  {
+    overview: t("Overview"),
+    timeline: t("Daily progress"),
+    goals: t("Goals"),
+    stats: t("Stats"),
+    trophies: t("Trophies"),
+    photos: t("Photos"),
+    map: t("Map"),
+    community: t("Community"),
+    party: t("Party"),
+    settings: t("Settings"),
+  }[view];
+
+/** Route segments that are views. */
+export const ROUTES = new Set(Object.values(VIEW_ROUTE));
 
 /** Route segment back to a display title (for the page header). */
-export const ROUTE_TITLE: Record<string, string> = Object.fromEntries(
-  Object.entries(VIEW_ROUTE).map(([v, r]) => [r, VIEW_TITLE[v]]),
-);
+export const routeTitle = (route: string): string | undefined => {
+  const view = Object.keys(VIEW_ROUTE).find((v) => VIEW_ROUTE[v] === route);
+  return view ? viewTitle(view) : undefined;
+};
 
 export interface Tile {
   view: string;
@@ -71,7 +80,7 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
       title:
         t.title ||
         (t.params?.category && cat.categories.find((c) => c.id === t.params!.category)?.title) ||
-        VIEW_TITLE[t.view],
+        (viewTitle(t.view) ?? t.view),
       icon: t.icon,
       style: t.style ?? (i % 3 === 2 ? "dark" : "light"),
       href: tileHref(gameId, t),

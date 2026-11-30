@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "../icons";
+import { t } from "../i18n";
 import { saveImage } from "../save";
 
 export function SaveButton({ url, filename, class: cls = "icon-btn" }: { url: string; filename: string; class?: string }) {
@@ -8,12 +9,12 @@ export function SaveButton({ url, filename, class: cls = "icon-btn" }: { url: st
   return (
     <button
       class={cls}
-      aria-label="Save image"
-      title={note || "Save image"}
+      aria-label={t("Save image")}
+      title={note || t("Save image")}
       onClick={async (e) => {
         e.stopPropagation();
         const r = await saveImage(url, filename);
-        setNote(r === "cancelled" ? "" : r === "shared" ? "Shared" : "Downloading");
+        setNote(r === "cancelled" ? "" : r === "shared" ? t("Shared") : t("Downloading"));
         setTimeout(() => setNote(""), 2500);
       }}
     >
@@ -40,7 +41,7 @@ export function Lightbox(props: {
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
   return (
-    <div class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot">
+    <div class="lightbox" role="dialog" aria-modal="true" aria-label={t("Screenshot")}>
       <div class="stage" onClick={onClose}>
         <img src={props.url} alt={props.caption ?? ""} onClick={(e) => e.stopPropagation()} />
       </div>
@@ -53,13 +54,13 @@ export function Lightbox(props: {
         {props.onDelete &&
           (sure ? (
             <>
-              <button class="btn sm danger solid" onClick={props.onDelete}>Delete</button>
-              <button class="btn sm" style={{ color: "#fff" }} onClick={() => setSure(false)}>Keep</button>
+              <button class="btn sm danger solid" onClick={props.onDelete}>{t("Delete")}</button>
+              <button class="btn sm" style={{ color: "#fff" }} onClick={() => setSure(false)}>{t("Keep")}</button>
             </>
           ) : (
-            <button class="icon-btn" aria-label="Delete screenshot" onClick={() => setSure(true)}><Icon name="trash" /></button>
+            <button class="icon-btn" aria-label={t("Delete screenshot")} onClick={() => setSure(true)}><Icon name="trash" /></button>
           ))}
-        <button class="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+        <button class="icon-btn" aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
       </div>
     </div>
   );

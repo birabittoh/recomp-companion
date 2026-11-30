@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { ApiError, api, isNetworkError, loginUrl } from "../api";
 import { Icon } from "../icons";
+import { t } from "../i18n";
 import { formatPairCode, isValidPairCode, normalizePairCode } from "../pair";
 import { navigate } from "../router";
 import type { AppConfig, PairInfo } from "../types";
@@ -15,15 +16,15 @@ type Step =
   | { s: "done"; info: PairInfo }
   | { s: "error"; msg: string };
 
-const MESSAGES: Record<string, string> = {
-  not_found: "That code is not valid any more. Ask the game for a new one.",
-  expired: "That code has expired. Ask the game for a new one.",
-  bad_code: "That does not look like a pairing code.",
-  already_claimed: "That code was already used.",
-};
+const messages = (): Record<string, string> => ({
+  not_found: t("That code is not valid any more. Ask the game for a new one."),
+  expired: t("That code has expired. Ask the game for a new one."),
+  bad_code: t("That does not look like a pairing code."),
+  already_claimed: t("That code was already used."),
+});
 
 const explain = (e: unknown) =>
-  isNetworkError(e) ? "Could not reach the server. Check your connection." : MESSAGES[(e as ApiError).code] ?? `Something went wrong (${(e as ApiError).code}).`;
+  isNetworkError(e) ? t("Could not reach the server. Check your connection.") : messages()[(e as ApiError).code] ?? t("Something went wrong ({code}).", { code: (e as ApiError).code });
 
 export function PairView({ params }: { params: URLSearchParams }) {
   const raw = params.get("code") ?? "";
@@ -78,8 +79,8 @@ export function PairView({ params }: { params: URLSearchParams }) {
 
       {step.s === "entry" && (
         <>
-          <h1>Pair your game</h1>
-          <p class="muted">Enter the 8 character code shown in the game.</p>
+          <h1>{t("Pair your game")}</h1>
+          <p class="muted">{t("Enter the 8 character code shown in the game.")}</p>
           <form
             style={{ width: "100%", maxWidth: "320px", display: "grid", gap: "12px" }}
             onSubmit={(e) => {
@@ -90,7 +91,7 @@ export function PairView({ params }: { params: URLSearchParams }) {
           >
             <input
               class="text"
-              aria-label="Pairing code"
+              aria-label={t("Pairing code")}
               placeholder="XXXX-XXXX"
               autocomplete="off"
               autocapitalize="characters"
@@ -99,38 +100,38 @@ export function PairView({ params }: { params: URLSearchParams }) {
               onInput={(e) => setTyped((e.target as HTMLInputElement).value)}
             />
             {typed && !isValidPairCode(normalizePairCode(typed)) && normalizePairCode(typed).length >= 8 && (
-              <span class="small" style={{ color: "var(--danger)" }}>That does not look like a pairing code.</span>
+              <span class="small" style={{ color: "var(--danger)" }}>{t("That does not look like a pairing code.")}</span>
             )}
-            <button class="btn primary block" type="submit" disabled={!isValidPairCode(normalizePairCode(typed))}>Continue</button>
+            <button class="btn primary block" type="submit" disabled={!isValidPairCode(normalizePairCode(typed))}>{t("Continue")}</button>
           </form>
-          <a class="muted" href="/">Back</a>
+          <a class="muted" href="/">{t("Back")}</a>
         </>
       )}
 
       {step.s === "login" && (
         <>
-          <h1>Log in to pair</h1>
+          <h1>{t("Log in to pair")}</h1>
           <div class="code">{formatPairCode(code)}</div>
-          <p class="muted">Log in first, then you can confirm the pairing.</p>
+          <p class="muted">{t("Log in first, then you can confirm the pairing.")}</p>
           {(!step.cfg || step.cfg.discord_enabled) && (
-            <a class="btn primary" data-native href={loginUrl(next)}>Log in with Discord</a>
+            <a class="btn primary" data-native href={loginUrl(next)}>{t("Log in with Discord")}</a>
           )}
-          {step.cfg?.dev_login && <a class="btn" data-native href={loginUrl(next, true)}>Dev login</a>}
+          {step.cfg?.dev_login && <a class="btn" data-native href={loginUrl(next, true)}>{t("Dev login")}</a>}
         </>
       )}
 
       {(step.s === "confirm" || step.s === "claiming") && (
         <>
-          <h1>Pair {step.info.device_name} for {step.info.game_title}?</h1>
+          <h1>{t("Pair {device} for {game}?", { device: step.info.device_name, game: step.info.game_title })}</h1>
           <div class="code">{formatPairCode(code)}</div>
           <p class="muted">
-            {step.info.platform ? `${step.info.platform}. ` : ""}This links the game to your account so it can report your progress.
+            {step.info.platform ? `${step.info.platform}. ` : ""}{t("This links the game to your account so it can report your progress.")}
           </p>
           <div class="row">
             <button class="btn primary" disabled={step.s === "claiming"} onClick={() => claim(step.info)}>
-              {step.s === "claiming" ? "Pairing…" : "Pair"}
+              {step.s === "claiming" ? t("Pairing…") : t("Pair")}
             </button>
-            <a class="btn" href="/">Cancel</a>
+            <a class="btn" href="/">{t("Cancel")}</a>
           </div>
         </>
       )}
@@ -138,21 +139,21 @@ export function PairView({ params }: { params: URLSearchParams }) {
       {step.s === "done" && (
         <>
           <div class="success"><Check /></div>
-          <h1>Paired</h1>
-          <p>Look at your game: {step.info.device_name} should now say it is connected.</p>
+          <h1>{t("Paired")}</h1>
+          <p>{t("Look at your game: {device} should now say it is connected.", { device: step.info.device_name })}</p>
           <a class="btn primary" href={step.info.game_id ? `/games/${encodeURIComponent(step.info.game_id)}` : "/"}>
-            Open companion
+            {t("Open companion")}
           </a>
         </>
       )}
 
       {step.s === "error" && (
         <>
-          <h1>Could not pair</h1>
+          <h1>{t("Could not pair")}</h1>
           <p class="muted" role="alert">{step.msg}</p>
           <div class="row">
-            <a class="btn" href="/pair">Enter another code</a>
-            <a class="btn" href="/"><Icon name="home" style={{ width: "18px" }} /> Home</a>
+            <a class="btn" href="/pair">{t("Enter another code")}</a>
+            <a class="btn" href="/"><Icon name="home" style={{ width: "18px" }} /> {t("Home")}</a>
           </div>
         </>
       )}

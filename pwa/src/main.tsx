@@ -1,10 +1,11 @@
 import { render } from "preact";
 import { App } from "./app";
+import { initI18n } from "./i18n";
 import { applyBrandFont } from "./theme";
 import "./styles.css";
 
 applyBrandFont();
-render(<App />, document.getElementById("app")!);
+void initI18n().then(() => render(<App />, document.getElementById("app")!));
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));

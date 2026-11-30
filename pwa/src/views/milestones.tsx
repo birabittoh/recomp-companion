@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { counter, groupMilestones, milestoneMarkers, milestoneProgress, milestoneTitle, milestoneViews } from "../catalogue";
 import type { MilestoneView } from "../catalogue";
 import { communityLine } from "../community";
+import { t } from "../i18n";
 import type { Aggregate, GameData } from "../types";
 import { Bar, Check, CommunityNote, SpoilerToggle } from "../ui";
 
@@ -13,7 +14,7 @@ export function MilestoneItem({ m, mapHref, pct }: { m: MilestoneView; mapHref?:
     <div class={`item${m.done ? " done" : ""}${m.hidden ? " secret" : ""}`}>
       <span class="check">{m.done && <Check />}</span>
       <div class="body">
-        <div class="title">{milestoneTitle(m)}{m.secret && !m.hidden && <span class="badge">Secret</span>}</div>
+        <div class="title">{milestoneTitle(m)}{m.secret && !m.hidden && <span class="badge">{t("Secret")}</span>}</div>
         {!m.hidden && m.description && <div class="muted small">{m.description}</div>}
         {pct !== undefined && <div class="muted small">{communityLine(pct)}</div>}
         {c && (
@@ -23,7 +24,7 @@ export function MilestoneItem({ m, mapHref, pct }: { m: MilestoneView; mapHref?:
         )}
       </div>
       {c && <span class="counter">{c}</span>}
-      {mapHref && !m.hidden && <a class="chip" style={{ minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" }} href={mapHref}>Map</a>}
+      {mapHref && !m.hidden && <a class="chip" style={{ minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" }} href={mapHref}>{t("Map")}</a>}
     </div>
   );
 }
@@ -47,20 +48,20 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, categor
     <div>
       {category && (
         <div class="row" style={{ margin: "4px 4px 0" }}>
-          <span class="muted small grow">Showing {catTitle}</span>
-          <a class="chip" href={`/games/${encodeURIComponent(gameId)}/goals`}>Show all</a>
+          <span class="muted small grow">{t("Showing {name}", { name: catTitle })}</span>
+          <a class="chip" href={`/games/${encodeURIComponent(gameId)}/goals`}>{t("Show all")}</a>
         </div>
       )}
-      <div class="chips" role="group" aria-label="Filter">
+      <div class="chips" role="group" aria-label={t("Filter")}>
         {(["all", "left", "done"] as const).map((f) => (
           <button class="chip" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-            {f === "all" ? `All ${total.total}` : f === "left" ? `Left ${total.total - total.done}` : `Done ${total.done}`}
+            {f === "all" ? t("All {n}", { n: total.total }) : f === "left" ? t("Left {n}", { n: total.total - total.done }) : t("Done {n}", { n: total.done })}
           </button>
         ))}
         <SpoilerToggle on={spoilers} onChange={onSpoilers} />
       </div>
       {agg && !agg.available && <CommunityNote />}
-      {groups.length === 0 && <div class="empty">Nothing here.</div>}
+      {groups.length === 0 && <div class="empty">{t("Nothing here.")}</div>}
       {groups.map((g) => {
         const all = g.id === "_other" ? views.filter((v) => !data.catalogue.categories.some((c) => c.id === v.category)) : doneIn(g.id);
         const done = all.filter((v) => v.done).length;

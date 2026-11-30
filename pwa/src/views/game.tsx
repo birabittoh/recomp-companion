@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, api, isNetworkError } from "../api";
 import { cacheGet, cacheSet } from "../cache";
 import { loadAggregate } from "../community";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
+import { t, useLang } from "../i18n";
 import { openLive } from "../livesock";
+import { cachedPackStrings, loadPackStrings, localizeGame, setPackStrings } from "../packstrings";
+import type { PackStrings } from "../packstrings";
 import { applyTheme } from "../theme";
 import type { Aggregate, GameData, Location, User } from "../types";
 import { applyVariant } from "../variant";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
-import { LEGACY_ROUTE, ROUTE_TITLE } from "../home";
+import { LEGACY_ROUTE, ROUTES, routeTitle } from "../home";
 import { AchievementsTab } from "./achievements";
 import { CommunityView } from "./community";
 import { GameHome } from "./gamehome";
@@ -32,7 +35,18 @@ interface Props {
 export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, onSpoilers }: Props) {
   const spoilers = !!user.settings?.spoilers;
   const key = `game:${gameId}:${spoilers ? "s" : "n"}`;
-  const [data, setData] = useState<GameData | null>(() => cacheGet<GameData>(key)?.data ?? null);
+  const lang = useLang();
+  const [raw, setData] = useState<GameData | null>(() => cacheGet<GameData>(key)?.data ?? null);
+  const [strings, setStrings] = useState<PackStrings | null>(() => cachedPackStrings(gameId, lang, raw?.pack ?? null));
+  const stringsUrl = raw?.pack?.strings?.[lang];
+  useEffect(() => {
+    let live = true;
+    loadPackStrings(gameId, raw?.pack ?? null, lang).then((s) => live && setStrings(s));
+    return () => void (live = false);
+  }, [gameId, lang, stringsUrl, !!raw?.pack]);
+  setPackStrings(strings);
+  useEffect(() => () => setPackStrings(null), []);
+  const data = useMemo(() => (raw ? localizeGame(raw, strings) : null), [raw, strings]);
   const [at, setAt] = useState<number>(() => cacheGet<GameData>(key)?.at ?? 0);
   const [stale, setStale] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -72,7 +86,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
       if (e instanceof ApiError && e.unauthorized) unauthorized.current();
       else if (e instanceof ApiError && e.status === 404) setMissing(true);
       else if (isNetworkError(e)) setStale(true);
-      else setError("The server had a problem. Try again in a moment.");
+      else setError(t("The server had a problem. Try again in a moment."));
     }
   }, [gameId, key]);
 
@@ -104,7 +118,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
     return () => applyTheme(null);
   }, [pack, gameId]);
 
-  const view = route in ROUTE_TITLE && !(route === "map" && data && !(pack?.maps?.length)) ? route : undefined;
+  const view = ROUTES.has(route) && !(route === "map" && data && !(pack?.maps?.length)) ? route : undefined;
   const base = `/games/${encodeURIComponent(gameId)}`;
   const title = pack?.title ?? data?.summary?.title ?? gameId;
 
@@ -113,9 +127,9 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
       <main class="app">
         <TopBar title={title} back={showBack ? "/" : undefined} user={user} />
         <div class="card center" style={{ marginTop: "16px" }}>
-          <h2>No data yet</h2>
-          <p class="muted">Pair the game and let it sync once, then your progress shows up here.</p>
-          <a class="btn primary" href="/pair">Enter a pairing code</a>
+          <h2>{t("No data yet")}</h2>
+          <p class="muted">{t("Pair the game and let it sync once, then your progress shows up here.")}</p>
+          <a class="btn primary" href="/pair">{t("Enter a pairing code")}</a>
         </div>
       </main>
     );
@@ -139,7 +153,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
             <GameHome gameId={gameId} data={data} showBack={showBack} onLogout={onUnauthorized} />
           </>
         ) : stale ? (
-          <div class="empty">Offline and nothing saved for this game yet.</div>
+          <div class="empty">{t("Offline and nothing saved for this game yet.")}</div>
         ) : (
           <Spinner />
         )}
@@ -150,7 +164,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
   return (
     <main class="app">
       <TopBar
-        title={ROUTE_TITLE[view]}
+        title={routeTitle(view) ?? ""}
         back={base}
         user={user}
         sub={
@@ -161,7 +175,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
       />
       {banners}
       {!data ? (
-        stale ? <div class="empty">Offline and nothing saved for this game yet.</div> : <Spinner />
+        stale ? <div class="empty">{t("Offline and nothing saved for this game yet.")}</div> : <Spinner />
       ) : (
         <>
           {view === "overview" && <Overview data={data} gameId={gameId} onLocation={applyLocation} />}

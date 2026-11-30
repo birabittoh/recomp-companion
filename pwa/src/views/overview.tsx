@@ -5,6 +5,8 @@ import { asLocation, partyMembers, partySupport } from "../party";
 import { statTotal } from "../breakdown";
 import { achievementTotals, achievementViews, milestoneViews, milestoneTitle, overall } from "../catalogue";
 import { formatDate, formatStat } from "../format";
+import { t } from "../i18n";
+import { pt } from "../packstrings";
 import type { GameData, Location } from "../types";
 import { Bar, Ring } from "../ui";
 
@@ -47,14 +49,14 @@ export function PartyPanel({ gameId, page = false }: { gameId: string; page?: bo
 
   if (data === undefined) {
     if (!page) return null;
-    return <div class="card empty">{busy ? "Asking the game…" : note || "Waiting for the game."}</div>;
+    return <div class="card empty">{busy ? t("Asking the game…") : note || t("Waiting for the game.")}</div>;
   }
   const members = partyMembers(data);
   return (
     <div class="card">
       <div class="row" style={{ marginBottom: "10px" }}>
-        <b class="grow">Party</b>
-        <button class="btn sm" disabled={busy} onClick={run}>{busy ? "Asking…" : "Refresh"}</button>
+        <b class="grow">{t("Party")}</b>
+        <button class="btn sm" disabled={busy} onClick={run}>{busy ? t("Asking…") : t("Refresh")}</button>
       </div>
       {members ? (
         <div class="list">
@@ -63,8 +65,8 @@ export function PartyPanel({ gameId, page = false }: { gameId: string; page?: bo
               <div class="row">
                 <Portrait gameId={gameId} id={m.id} />
                 <b class="grow">{m.name}</b>
-                {m.level !== undefined && <span class="counter">Lv {m.level}</span>}
-                {m.hp !== undefined && m.hp_max ? <span class="counter">{m.hp}/{m.hp_max} HP</span> : null}
+                {m.level !== undefined && <span class="counter">{t("Lv {n}", { n: m.level })}</span>}
+                {m.hp !== undefined && m.hp_max ? <span class="counter">{t("{hp}/{max} HP", { hp: m.hp, max: m.hp_max })}</span> : null}
               </div>
               {m.hp !== undefined && m.hp_max ? <Bar value={m.hp} max={m.hp_max} /> : null}
             </div>
@@ -98,7 +100,7 @@ function WhereAmI({ gameId, onLocation }: { gameId: string; onLocation: (l: Loca
           }
         }}
       >
-        {busy ? "Asking the game…" : "Where am I?"}
+        {busy ? t("Asking the game…") : t("Where am I?")}
       </button>
       {err && <span class="small" style={{ color: "var(--danger)" }} role="alert">{err}</span>}
     </div>
@@ -114,8 +116,8 @@ export function Overview({ data, gameId, onLocation }: { data: GameData; gameId:
   const at = achievementTotals(av);
   const time = cat.stats.find((s) => s.unit === "seconds");
   const recent = [
-    ...mv.filter((m) => m.done && m.at).map((m) => ({ at: m.at!, title: milestoneTitle(m), kind: "Milestone" })),
-    ...av.filter((a) => a.unlocked && a.at).map((a) => ({ at: a.at!, title: a.title || a.id, kind: "Achievement" })),
+    ...mv.filter((m) => m.done && m.at).map((m) => ({ at: m.at!, title: milestoneTitle(m), kind: t("Milestone") })),
+    ...av.filter((a) => a.unlocked && a.at).map((a) => ({ at: a.at!, title: a.title || a.id, kind: t("Achievement") })),
   ]
     .sort((a, b) => b.at - a.at)
     .slice(0, 5);
@@ -125,11 +127,11 @@ export function Overview({ data, gameId, onLocation }: { data: GameData; gameId:
   return (
     <div class="stack">
       <div class="card hero">
-        <Ring percent={prog.percent} label="complete" />
+        <Ring percent={prog.percent} label={t("complete")} />
         <div class="meta">
           <div>
             <div class="big">{prog.done}/{prog.total}</div>
-            <div class="muted small">milestones done</div>
+            <div class="muted small">{t("milestones done")}</div>
           </div>
           {time && statTotal(state.stats?.[time.id]) !== undefined && (
             <div>
@@ -141,15 +143,15 @@ export function Overview({ data, gameId, onLocation }: { data: GameData; gameId:
       </div>
 
       {loc && !map && loc.label && (
-        <div class="card"><span class="muted small">Currently at</span> <b>{loc.label}</b></div>
+        <div class="card"><span class="muted small">{t("Currently at")}</span> <b>{pt(loc.label)}</b></div>
       )}
       {loc && map && (
         <a class="card row" style={{ flexWrap: "nowrap" }} href={`${base}/map?map=${encodeURIComponent(loc.map_id)}&locate=1`}>
           <div class="grow">
-            <div class="muted small">You are here</div>
-            <b>{loc.label || map.title || loc.map_id}</b>
+            <div class="muted small">{t("You are here")}</div>
+            <b>{pt(loc.label) || map.title || loc.map_id}</b>
           </div>
-          <span class="muted">View map</span>
+          <span class="muted">{t("View map")}</span>
         </a>
       )}
 
@@ -159,17 +161,17 @@ export function Overview({ data, gameId, onLocation }: { data: GameData; gameId:
       {at.total > 0 && (
         <a class="card" href={`${base}/trophies`}>
           <div class="row" style={{ marginBottom: "10px" }}>
-            <b class="grow">Achievements</b>
+            <b class="grow">{t("Achievements")}</b>
             <span class="score">{at.score}/{at.scoreTotal} G</span>
           </div>
           <Bar value={at.unlocked} max={at.total} />
-          <div class="muted small" style={{ marginTop: "8px" }}>{at.unlocked} of {at.total} unlocked</div>
+          <div class="muted small" style={{ marginTop: "8px" }}>{t("{done} of {total} unlocked", { done: at.unlocked, total: at.total })}</div>
         </a>
       )}
 
       {recent.length > 0 && (
         <>
-          <h2 class="section-title" style={{ marginBottom: 0 }}>Recently</h2>
+          <h2 class="section-title" style={{ marginBottom: 0 }}>{t("Recently")}</h2>
           <div class="list">
             {recent.map((r) => (
               <div class="item done" key={r.kind + r.title + r.at}>

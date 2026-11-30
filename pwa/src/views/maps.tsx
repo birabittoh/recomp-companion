@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { packUrl } from "../api";
 import { milestoneMarkers, milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
+import { t } from "../i18n";
+import { pt } from "../packstrings";
 import type { GameData, GameMap, Marker } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
@@ -44,20 +46,23 @@ interface Pin {
   label?: string;
 }
 
-const KINDS: Record<string, { label: string; one: string; icon: string }> = {
-  chest: { label: "Chests", one: "Chest", icon: "chest" },
-  npc: { label: "NPCs", one: "NPC", icon: "npc" },
-  save: { label: "Save points", one: "Save point", icon: "save" },
-  shop: { label: "Shops", one: "Shop", icon: "shop" },
-  interact: { label: "Interactables", one: "Interactable", icon: "interact" },
-  passage: { label: "Passages", one: "Passage", icon: "passage" },
-  enemy: { label: "Enemies", one: "Enemy", icon: "enemy" },
-};
+const KIND_IDS = ["chest", "npc", "save", "shop", "interact", "passage", "enemy"];
+const kindNames = (k: string): { label: string; one: string } | undefined =>
+  ({
+    chest: { label: t("Chests"), one: t("Chest") },
+    npc: { label: t("NPCs"), one: t("NPC") },
+    save: { label: t("Save points"), one: t("Save point") },
+    shop: { label: t("Shops"), one: t("Shop") },
+    interact: { label: t("Interactables"), one: t("Interactable") },
+    passage: { label: t("Passages"), one: t("Passage") },
+    enemy: { label: t("Enemies"), one: t("Enemy") },
+  })[k];
 const kindInfo = (k: string) => {
   const cap = k.charAt(0).toUpperCase() + k.slice(1);
-  return KINDS[k] ?? { label: cap, one: cap, icon: "marker" };
+  const names = kindNames(k);
+  return { label: names?.label ?? pt(cap), one: names?.one ?? pt(cap), icon: names ? k : "marker" };
 };
-const kindClass = (k: string) => (k in KINDS ? k : "other");
+const kindClass = (k: string) => (KIND_IDS.includes(k) ? k : "other");
 
 const HIDDEN_KEY = "rcomp.map.hidden-kinds";
 const loadHidden = (): string[] => {
@@ -97,7 +102,7 @@ const PLAIN_KINDS = new Set(["passage", "save"]);
 
 // Names, dialogue, loot and encounters give the story away; the kind says what the marker is.
 function redact(p: Pt): Pt {
-  if (!p.kind) return p.focusId ? { ...p, title: "Milestone", detail: undefined } : p;
+  if (!p.kind) return p.focusId ? { ...p, title: t("Milestone"), detail: undefined } : p;
   if (PLAIN_KINDS.has(p.kind)) return p;
   // NPC names always show; their detail is what they give.
   if (p.kind === "npc") return { ...p, detail: undefined };
@@ -128,7 +133,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
   return [...(map.markers ?? []), ...fetched]
     .filter((m) => !m.map_id || m.map_id === map.id)
     .map((m, i) => ({
-      key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: m.title ?? m.id ?? "Marker", kind: m.kind, detail: m.detail, dest: m.dest,
+      key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: pt(m.title) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
       ...(typeof m.flag === "number" ? { flag: m.flag, opened: flag(m.flag) } : {}),
       ...(typeof m.object_id === "number" ? { objectId: m.object_id } : {}),
     }));
@@ -415,7 +420,7 @@ function MapCanvas(props: {
           </button>
         ))}
         {pin && (
-          <div class="pin" ref={pinEl} role="img" aria-label="You are here">
+          <div class="pin" ref={pinEl} role="img" aria-label={t("You are here")}>
             <i class="pin-aura" />
             {pin.angle === null ? (
               <i class="pin-dot" />
@@ -428,12 +433,12 @@ function MapCanvas(props: {
         )}
       </div>
       <div class="map-ctl" onPointerDown={(e) => e.stopPropagation()}>
-        <button class="icon-btn" aria-label="Zoom in" disabled={atMax} onClick={() => zoomBy(1.6)}><Icon name="plus" /></button>
-        <button class="icon-btn" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.6)}><Icon name="minus" /></button>
+        <button class="icon-btn" aria-label={t("Zoom in")} disabled={atMax} onClick={() => zoomBy(1.6)}><Icon name="plus" /></button>
+        <button class="icon-btn" aria-label={t("Zoom out")} onClick={() => zoomBy(1 / 1.6)}><Icon name="minus" /></button>
         {pin && (
           <button
             class={`icon-btn${props.follow ? " on" : ""}`}
-            aria-label="Find me"
+            aria-label={t("Find me")}
             aria-pressed={props.follow}
             onClick={() => {
               props.onFollow(true);
@@ -449,9 +454,9 @@ function MapCanvas(props: {
           <b>{cur.title}</b>
           {sel.kind && <div class="muted small">{kindInfo(sel.kind).one}</div>}
           {cur.detail && <div class="detail">{cur.detail}</div>}
-          {cur.opened !== undefined && <div class="muted small">{cur.opened ? (cur.kind === "chest" ? "Opened" : "Found") : cur.kind === "chest" ? "Not opened yet" : "Not found yet"}</div>}
-          {selDest && <button class="btn small" onClick={() => props.onGo(sel.dest!)}>Go to {selDest}</button>}
-          {sel.done !== undefined && <div class="muted small">{sel.done ? "Done" : "Not done yet"}</div>}
+          {cur.opened !== undefined && <div class="muted small">{cur.opened ? (cur.kind === "chest" ? t("Opened") : t("Found")) : cur.kind === "chest" ? t("Not opened yet") : t("Not found yet")}</div>}
+          {selDest && <button class="btn small" onClick={() => props.onGo(sel.dest!)}>{t("Go to {name}", { name: selDest })}</button>}
+          {sel.done !== undefined && <div class="muted small">{sel.done ? t("Done") : t("Not done yet")}</div>}
         </div>
       )}
     </div>
@@ -497,16 +502,16 @@ function MapPicker(props: { maps: GameMap[]; current: GameMap; hereId: string | 
       </button>
       {open && (
         <div class="sheet-back" onClick={close}>
-          <div class="sheet" role="dialog" aria-label="Choose a map" onClick={(e) => e.stopPropagation()}>
+          <div class="sheet" role="dialog" aria-label={t("Choose a map")} onClick={(e) => e.stopPropagation()}>
             <div class="sheet-head">
-              <input class="text plain" type="search" placeholder="Search maps" value={q} autoFocus onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-              <button class="icon-btn" aria-label="Close" onClick={close}><Icon name="close" /></button>
+              <input class="text plain" type="search" placeholder={t("Search maps")} value={q} autoFocus onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+              <button class="icon-btn" aria-label={t("Close")} onClick={close}><Icon name="close" /></button>
             </div>
             <div class="sheet-list">
-              {groups.length === 0 && <div class="empty">No map matches.</div>}
+              {groups.length === 0 && <div class="empty">{t("No map matches.")}</div>}
               {groups.map(([g, list]) => (
                 <div key={g}>
-                  {grouped && <div class="sheet-group">{g || "Other"}</div>}
+                  {grouped && <div class="sheet-group">{g || t("Other")}</div>}
                   {list.map((m) => (
                     <button
                       key={m.id}
@@ -518,7 +523,7 @@ function MapPicker(props: { maps: GameMap[]; current: GameMap; hereId: string | 
                       }}
                     >
                       <span>{m.title ?? m.id}</span>
-                      {m.id === props.hereId && <span class="muted small">You are here</span>}
+                      {m.id === props.hereId && <span class="muted small">{t("You are here")}</span>}
                     </button>
                   ))}
                 </div>
@@ -581,13 +586,13 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
     for (const m of milestoneViews(data.catalogue, data.state)) {
       milestoneMarkers(m).forEach((k, n) => {
         if ((k.map_id ?? map.id) === map.id)
-          out.push({ key: `ms:${m.id}:${n}`, x: k.x, y: k.y, title: milestoneTitle(m), detail: k.detail, done: m.done, focusId: m.id });
+          out.push({ key: `ms:${m.id}:${n}`, x: k.x, y: k.y, title: milestoneTitle(m), detail: pt(k.detail), done: m.done, focusId: m.id });
       });
     }
     return spoilers ? out : out.map(redact);
   }, [map, data.catalogue, data.state.milestones, fetched, flag, liveHere, spoilers]);
 
-  const t = map?.transform;
+  const tf = map?.transform;
   const actors = useMemo<ActorPin[]>(() => {
     if (!liveHere || !loc?.actors || !map) return [];
     // Live actor ids are script object ids; the static markers carry their names.
@@ -598,13 +603,13 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
       .filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y))
       .map((a) => ({
         id: a.id,
-        x: t ? t.sx * a.x + t.ox : a.x,
-        y: t ? t.sz * a.y + t.oz : a.y,
-        angle: typeof a.heading === "number" && Number.isFinite(a.heading) ? pinAngle(a.heading, t) : null,
+        x: tf ? tf.sx * a.x + tf.ox : a.x,
+        y: tf ? tf.sz * a.y + tf.oz : a.y,
+        angle: typeof a.heading === "number" && Number.isFinite(a.heading) ? pinAngle(a.heading, tf) : null,
         kind: a.kind ?? "enemy",
-        label: (a.kind ?? "enemy") === "npc" || spoilers ? (a.label ?? names.get(`${a.kind ?? "enemy"}:${a.id}`)) : undefined,
+        label: (a.kind ?? "enemy") === "npc" || spoilers ? (pt(a.label) ?? names.get(`${a.kind ?? "enemy"}:${a.id}`)) : undefined,
       }));
-  }, [liveHere, loc?.actors, t, spoilers, map, fetched]);
+  }, [liveHere, loc?.actors, tf, spoilers, map, fetched]);
 
   // Chip counts; "opened/total" over the markers that carry a flag once the game reports flags.
   const kinds = useMemo(() => {
@@ -632,16 +637,16 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
     saveHidden(next);
   };
 
-  if (!map) return <div class="empty">This game has no maps.</div>;
+  if (!map) return <div class="empty">{t("This game has no maps.")}</div>;
 
   // Location is in world units when the map has a transform, in map pixels otherwise.
   const pin: Pin | null =
     loc && loc.map_id === map.id
       ? {
-          x: t ? t.sx * loc.x + t.ox : loc.x,
-          y: t ? t.sz * loc.y + t.oz : loc.y,
-          angle: typeof loc.heading === "number" && Number.isFinite(loc.heading) ? pinAngle(loc.heading, t) : null,
-          label: loc.label,
+          x: tf ? tf.sx * loc.x + tf.ox : loc.x,
+          y: tf ? tf.sz * loc.y + tf.oz : loc.y,
+          angle: typeof loc.heading === "number" && Number.isFinite(loc.heading) ? pinAngle(loc.heading, tf) : null,
+          label: pt(loc.label),
         }
       : null;
   const unmapped = loc && !maps.some((m) => m.id === loc.map_id) ? loc : null;
@@ -686,7 +691,7 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
       )}
       <label class="spoiler-check">
         <input type="checkbox" checked={spoilers} onChange={(e) => toggleSpoilers((e.target as HTMLInputElement).checked)} />
-        Spoilers
+        {t("Spoilers")}
       </label>
       <MapCanvas
         key={map.id}
@@ -707,10 +712,10 @@ export function MapsTab({ data, gameId, params }: { data: GameData; gameId: stri
         onGo={go}
       />
       <div class="legend">
-        {pin && <span><i class="you" />You{pin.label ? `: ${pin.label}` : ""}</span>}
-        {unmapped?.label && <span><i class="you" />You: {unmapped.label}</span>}
-        <span><i class="ok" />Done</span>
-        <span><i />To do</span>
+        {pin && <span><i class="you" />{t("You")}{pin.label ? `: ${pin.label}` : ""}</span>}
+        {unmapped?.label && <span><i class="you" />{t("You")}: {pt(unmapped.label)}</span>}
+        <span><i class="ok" />{t("Done")}</span>
+        <span><i />{t("To do")}</span>
       </div>
     </div>
   );

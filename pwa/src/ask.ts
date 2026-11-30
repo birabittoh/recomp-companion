@@ -1,4 +1,5 @@
 import { ApiError, call } from "./api";
+import { t } from "./i18n";
 
 export type AskFailure = "offline" | "expired" | "failed" | "timeout" | "error";
 
@@ -55,10 +56,10 @@ export async function ask<T = unknown>(
 export const askMessage = (e: unknown): string =>
   e instanceof AskError
     ? {
-        offline: "The game is not online right now.",
-        expired: "The game did not answer in time.",
-        timeout: "The game did not answer in time.",
-        failed: "The game could not do that.",
-        error: "Cancelled.",
+        offline: t("The game is not online right now."),
+        expired: t("The game did not answer in time."),
+        timeout: t("The game did not answer in time."),
+        failed: t("The game could not do that."),
+        error: t("Cancelled."),
       }[e.reason]
-    : "Could not reach the server.";
+    : t("Could not reach the server.");

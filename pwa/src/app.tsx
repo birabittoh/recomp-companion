@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { ApiError, api, isNetworkError, loginUrl } from "./api";
 import { brand } from "./brand";
+import { useLang } from "./i18n";
+import { t } from "./i18n";
 import { cacheClear, cacheGet, cacheSet } from "./cache";
 import { interceptLinks, navigate, useRoute } from "./router";
 import { applyTheme } from "./theme";
@@ -26,16 +28,22 @@ export function Landing({ offline }: { offline?: boolean }) {
       <h1>{l.title || brand.name}</h1>
       {l.tagline && <p class="big muted" style={{ fontSize: "1.1rem" }}>{l.tagline}</p>}
       {l.body && <p class="muted">{l.body}</p>}
-      {offline && <p class="muted">You are offline and not logged in.</p>}
+      {offline && <p class="muted">{t("You are offline and not logged in.")}</p>}
       {(!cfg || cfg.discord_enabled) && (
-        <a class="btn primary" data-native href={loginUrl(next)}>{l.login_label || "Log in with Discord"}</a>
+        <a class="btn primary" data-native href={loginUrl(next)}>{l.login_label || t("Log in with Discord")}</a>
       )}
-      {cfg?.dev_login && <a class="btn" data-native href={loginUrl(next, true)}>Dev login</a>}
+      {cfg?.dev_login && <a class="btn" data-native href={loginUrl(next, true)}>{t("Dev login")}</a>}
     </div>
   );
 }
 
+/** Remounts the tree when the language changes, so state built from translated text starts clean. */
 export function App() {
+  const lang = useLang();
+  return <Shell key={lang} />;
+}
+
+function Shell() {
   const route = useRoute();
   const [auth, setAuth] = useState<Auth>({ status: "loading" });
   const [games, setGames] = useState<GameSummary[] | null>(null);
@@ -116,7 +124,7 @@ export function App() {
       view = <Home user={auth.user} games={games} multi={multi} />;
       break;
     default:
-      view = <div class="empty">Page not found. <a href="/"><u>Go home</u></a></div>;
+      view = <div class="empty">{t("Page not found.")} <a href="/"><u>{t("Go home")}</u></a></div>;
   }
   return view;
 }

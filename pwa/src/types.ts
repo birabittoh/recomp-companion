@@ -138,6 +138,8 @@ export interface Pack {
   labels?: Record<string, Record<string, string>>;
   /** Variants the game can capture, e.g. ["full", "no_ui"]. */
   screenshot_variants?: (string | { id: string; label?: string })[];
+  /** Language to the versioned URL of the pack's translations (spec 4.2). */
+  strings?: Record<string, string>;
 }
 
 export interface Catalogue {

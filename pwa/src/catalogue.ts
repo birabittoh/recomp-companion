@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import type { Achievement, Catalogue, GameData, GameState, Marker, Milestone, Stat } from "./types";
 
 export interface MilestoneView extends Milestone {
@@ -53,18 +54,18 @@ export const milestoneMarkers = (m: { marker?: Marker | null; markers?: Marker[]
   m.markers ?? (m.marker ? [m.marker] : []);
 
 export function groupMilestones(views: MilestoneView[], cat: Catalogue): Group<MilestoneView>[] {
-  return group(views, cat, "Other");
+  return group(views, cat, t("Other"));
 }
 
 export function groupStats(cat: Catalogue): Group<Stat>[] {
-  return group([...cat.stats].sort(byOrder), cat, "General");
+  return group([...cat.stats].sort(byOrder), cat, t("General"));
 }
 
 export const counter = (m: MilestoneView): string | null =>
   m.total && m.total > 0 ? `${m.done ? m.total : Math.min(m.progress, m.total)}/${m.total}` : null;
 
 export function milestoneTitle(m: MilestoneView): string {
-  return m.hidden ? "Secret milestone" : m.title || m.id;
+  return m.hidden ? t("Secret milestone") : m.title || m.id;
 }
 
 export interface Progress {

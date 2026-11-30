@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { cacheGet, cacheSet } from "./cache";
 import { formatStat } from "./format";
+import { t } from "./i18n";
 import type { Aggregate, StatDist } from "./types";
 
 const TTL_MS = 60 * 60 * 1000; // the server recomputes hourly at most
@@ -29,7 +30,7 @@ export function loadAggregate(gameId: string, now = Date.now()): Promise<Aggrega
 
 export const pctText = (p: number) => `${p >= 10 || Number.isInteger(p) ? Math.round(p) : p.toFixed(1)}%`;
 
-export const communityLine = (p: number) => `${pctText(p)} of players`;
+export const communityLine = (p: number) => t("{pct} of players", { pct: pctText(p) });
 
 export const isRare = (p: number | undefined) => p !== undefined && p < RARE_BELOW;
 
@@ -54,4 +55,4 @@ export function statBar(value: number, d: StatDist): StatBar | null {
 }
 
 export const bandText = (d: StatDist, unit?: string) =>
-  `Typical ${formatStat(d.p25, unit)} to ${formatStat(d.p75, unit)}, median ${formatStat(d.median, unit)}`;
+  t("Typical {lo} to {hi}, median {mid}", { lo: formatStat(d.p25, unit), hi: formatStat(d.p75, unit), mid: formatStat(d.median, unit) });

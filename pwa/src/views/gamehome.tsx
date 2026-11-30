@@ -3,6 +3,7 @@ import { api, packUrl } from "../api";
 import { resolveTiles } from "../home";
 import type { Tile } from "../home";
 import { Icon } from "../icons";
+import { t } from "../i18n";
 import type { GameData } from "../types";
 import { KebabMenu, PresencePill } from "../ui";
 
@@ -61,9 +62,9 @@ export function GameHome(props: {
       <div class="home-bg" style={bg ? { backgroundImage: `url("${bg}")` } : undefined} data-has-image={bg ? "1" : "0"} />
       <header class="home-top">
         {props.showBack ? (
-          <a class="home-games" href="/" aria-label="All games">
+          <a class="home-games" href="/" aria-label={t("All games")}>
             <Icon name="grid" />
-            <span>Games</span>
+            <span>{t("Games")}</span>
           </a>
         ) : (
           <span class="grow" />
@@ -71,9 +72,9 @@ export function GameHome(props: {
         <span class="grow" />
         <KebabMenu
           items={[
-            { label: "Settings", href: "/settings" },
-            { label: "Devices", href: "/settings#devices" },
-            { label: "Log out", onClick: logout },
+            { label: t("Settings"), href: "/settings" },
+            { label: t("Devices"), href: "/settings#devices" },
+            { label: t("Log out"), onClick: logout },
           ]}
         />
       </header>
@@ -89,7 +90,7 @@ export function GameHome(props: {
         )}
       </div>
 
-      <nav class="tiles" aria-label="Sections">
+      <nav class="tiles" aria-label={t("Sections")}>
         {tiles.map((t, i) => (
           <TileLink key={`${t.view}${i}`} tile={t} gameId={gameId} frames={home?.tile_frame} />
         ))}

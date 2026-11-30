@@ -67,8 +67,8 @@ bare array the server wraps it in the usual envelope:
 * `GET /api/v1/games/:id/screenshots` returns `{ok, screenshots: [...], quota}` with `quota` = `{max_auto, max_manual, auto_used, manual_used, user_bytes, user_bytes_max}`.
 * `GET /api/v1/devices` returns `{ok, devices: [...]}`.
 * `GET /api/v1/games/:id` returns `{ok, pack, catalogue, state, summary}`.
-  `pack` is `{id, title, short_title, icon, base_url, theme, maps}` or `null`
-  when the game has no pack. `?spoilers=1` (or the stored preference) returns
+  `pack` is `{id, title, short_title, icon, base_url, theme, maps, strings, ...}` or `null`
+  when the game has no pack; `strings` is described under Translations. `?spoilers=1` (or the stored preference) returns
   secret entries in full, still with `secret: true`.
 * `GET /api/v1/pair/:code` returns `{ok, device_name, platform, game_id,
   game_title, game_version, expires_in, claimed}`; `POST /api/v1/pair/claim`
@@ -236,6 +236,22 @@ or copy the file with its `-wal`/`-shm` siblings while stopped. With the fs
 driver also copy `blobs/`; with S3 the bucket is the backup. Keep
 `session_secret` (or set `RCOMP_SESSION_SECRET`) if you want logins to survive
 a restore.
+
+## Translations
+
+A pack may hold `strings/<lang>.json` and `strings/<lang>.game.json` for `en`, `it`,
+`fr`, `de`, `es`, `ja` (spec 4.2). `src/strings.ts` reads them with `pack.json` on
+start and on `SIGHUP`, merges the `.game` file under the authored one per field,
+drops unknown keys and non string values, and keeps the result, its body and a
+content hash in memory (`PackRegistry.stringsFor`). A missing or malformed file
+logs a warning (`pack <id>: strings ... ignored`) and is skipped; the pack always loads.
+
+* `GET /api/v1/games/:id` carries `pack.strings`: `{ "<lang>": "/api/v1/packs/<id>/strings/<lang>?v=<hash>" }`, only for languages with a file.
+* `GET /api/v1/packs/:id/strings/:lang` is public (like the pack files) and returns the merged
+  `{catalogue, text}` JSON, 404 for an unknown pack or language. It sends `ETag: "<hash>"` and answers
+  `If-None-Match` with 304. With `?v=<current hash>` it is `public, max-age=31536000, immutable`; without
+  it or with a stale hash it is `no-cache`, so a changed file is picked up after `SIGHUP` even
+  though other pack files cache for an hour. The raw files stay reachable under `/packs/<id>/strings/`.
 
 ## Packs
 

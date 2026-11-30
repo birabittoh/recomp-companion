@@ -300,7 +300,7 @@ sees, `detail` is the card text (hidden by the map's Spoilers checkbox), and
 
 Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
-developer. A pack folder may also hold `strings/<lang>.json` overrides (later).
+developer. Translations live in `strings/` (section 4.2).
 
 ### 4.1 Variants (releases of one game)
 
@@ -326,6 +326,54 @@ unknown). Not to be confused with `screenshot_variants`, which are capture modes
   disjoint (one image and marker set per release, for example). An entry without
   `variants` cannot share its id. Map lookups by id are made after filtering, so
   a `location.map_id` resolves to the entry of the effective variant.
+
+### 4.2 Translations (`strings/`)
+
+`pack.json` is written in English, the source language. Languages are `en`, `it`,
+`fr`, `de`, `es`, `ja`. A pack folder may hold, per language, `strings/<lang>.json`
+(authored, committed by the pack author) and `strings/<lang>.game.json`
+(extracted from game data, optional). Both have the same shape, every key optional:
+
+```json
+{
+  "catalogue": {
+    "milestones":   { "<id>": { "title": "...", "description": "..." } },
+    "achievements": { "<id>": { "title": "...", "description": "..." } },
+    "stats":        { "<id>": { "title": "...", "unit": "..." } },
+    "categories":   { "<id>": "<title>" },
+    "tiles":        { "<view>": "<title>", "<view>:<category>": "<title>" },
+    "maps":         { "<map id>": "<title>" },
+    "groups":       { "<map group title in English>": "<title>" }
+  },
+  "text": { "<exact English source string>": "<translation>" }
+}
+```
+
+* The server merges `<lang>.game.json` first and `<lang>.json` over it, per field,
+  so authored text wins. A missing, unreadable or malformed file is logged as a
+  warning and skipped; it never fails the pack. Unknown keys and non string values
+  are dropped.
+* `catalogue` translates by id. `tiles` keys are the home tile `view`; a `goals`
+  tile with `params.category` is looked up as `goals:<category>` first. Tiles
+  without a `title` take the PWA's own name for the view unless `tiles` has one.
+  `stats.unit` only replaces a custom unit label; the standard units
+  (`count`, `seconds`, `currency`, `percent`, `distance`, `raw`) drive number
+  formatting and are never replaced.
+* `text` is a lookup by exact English string for everything that has no id: map
+  marker `title` and `detail`, `location.label`, live actor labels, session
+  labels, breakdown label tables (`labels`), breakdown `groups` titles and
+  untranslated category, tile, map and group titles.
+* Anything not translated stays English. Redacted secrets (`"Secret"` stubs) are
+  never translated by id, so a title cannot leak.
+* The PWA's own interface strings are not part of a pack.
+
+Delivery: `GET /api/v1/games/:id` lists the languages a pack has as
+`pack.strings`, an object `{ "<lang>": "/api/v1/packs/<game_id>/strings/<lang>?v=<hash>" }`
+(absent keys mean no file). The URL returns the merged strings (above shape) and
+needs no login. `<hash>` is the first 12 hex chars of the SHA-256 of the merged
+JSON; a request whose `v` equals the current hash is immutable for a year, any
+other request revalidates through the `ETag`, so edits show up after a reload of
+the packs despite the one hour cache of pack files.
 
 ## 5. Screenshots: storage budget
 

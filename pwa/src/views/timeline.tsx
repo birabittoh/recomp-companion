@@ -4,6 +4,8 @@ import { Breakdown, TierProgress } from "../breakdown-ui";
 import { cacheGet, cacheSet } from "../cache";
 import { deltaParts, formatClock, formatDateTime, formatDay, formatDayShort } from "../format";
 import { Icon } from "../icons";
+import { locale, t } from "../i18n";
+import { pt, ptEntry } from "../packstrings";
 import { pullLabel } from "../pull-label";
 import { usePullToRefresh } from "../pull";
 import { navigate } from "../router";
@@ -27,14 +29,18 @@ export function dayNeighbours(days: Day[], date: string): { older?: Day; newer?:
 }
 
 function EventRow({ e, gameId, onOpen }: { e: TimelineEvent; gameId: string; onOpen: (e: TimelineEvent) => void }) {
+  // The server redacts undone secrets to "Secret"; those keep their stub instead of the pack's title.
+  const section = e.kind === "achievement" ? "achievements" : "milestones";
+  const title = e.title === "Secret" ? t("Secret") : ptEntry(section, e.id, "title", e.title);
+  const description = e.title === "Secret" ? e.description : ptEntry(section, e.id, "description", e.description);
   return (
     <li class="tl-item">
       <div class="tl-time">{formatClock(e.at)}</div>
-      <div class="tl-title">{e.title}</div>
-      <div class="muted small">{e.kind === "achievement" ? "Achievement" : "Milestone"}{e.description ? ` · ${e.description}` : ""}</div>
+      <div class="tl-title">{title}</div>
+      <div class="muted small">{e.kind === "achievement" ? t("Achievement") : t("Milestone")}{description ? ` · ${description}` : ""}</div>
       {e.shot && (
         <div class="tl-shot">
-          <button onClick={() => onOpen(e)} aria-label={`Open screenshot: ${e.title}`}>
+          <button onClick={() => onOpen(e)} aria-label={t("Open screenshot: {title}", { title })}>
             <img src={e.shot.url} width={e.shot.width} height={e.shot.height} alt="" loading="lazy" />
           </button>
           <SaveButton
@@ -89,7 +95,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
       } else if (e instanceof ApiError && e.status === 404) {
         setTl(null);
         setError("");
-      } else setError("Could not load the daily progress.");
+      } else setError(t("Could not load the daily progress."));
     } finally {
       setBusy(false);
     }
@@ -104,12 +110,12 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
   if (!tl) {
     return (
       <div class="card empty" style={{ marginTop: "12px" }}>
-        {error || "No activity recorded yet. Play with the game paired and your days show up here."}
+        {error || t("No activity recorded yet. Play with the game paired and your days show up here.")}
       </div>
     );
   }
   const { older, newer } = dayNeighbours(days ?? [], tl.date);
-  const title = `Daily progress (${formatDay(tl.date)})`;
+  const heading = t("Daily progress ({day})", { day: formatDay(tl.date) });
 
   return (
     <div class="daily">
@@ -118,60 +124,61 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
       {error && <ErrorBanner>{error}</ErrorBanner>}
 
       <div class="daily-tabs" role="tablist">
-        {(["timeline", "data"] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} onClick={() => go({ tab: t })}>
-            {t === "timeline" ? "Timeline" : "Data"}
+        {(["timeline", "data"] as const).map((k) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => go({ tab: k })}>
+            {k === "timeline" ? t("Timeline") : t("Data")}
           </button>
         ))}
       </div>
 
-      <h2 class="daily-title">{title}</h2>
+      <h2 class="daily-title">{heading}</h2>
       <div class="daily-meta">
-        {tl.updated_at && <span class="muted small">Last updated: {formatDateTime(tl.updated_at)}</span>}
-        <button class="icon-btn" aria-label="Refresh" disabled={busy} onClick={load}><Icon name="refresh" /></button>
+        {tl.updated_at && <span class="muted small">{t("Last updated: {when}", { when: formatDateTime(tl.updated_at) })}</span>}
+        <button class="icon-btn" aria-label={t("Refresh")} disabled={busy} onClick={load}><Icon name="refresh" /></button>
       </div>
 
       <div class="daypick">
-        <button class="icon-btn" aria-label="Previous day" disabled={!older} onClick={() => older && go({ date: older.date })}><Icon name="chev_left" /></button>
+        <button class="icon-btn" aria-label={t("Previous day")} disabled={!older} onClick={() => older && go({ date: older.date })}><Icon name="chev_left" /></button>
         <select
-          aria-label="Choose a day"
+          aria-label={t("Choose a day")}
           value={tl.date}
           onChange={(e) => go({ date: (e.target as HTMLSelectElement).value })}
         >
           {(days ?? [{ date: tl.date, events: tl.events.length }]).map((d) => (
             <option key={d.date} value={d.date}>
               {formatDayShort(d.date)}
-              {d.play_seconds ? ` · ${deltaParts(d.play_seconds, "seconds").num.replace("+", "")} min` : ""}
+              {d.play_seconds ? ` · ${t("{n} min", { n: deltaParts(d.play_seconds, "seconds").num.replace("+", "") })}` : ""}
             </option>
           ))}
         </select>
-        <button class="icon-btn" aria-label="Next day" disabled={!newer} onClick={() => newer && go({ date: newer.date })}><Icon name="chev_right" /></button>
+        <button class="icon-btn" aria-label={t("Next day")} disabled={!newer} onClick={() => newer && go({ date: newer.date })}><Icon name="chev_right" /></button>
       </div>
 
       {tab === "timeline" ? (
         tl.events.length === 0 ? (
-          <div class="empty">Nothing happened on this day.</div>
+          <div class="empty">{t("Nothing happened on this day.")}</div>
         ) : (
           <ol class="tl">
             {tl.events.map((e) => <EventRow key={`${e.kind}:${e.id}`} e={e} gameId={gameId} onOpen={setOpen} />)}
           </ol>
         )
       ) : tl.stats.filter((s) => dataStat(s.id)).length === 0 ? (
-        <div class="empty">No stats changed on this day.</div>
+        <div class="empty">{t("No stats changed on this day.")}</div>
       ) : (
         <div class="stack">
           {tl.stats.filter((s) => dataStat(s.id)).map((s) => {
             const def = data.catalogue.stats.find((x) => x.id === s.id);
             const p = deltaParts(s.delta, s.unit);
+            const name = ptEntry("stats", s.id, "title", s.title);
             return (
-              <section class="card ornate delta" key={s.id} aria-label={s.title}>
+              <section class="card ornate delta" key={s.id} aria-label={name}>
                 <div class="row" style={{ flexWrap: "nowrap", alignItems: "baseline" }}>
-                  <h3 class="grow">{s.title}</h3>
+                  <h3 class="grow">{name}</h3>
                   <span class="delta-num">{p.num}{p.unit && <small> {p.unit}</small>}</span>
                 </div>
-                {RUNNING_TOTAL.has(s.id) && <div class="muted">Total {s.value.toLocaleString()}</div>}
+                {RUNNING_TOTAL.has(s.id) && <div class="muted">{t("Total {n}", { n: s.value.toLocaleString(locale()) })}</div>}
                 {s.breakdown && s.breakdown.length > 0 && (
-                  <Breakdown rows={s.breakdown} unit={s.unit} delta groupTitles={def?.breakdown?.groups} />
+                  <Breakdown rows={s.breakdown.map((r) => ({ ...r, label: pt(r.label) }))} unit={s.unit} delta groupTitles={def?.breakdown?.groups} />
                 )}
                 {s.tier && <TierProgress tier={s.tier} delta={s.delta} unit={s.unit} />}
               </section>
@@ -183,7 +190,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
       {open?.shot && (
         <Lightbox
           url={open.shot.url}
-          caption={open.title}
+          caption={ptEntry(open.kind === "achievement" ? "achievements" : "milestones", open.id, "title", open.title)}
           meta={`${formatDateTime(open.at)}`}
           filename={shotFilename(gameId, open.at, "auto", open.shot.variant)}
           onClose={() => setOpen(null)}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { ApiError, api } from "../api";
 import { ask, askMessage } from "../ask";
 import { formatBytes, formatDate } from "../format";
+import { locale, t } from "../i18n";
 import type { Quota, Shot } from "../types";
 import { shotFilename } from "../save";
 import { ErrorBanner, Spinner } from "../ui";
@@ -27,7 +28,7 @@ export interface Variant {
   label: string;
 }
 
-const tag = (s: Shot) => (s.variant === "no_ui" ? <em class="badge">No UI</em> : null);
+const tag = (s: Shot) => (s.variant === "no_ui" ? <em class="badge">{t("No UI")}</em> : null);
 
 interface TabProps {
   gameId: string;
@@ -60,7 +61,7 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
     } catch (e) {
       if (!alive.current) return;
       setShots((s) => s ?? []);
-      setError(e instanceof ApiError ? "Could not load screenshots." : "Screenshots need a connection.");
+      setError(e instanceof ApiError ? t("Could not load screenshots.") : t("Screenshots need a connection."));
     }
   }, [gameId]);
 
@@ -80,7 +81,7 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
     try {
       await ask(gameId, "screenshot", { variant }, { intervalMs: pollMs });
       await refresh();
-      setNote("Screenshot saved.");
+      setNote(t("Screenshot saved."));
       // The upload can land just after the game's answer.
       setTimeout(() => alive.current && void refresh(), 2000);
     } catch (e) {
@@ -101,7 +102,7 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
       setShots((l) => l && l.filter((x) => x.id !== s.id));
       setOpen(null);
     } catch {
-      setError("Could not delete that screenshot.");
+      setError(t("Could not delete that screenshot."));
     }
   };
 
@@ -115,35 +116,35 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
       <div class="chips" role="tablist">
         {(["auto", "manual"] as const).map((k) => (
           <button class="chip" role="tab" key={k} aria-selected={kind === k} onClick={() => setKind(k)}>
-            {k === "auto" ? "Automatic" : "Manual"} {byKind[k].length}
+            {k === "auto" ? t("Automatic") : t("Manual")} {byKind[k].length}
           </button>
         ))}
       </div>
       <div class="row" style={{ margin: "0 0 12px" }}>
         <button class="btn primary sm" disabled={taking || !online} onClick={take}>
-          {taking ? "Waiting for the game…" : "Take screenshot"}
+          {taking ? t("Waiting for the game…") : t("Take screenshot")}
         </button>
         {variants.length > 1 && (
-          <select aria-label="Screenshot variant" value={variant} onChange={(e) => setPicked((e.target as HTMLSelectElement).value)} class="btn sm">
+          <select aria-label={t("Screenshot variant")} value={variant} onChange={(e) => setPicked((e.target as HTMLSelectElement).value)} class="btn sm">
             {variants.map((v) => <option value={v.id} key={v.id}>{v.label}</option>)}
           </select>
         )}
-        {!online && <span class="muted small">The game is not online.</span>}
+        {!online && <span class="muted small">{t("The game is not online.")}</span>}
         {note && <span class="muted small" role="status">{note}</span>}
       </div>
       <p class="muted small" style={{ margin: "0 4px 12px" }} data-testid="quota">
-        {kind === "auto" ? "Auto" : "Manual"}: {left} left of {cap[kind]}. New screenshots replace the oldest.
+        {t("{kind}: {left} left of {cap}. New screenshots replace the oldest.", { kind: kind === "auto" ? t("Auto") : t("Manual"), left, cap: cap[kind] })}
       </p>
       {list.length === 0 ? (
         <div class="empty">
           {kind === "auto"
-            ? "Automatic screenshots appear when you unlock achievements."
-            : "Use the screenshot button in the game to save one."}
+            ? t("Automatic screenshots appear when you unlock achievements.")
+            : t("Use the screenshot button in the game to save one.")}
         </div>
       ) : (
         <div class="shots">
           {list.map((s) => (
-            <button class="shot" key={s.id} onClick={() => setOpen(s)} aria-label={s.caption || `Screenshot ${formatDate(s.taken_at)}`}>
+            <button class="shot" key={s.id} onClick={() => setOpen(s)} aria-label={s.caption || t("Screenshot {when}", { when: formatDate(s.taken_at) })}>
               <img src={s.url} alt="" loading="lazy" width={s.width} height={s.height} referrerpolicy="no-referrer" />
               <span>{s.caption || formatDate(s.taken_at)} {tag(s)}</span>
             </button>
@@ -154,7 +155,7 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
         <Lightbox
           url={open.url}
           caption={open.caption}
-          meta={`${new Date(open.taken_at * 1000).toLocaleString()} · ${open.width}×${open.height} · ${formatBytes(open.bytes)}`}
+          meta={`${new Date(open.taken_at * 1000).toLocaleString(locale())} · ${open.width}×${open.height} · ${formatBytes(open.bytes)}`}
           filename={shotFilename(gameId, open.taken_at, open.kind, open.variant)}
           tag={tag(open)}
           onClose={() => setOpen(null)}

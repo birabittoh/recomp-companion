@@ -10,6 +10,7 @@ import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
 import { projectHome } from "./packs.js";
+import { isLang } from "./strings.js";
 
 const safeNext = (n: unknown): string => (typeof n === "string" && /^\/(?![/\\])/.test(n) && n.length < 512 ? n : "/");
 
@@ -214,6 +215,26 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({ ok: true, games });
   });
 
+  /** Language to versioned URL of the pack's string files (spec 4.2). */
+  const stringsInfo = (gid: string): Record<string, string> =>
+    Object.fromEntries([...(c.packs.stringsFor(gid) ?? [])].map(([lang, s]) => [lang, `/api/v1/packs/${gid}/strings/${lang}?v=${s.hash}`]));
+
+  // Public like the pack files. The hash in the listed URL makes a response immutable; any other
+  // request revalidates through the ETag, so edits show up despite the one hour cache of pack files.
+  app.get("/api/v1/packs/:game_id/strings/:lang", (h) => {
+    const lang = h.req.param("lang");
+    const s = isLang(lang) ? c.packs.stringsFor(h.req.param("game_id"))?.get(lang) : undefined;
+    if (!s) throw new HttpError(404, "not_found");
+    const tag = `"${s.hash}"`;
+    const headers = {
+      etag: tag,
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": h.req.query("v") === s.hash ? "public, max-age=31536000, immutable" : "no-cache",
+    };
+    if (h.req.header("if-none-match") === tag) return new Response(null, { status: 304, headers });
+    return new Response(s.body, { headers });
+  });
+
   app.get("/api/v1/games/:game_id", async (h) => {
     const u = await user(h);
     const gid = h.req.param("game_id");
@@ -229,7 +250,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({
       ok: true,
       pack: pack
-        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, maps: mapsForVariant(pack.maps, effectiveVariant(pack, state.session?.variant)), home: projectHome(gid, pack.home), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)) }
+        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, maps: mapsForVariant(pack.maps, effectiveVariant(pack, state.session?.variant)), home: projectHome(gid, pack.home), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)), strings: stringsInfo(gid) }
         : null,
       catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
       state: publicState(state),

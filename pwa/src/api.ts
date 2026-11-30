@@ -1,3 +1,4 @@
+import type { PackStrings } from "./packstrings";
 import type {
   Aggregate, AppConfig, Day, Device, GameData, GameSummary, PairInfo, Quota, Shot, Timeline, User,
 } from "./types";
@@ -61,6 +62,7 @@ export const api = {
   unpair: (id: string) => call<unknown>("DELETE", `/api/v1/devices/${enc(id)}`),
   pairInfo: (code: string) => call<PairInfo>("GET", `/api/v1/pair/${enc(code)}`),
   claim: (code: string) => call<unknown>("POST", "/api/v1/pair/claim", { pair_code: code }),
+  packStrings: (url: string) => call<PackStrings>("GET", url),
   logout: () => call<unknown>("POST", "/auth/logout"),
   deleteAccount: () => call<unknown>("DELETE", "/api/v1/me"),
 };

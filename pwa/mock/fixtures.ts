@@ -136,6 +136,7 @@ export const pack: Pack = {
   maps,
   labels: { areas: AREAS },
   screenshot_variants: ["full", "no_ui"],
+  strings: { it: `/api/v1/packs/${GAME_ID}/strings/it` },
   // Same shape the server sends: absolute pack URLs. The dark frame is left out on purpose
   // so the CSS drawn fallback gets exercised next to the image frame.
   home: {
@@ -234,3 +235,9 @@ export const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" heig
 export const frameLightSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><defs><radialGradient id="p" cx=".5" cy=".4" r=".7"><stop offset="0" stop-color="#f6edd2"/><stop offset="1" stop-color="#d9bf80"/></radialGradient></defs><rect x="4" y="4" width="248" height="248" rx="22" fill="url(#p)" stroke="#b8893a" stroke-width="8"/><rect x="18" y="18" width="220" height="220" rx="14" fill="none" stroke="#b8893a" stroke-opacity=".5" stroke-width="3"/></svg>`;
 export const iconSvg2 = (view: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><${view === "map" ? 'path d="M64 12l30 90-30-20-30 20z" fill="#c0392b" stroke="#fff" stroke-width="6"' : 'rect x="26" y="20" width="76" height="88" rx="10" fill="#8a5a2b" stroke="#f6edd2" stroke-width="6"'}/>${view === "goals" ? '<path d="M44 48h40M44 66h40M44 84h24" stroke="#f6edd2" stroke-width="7" stroke-linecap="round"/>' : ""}</svg>`;
+
+// Served at pack.strings.it to try the language switch in mock mode.
+export const stringsIt = {
+  catalogue: { categories: { story: "Storia", dungeons: "Sotterranei", collect: "Collezione", secrets: "Segreti" }, stats: { play_time: { title: "Tempo di gioco" }, gold: { title: "Oro" } }, achievements: { "1": { title: "Prima luce", description: "Accendi la lampada." } }, tiles: { map: "Mappa del mondo" } },
+  text: { "Hearth Inn": "Locanda del Focolare", "Glass Fields": "Campi di Vetro", "First play": "Prima partita" },
+};

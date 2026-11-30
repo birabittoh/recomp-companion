@@ -1,10 +1,11 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import { t } from "./i18n";
 import type { User } from "./types";
 import { formatDate, presenceLabel } from "./format";
 import { Icon } from "./icons";
 
-export const Spinner = () => <div class="spinner" role="status" aria-label="Loading" />;
+export const Spinner = () => <div class="spinner" role="status" aria-label={t("Loading")} />;
 
 export function Bar({ value, max }: { value: number; max: number }) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
@@ -49,8 +50,8 @@ export function Avatar({ user }: { user: User }) {
 export function StaleBanner({ at, onRetry }: { at: number; onRetry: () => void }) {
   return (
     <div class="banner" role="status">
-      <span>Offline. Showing data last synced {formatDate(Math.floor(at / 1000))}.</span>
-      <button class="btn sm" onClick={onRetry}>Retry</button>
+      <span>{t("Offline. Showing data last synced {when}.", { when: formatDate(Math.floor(at / 1000)) })}</span>
+      <button class="btn sm" onClick={onRetry}>{t("Retry")}</button>
     </div>
   );
 }
@@ -75,7 +76,7 @@ export function TopBar(props: {
   return (
     <header class="top">
       {props.back && (
-        <a class="icon-btn" href={props.back} aria-label="Back"><Icon name="back" /></a>
+        <a class="icon-btn" href={props.back} aria-label={t("Back")}><Icon name="back" /></a>
       )}
       {props.icon && <img class="game-icon" src={props.icon} alt="" />}
       <div class="grow">
@@ -83,7 +84,7 @@ export function TopBar(props: {
         {props.sub}
       </div>
       {props.user && (
-        <a href="/settings" aria-label="Account and devices"><Avatar user={props.user} /></a>
+        <a href="/settings" aria-label={t("Account and devices")}><Avatar user={props.user} /></a>
       )}
     </header>
   );
@@ -92,7 +93,7 @@ export function TopBar(props: {
 export function SpoilerToggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
     <button class="chip" aria-pressed={on} onClick={() => onChange(!on)}>
-      {on ? "Spoilers shown" : "Show spoilers"}
+      {on ? t("Spoilers shown") : t("Show spoilers")}
     </button>
   );
 }
@@ -108,7 +109,7 @@ export function PresencePill({ online, playing, last_seen, label }: { online?: b
 }
 
 export const CommunityNote = () => (
-  <p class="muted small" style={{ margin: "4px 4px 8px" }}>Not enough players yet for community numbers.</p>
+  <p class="muted small" style={{ margin: "4px 4px 8px" }}>{t("Not enough players yet for community numbers.")}</p>
 );
 
 export interface MenuItem {
@@ -134,7 +135,7 @@ export function KebabMenu({ items }: { items: MenuItem[] }) {
   }, [open]);
   return (
     <div class="kebab">
-      <button class="icon-btn" aria-label="Menu" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button class="icon-btn" aria-label={t("Menu")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon name="more" />
       </button>
       {open && (

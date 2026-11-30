@@ -2,6 +2,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { GAME_RE, ID_RE } from "./util.js";
+import { loadPackStrings, type Lang, type LoadedStrings } from "./strings.js";
 
 export interface Entry {
   id: string;
@@ -243,6 +244,7 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
 
 export class PackRegistry {
   private packs = new Map<string, Pack>();
+  private strings = new Map<string, Map<Lang, LoadedStrings>>();
   constructor(
     private dir: string,
     private log: (level: "info" | "warn" | "error", msg: string) => void = () => {},
@@ -254,6 +256,7 @@ export class PackRegistry {
   }
   load(): void {
     const next = new Map<string, Pack>();
+    const nextStrings = new Map<string, Map<Lang, LoadedStrings>>();
     let names: string[] = [];
     try {
       names = fs.readdirSync(this.dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
@@ -276,15 +279,26 @@ export class PackRegistry {
         }
         pack.catalogue_version = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);
         next.set(name, pack);
+        try {
+          const st = loadPackStrings(path.join(this.dir, name), (l, m) => this.log(l, `pack ${name}: ${m}`));
+          if (st.size) nextStrings.set(name, st);
+        } catch (e) {
+          this.log("warn", `pack ${name}: strings unreadable: ${(e as Error).message}`);
+        }
       } catch (e) {
         this.log("error", `pack ${name} unreadable: ${(e as Error).message}`);
       }
     }
     this.packs = next;
+    this.strings = nextStrings;
     this.log("info", `loaded ${next.size} pack(s)`);
   }
   get(id: string): Pack | undefined {
     return this.packs.get(id);
+  }
+  /** Merged strings of a pack, by language. */
+  stringsFor(id: string): Map<Lang, LoadedStrings> | undefined {
+    return this.strings.get(id);
   }
   ids(): string[] {
     return [...this.packs.keys()];

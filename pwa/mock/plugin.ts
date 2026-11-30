@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import { AREAS, GAME_ID, SHOT_MAX, catalogue, frameLightSvg, homeBgSvg, iconSvg, iconSvg2, logoSvg, initialShots, initialState, mapMarkers, mapSvg, pack, shotSvg } from "./fixtures.ts";
+import { AREAS, GAME_ID, SHOT_MAX, catalogue, frameLightSvg, homeBgSvg, iconSvg, iconSvg2, logoSvg, initialShots, initialState, mapMarkers, mapSvg, pack, shotSvg, stringsIt } from "./fixtures.ts";
 
 // In-memory stand-in for the real server: enough surface for UI work.
 export function mockPlugin(): Plugin {
@@ -97,6 +97,7 @@ export function mockPlugin(): Plugin {
         if (p === "/auth/logout") { loggedIn = false; return send(res, 200, { ok: true }); }
         if (p === "/api/v1/config") return send(res, 200, { ok: true, discord_enabled: true, dev_login: true, public_url: "http://localhost:5173" });
 
+        if (p === `/api/v1/packs/${GAME_ID}/strings/it`) return send(res, 200, stringsIt);
         if (p.startsWith("/packs/")) {
           const rest = p.split("/").slice(3).join("/");
           if (rest === "pack.json") return send(res, 200, pack);

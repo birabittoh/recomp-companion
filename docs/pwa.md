@@ -231,8 +231,33 @@ never carries their dialogue. Passages and save points keep their text, since
 area names stay visible. Live actors are tappable and take their name from the
 static marker with the same `object_id` (enemy names only with spoilers on).
 
+## Languages
+
+English is the source; `it`, `fr`, `de`, `es` and `ja` are translated. `src/i18n.ts` holds
+`t(english, vars?)`: the English text is the key, `{name}` placeholders are filled from `vars`,
+and an unknown string stays English. The dictionaries are `src/i18n/<lang>.ts` and are loaded on
+demand (one small chunk per language, precached by the service worker). `tests/i18n.test.ts` fails
+when a `t("...")` string in `src` is missing from a dictionary, when a dictionary keeps a string
+nothing uses, or when a translation changes the placeholders. To add UI text, wrap it in `t()` and
+add it to all five dictionaries.
+
+* The language is the saved choice (`localStorage` key `rcomp.lang`, per device, picked in Settings,
+  Preferences), else the first of `navigator.languages` that is supported, else English.
+  `main.tsx` loads it before the first render, sets `<html lang>`, and `App` remounts the tree when it
+  changes. Dates and numbers use the browser's own regional variant of that language when it has one
+  (`locale()`), else `it-IT`, `fr-FR`, `de-DE`, `es-ES`, `ja-JP`, `en-US`.
+* Pack text (spec 4.2): `GameView` fetches `pack.strings[lang]` (`src/packstrings.ts`, cached in
+  `localStorage` by URL for offline use) and `localizeGame` translates the catalogue, categories,
+  home tiles, maps, groups, marker text and label tables by id or by exact English text, falling back
+  to English field by field. Secret stubs are never translated. Views read the active strings through
+  `pt(text)` (marker titles and details, `location.label`, live actor labels, breakdown labels) and
+  `ptEntry(section, id, field, fallback)` (timeline rows, which the server sends in English). Tile
+  titles come from `viewTitle()` in `src/home.ts`, which also honours the pack's `tiles` strings.
+* The mock game serves an Italian sample (`mock/fixtures.ts`, `stringsIt`).
+
 ## Adding a view
 
+0. Wrap every user visible string in `t()` (see Languages).
 1. Create `src/views/<name>.tsx` exporting a component that takes the
    `GameData` (or fetches what it needs through `src/api.ts`).
 2. For a game view: add it to `VIEW_ROUTE` and `VIEW_TITLE` in `src/home.ts`

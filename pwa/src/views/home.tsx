@@ -1,5 +1,6 @@
 import { useEffect } from "preact/hooks";
 import { brand } from "../brand";
+import { t } from "../i18n";
 import { navigate } from "../router";
 import type { GameSummary, User } from "../types";
 import { Bar, PresencePill, Spinner, TopBar } from "../ui";
@@ -17,11 +18,11 @@ export function Home({ user, games, multi }: { user: User; games: GameSummary[] 
         <Spinner />
       ) : games.length === 0 ? (
         <div class="card center" style={{ marginTop: "16px" }}>
-          <h2>No games yet</h2>
+          <h2>{t("No games yet")}</h2>
           <p class="muted">
-            Start your game, open its companion menu and scan the QR code or enter the pairing code below.
+            {t("Start your game, open its companion menu and scan the QR code or enter the pairing code below.")}
           </p>
-          <a class="btn primary" href="/pair">Enter a pairing code</a>
+          <a class="btn primary" href="/pair">{t("Enter a pairing code")}</a>
         </div>
       ) : (
         <>
@@ -38,14 +39,14 @@ export function Home({ user, games, multi }: { user: User; games: GameSummary[] 
                 </div>
                 <div style={{ margin: "12px 0 8px" }}><Bar value={g.percent ?? 0} max={100} /></div>
                 <div class="muted small">
-                  {g.milestones_done ?? 0}/{g.milestones_total ?? 0} milestones
-                  {g.achievements_total ? ` · ${g.achievements_done ?? 0}/${g.achievements_total} achievements` : ""}
+                  {t("{done}/{total} milestones", { done: g.milestones_done ?? 0, total: g.milestones_total ?? 0 })}
+                  {g.achievements_total ? ` · ${t("{done}/{total} achievements", { done: g.achievements_done ?? 0, total: g.achievements_total })}` : ""}
                 </div>
               </a>
             ))}
           </div>
           <div class="row" style={{ marginTop: "16px", justifyContent: "center" }}>
-            <a class="btn" href="/pair">Pair another device</a>
+            <a class="btn" href="/pair">{t("Pair another device")}</a>
           </div>
         </>
       )}
