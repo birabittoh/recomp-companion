@@ -204,7 +204,36 @@ export interface Equipment {
   entries: EquipmentEntry[];
 }
 
+export interface PartyMagic {
+  id: number;
+  name: string;
+  kind: "light" | "dark";
+  /** Character level at which it is learned. */
+  level: number;
+  echoes?: number;
+  icon?: string;
+  variants?: string[];
+}
+
+export interface PartyCharacter {
+  /** Matches the id the game's party answer uses. */
+  id: string;
+  /** English name; display through pt(). */
+  name: string;
+  portrait: string;
+  portrait_big?: string;
+  variants?: string[];
+  magic: PartyMagic[];
+}
+
+/** Every character of the release with the magic they learn (spec 4.5). */
+export interface PartyRoster {
+  title?: string;
+  characters: PartyCharacter[];
+}
+
 export interface Pack {
+  party?: PartyRoster | null;
   challenges?: Challenges | null;
   equipment?: Equipment | null;
   home?: Home | null;

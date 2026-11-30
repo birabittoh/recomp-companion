@@ -1,5 +1,6 @@
 import { locale, t } from "./i18n";
-import type { EquipmentEntry, GameState } from "./types";
+import { pt } from "./packstrings";
+import type { Equipment, EquipmentEntry, GameState } from "./types";
 
 /** held: in the inventory or worn now. seen: held at some earlier time. none: never. unknown: the game reports no inventory. */
 export type Possession = "held" | "seen" | "none" | "unknown";
@@ -40,11 +41,19 @@ export function groupOwners(entries: EquipmentEntry[], group: string): string[] 
   return out;
 }
 
+/** Everything one character can wear (named in the entry's owners, already resolved per release), in group then pack order. */
+export function wearableBy(eq: Equipment, name: string): EquipmentEntry[] {
+  const rank = new Map(eq.groups.map((g, i) => [g.id, i]));
+  return eq.entries
+    .filter((e) => e.owners?.includes(name))
+    .sort((a, b) => (rank.get(a.group) ?? 0) - (rank.get(b.group) ?? 0) || (a.order ?? 0) - (b.order ?? 0) || a.title.localeCompare(b.title));
+}
+
 /** Who can use an item: "Everyone", "Everyone but X and Y" when most can, else the names. */
 export function ownersText(owners: string[], roster: string[]): string {
   const missing = roster.filter((r) => !owners.includes(r));
   if (!missing.length) return t("Everyone");
   if (missing.length < owners.length)
-    return t("Everyone but {names}", { names: new Intl.ListFormat(locale(), { style: "long", type: "conjunction" }).format(missing) });
-  return owners.join(", ");
+    return t("Everyone but {names}", { names: new Intl.ListFormat(locale(), { style: "long", type: "conjunction" }).format(missing.map((n) => pt(n))) });
+  return owners.map((n) => pt(n)).join(", ");
 }

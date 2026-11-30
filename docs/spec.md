@@ -349,6 +349,7 @@ unknown). Not to be confused with `screenshot_variants`, which are capture modes
 * Hiding is display only: the server never rejects or drops state ids of a
   restricted entry, whatever the variant, and the game's `catalogue` reply is
   unfiltered.
+* `party.characters[]` and their `magic[]` entries (§4.5) take `variants` too, and are filtered the same way.
 * A map id may appear in several `maps[]` entries when their `variants` are
   disjoint (one image and marker set per release, for example). An entry without
   `variants` cannot share its id. Map lookups by id are made after filtering, so
@@ -469,6 +470,40 @@ is matched to `state.inventory` by its `id`.
 * An entry is done once its id was ever held: in `state.inventory` now (held)
   or in `inventory_seen` (seen before). A game that reports no inventory leaves
   the entry unknown, which is not the same as not held.
+
+### 4.5 Party
+
+Optional `party`: every character of the release with the magic they learn, for
+the Party screen. It lists the whole roster so the screen works with the game
+closed; who is in the party now comes from the game's `party` answer.
+
+```json
+"party": {
+  "title": "Party",
+  "characters": [ { "id": "allegretto", "name": "Allegretto",
+                    "portrait": "assets/portraits/allegretto.webp",
+                    "portrait_big": "assets/portraits/allegretto_big.webp",
+                    "variants": ["ps3"],
+                    "magic": [ { "id": 1, "name": "Light Shot", "kind": "light", "level": 12,
+                                 "echoes": 3, "icon": "assets/magic/1.png", "variants": ["ps3"] } ] } ]
+}
+```
+
+* `id` is a unique id, the same one the game's party answer uses; `name` is the
+  English display name. It also keys equipment `owners` (§4.4), so the two
+  must spell a name alike. Names and magic names are English source text
+  translated through `strings.text` (§4.2) when shown.
+* `portrait` and `portrait_big` are pack relative images (the big one falls back
+  to `portrait`). Magic is in display order: `kind` is `light` or `dark`,
+  `level` (1 to 99) is where the character learns it, `echoes` its cost,
+  `icon` an optional pack relative image (the PWA draws a light or dark glyph
+  without one).
+* `variants` may sit on a character and on a magic entry; the server returns the
+  block for the effective variant as `pack.party`, and the PWA filters again.
+* The `party` answer's members are `{id, name?, level, hp, hp_max, exp}`, `exp`
+  being the total EXP. EXP maps to a level by the game's curve (`pwa/src/exp.ts`):
+  the first level costs 200; then `cost += inc; inc += step; step += 9` from
+  `inc = 10`, `step = 45`, each cost truncated; level 99 and 99,999,999 EXP cap it.
 
 ## 5. Screenshots: storage budget
 

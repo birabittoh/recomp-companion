@@ -249,6 +249,23 @@ const ja: Record<string, string> = {
   "Already collected": "入手済み",
   "Turn on spoilers to see where to find it": "ネタバレをオンにすると入手場所が見られます",
   "No known source yet": "入手方法は不明",
+  "Wearable equipment": "装備できるもの",
+  "Abilities": "アビリティ",
+  "Experience": "経験値",
+  "{done} of {total}": "{done}/{total}",
+  "Not in the party": "パーティにいない",
+  "{n} EXP": "{n} EXP",
+  "{n} EXP to next level": "次のレベルまで{n} EXP",
+  "Max level": "最大レベル",
+  "EXP not known yet": "EXPはまだ不明",
+  "Light": "光",
+  "Dark": "闇",
+  "Echoes: {n}": "エコー: {n}",
+  "Learned": "習得済み",
+  "Character not found": "キャラクターが見つかりません",
+  "Experience curve": "経験値曲線",
+  "{name}, {kind}, level {n}": "{name}、{kind}、レベル{n}",
+  "Level {n}": "レベル{n}",
 };
 
 export default ja;

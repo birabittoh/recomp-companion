@@ -25,6 +25,10 @@ export function applyVariant(data: GameData): GameData {
           .filter(ok)
           .map((e) => ({ ...e, markers: e.markers?.filter(ok), rewards: e.rewards.filter(ok) })),
       },
+      party: data.pack.party && {
+        ...data.pack.party,
+        characters: data.pack.party.characters.filter(ok).map((c) => ({ ...c, magic: c.magic.filter(ok) })),
+      },
       equipment: data.pack.equipment && {
         ...data.pack.equipment,
         entries: data.pack.equipment.entries

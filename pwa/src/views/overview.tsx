@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { packUrl } from "../api";
-import { AskError, ask, askMessage } from "../ask";
-import { asLocation, partyMembers, partySupport } from "../party";
+import { ask, askMessage } from "../ask";
+import { asLocation, partyMembers } from "../party";
+import { usePartyAsk } from "../partyask";
 import { statTotal } from "../breakdown";
 import { achievementTotals, achievementViews, milestoneViews, milestoneTitle, overall } from "../catalogue";
 import { formatDate, formatStat } from "../format";
 import { t } from "../i18n";
 import { pt } from "../packstrings";
-import type { GameData, Location } from "../types";
+import type { GameData, Location, PartyCharacter } from "../types";
 import { Bar, Ring } from "../ui";
 
 /** Convention path assets/portraits/<id>.webp; hidden when the pack lacks the file. */
@@ -20,32 +21,15 @@ function Portrait({ gameId, id }: { gameId: string; id?: string }) {
   );
 }
 
-export function PartyPanel({ gameId, page = false }: { gameId: string; page?: boolean }) {
-  const [data, setData] = useState<unknown>(undefined);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  const live = useRef(true);
-  useEffect(() => () => void (live.current = false), []);
+/** The member's name in the selected language when the pack knows the character. */
+const displayName = (m: { id?: string; name: string }, characters?: PartyCharacter[]): string => {
+  const id = m.id?.toLowerCase();
+  const c = id ? characters?.find((x) => x.id === id) : undefined;
+  return c ? pt(c.name) : m.name;
+};
 
-  const run = async () => {
-    setBusy(true);
-    try {
-      const d = await ask(gameId, "party");
-      partySupport.set(gameId, true);
-      if (live.current) setData(d);
-    } catch (e) {
-      if (live.current) setNote(askMessage(e));
-      // "failed" or silence means the game has no party query; hide the panel.
-      if (e instanceof AskError && e.reason !== "offline") partySupport.set(gameId, false);
-      if (live.current && e instanceof AskError && e.reason !== "offline") setData(undefined);
-    } finally {
-      if (live.current) setBusy(false);
-    }
-  };
-
-  useEffect(() => {
-    if (partySupport.get(gameId) !== false) void run();
-  }, [gameId]);
+export function PartyPanel({ gameId, page = false, characters }: { gameId: string; page?: boolean; characters?: PartyCharacter[] }) {
+  const { live: data, busy, note, run } = usePartyAsk(gameId, true);
 
   if (data === undefined) {
     if (!page) return null;
@@ -64,7 +48,7 @@ export function PartyPanel({ gameId, page = false }: { gameId: string; page?: bo
             <div key={m.id ?? m.name}>
               <div class="row">
                 <Portrait gameId={gameId} id={m.id} />
-                <b class="grow">{m.name}</b>
+                <b class="grow">{displayName(m, characters)}</b>
                 {m.level !== undefined && <span class="counter">{t("Lv {n}", { n: m.level })}</span>}
                 {m.hp !== undefined && m.hp_max ? <span class="counter">{t("{hp}/{max} HP", { hp: m.hp, max: m.hp_max })}</span> : null}
               </div>
@@ -156,7 +140,7 @@ export function Overview({ data, gameId, onLocation }: { data: GameData; gameId:
       )}
 
       {data.presence?.online && <WhereAmI gameId={gameId} onLocation={onLocation} />}
-      {data.presence?.online && <PartyPanel gameId={gameId} />}
+      {data.presence?.online && <PartyPanel gameId={gameId} characters={data.pack?.party?.characters} />}
 
       {at.total > 0 && (
         <a class="card" href={`${base}/trophies`}>

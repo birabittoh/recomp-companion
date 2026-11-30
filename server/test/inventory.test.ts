@@ -127,3 +127,50 @@ test("equipment is validated and filtered by variant", async () => {
   assert.equal(g.pack.equipment.entries[0].sources[0].markers.length, 2);
   t.close();
 });
+
+const PARTY = {
+  title: "Party",
+  characters: [
+    { id: "a", name: "A", portrait: "assets/portraits/a.webp", magic: [
+      { id: 1, name: "Light bolt", kind: "light", level: 12, echoes: 3 },
+      { id: 2, name: "Only b", kind: "dark", level: 40, variants: ["b"] },
+    ] },
+    { id: "z", name: "Z", portrait: "assets/portraits/z.webp", portrait_big: "assets/portraits/z_big.webp", variants: ["b"], magic: [] },
+  ],
+};
+
+test("party is validated and filtered by variant", async () => {
+  const base = { schema: 1, id: "ppack", title: "P", default_variant: "a", authoritative: true, maps: [{ id: "m1", image: "a.webp" }], party: PARTY };
+  assert.deepEqual(validatePack(base, "ppack").errors, []);
+  const errs = (party: unknown) => validatePack({ ...base, party }, "ppack").errors.join("|");
+  const one = (c: object) => ({ characters: [{ id: "a", name: "A", portrait: "p.webp", magic: [], ...c }] });
+  const m = (x: object) => one({ magic: [{ id: 1, name: "M", kind: "light", level: 5, ...x }] });
+  assert.match(errs({ characters: [PARTY.characters[0], PARTY.characters[0]] }), /duplicate id a/);
+  assert.match(errs(one({ id: "Bad Id" })), /bad id/);
+  assert.match(errs(one({ portrait: "../x.webp" })), /bad portrait/);
+  assert.match(errs(one({ variants: [] })), /bad variants/);
+  assert.match(errs(m({ kind: "grey" })), /kind must be light or dark/);
+  assert.match(errs(m({ level: 0 })), /level must be 1 to 99/);
+  assert.match(errs(m({ level: 100 })), /level must be 1 to 99/);
+  assert.match(errs(m({ echoes: -1 })), /bad echoes/);
+  assert.match(errs(m({ icon: "/abs.png" })), /bad icon/);
+  assert.equal(errs(m({ level: 99 })), "");
+
+  const t = mk();
+  const dir = path.join(t.dir, "packs", "ppack");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "pack.json"), JSON.stringify(base));
+  fs.writeFileSync(path.join(dir, "a.webp"), "x");
+  t.ctx.packs.load();
+  const cookie = await t.login();
+  const { token } = await t.pair(cookie, "ppack");
+  const game = async () => (await t.call("GET", "/api/v1/games/ppack", { cookie })).json;
+  let g = await game();
+  assert.deepEqual(g.pack.party.characters.map((c: any) => c.id), ["a"]);
+  assert.deepEqual(g.pack.party.characters[0].magic.map((x: any) => x.id), [1]);
+  await t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "ppack", full: true, state: { session: { playing: false, variant: "b" } } } });
+  g = await game();
+  assert.deepEqual(g.pack.party.characters.map((c: any) => c.id), ["a", "z"]);
+  assert.deepEqual(g.pack.party.characters[0].magic.map((x: any) => x.id), [1, 2]);
+  t.close();
+});

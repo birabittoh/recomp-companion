@@ -115,7 +115,7 @@ function Shell() {
   let view;
   switch (route.name) {
     case "game":
-      view = <GameView gameId={route.gameId!} tab={route.tab} params={route.params} user={auth.user} showBack={multi} onUnauthorized={onLoggedOut} onSpoilers={setSpoilers} />;
+      view = <GameView gameId={route.gameId!} tab={route.tab} sub={route.sub} params={route.params} user={auth.user} showBack={multi} onUnauthorized={onLoggedOut} onSpoilers={setSpoilers} />;
       break;
     case "settings":
       view = <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSetting={setSetting} />;

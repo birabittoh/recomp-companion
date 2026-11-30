@@ -19,7 +19,9 @@ import { CommunityView } from "./community";
 import { GameHome } from "./gamehome";
 import { MapsTab } from "./maps";
 import { MilestonesTab } from "./milestones";
-import { Overview, PartyPanel } from "./overview";
+import { Overview } from "./overview";
+import { PartyDetail, PartyView } from "./party";
+import { pt } from "../packstrings";
 import { TimelineView } from "./timeline";
 import { ShotsTab } from "./shots";
 import { StatsTab } from "./stats";
@@ -27,6 +29,7 @@ import { StatsTab } from "./stats";
 interface Props {
   gameId: string;
   tab?: string;
+  sub?: string;
   params: URLSearchParams;
   user: User;
   onSpoilers: (v: boolean) => void;
@@ -34,7 +37,7 @@ interface Props {
   onUnauthorized: () => void;
 }
 
-export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, onSpoilers }: Props) {
+export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthorized, onSpoilers }: Props) {
   const spoilers = !!user.settings?.spoilers;
   const key = `game:${gameId}:${spoilers ? "s" : "n"}`;
   const lang = useLang();
@@ -126,6 +129,7 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
       ? route
       : undefined;
   const base = `/games/${encodeURIComponent(gameId)}`;
+  const character = view === "party" && sub ? pack?.party?.characters.find((c) => c.id === sub) : undefined;
   const title = pack?.title ?? data?.summary?.title ?? gameId;
 
   if (missing && !data) {
@@ -170,8 +174,8 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
   return (
     <main class="app">
       <TopBar
-        title={routeTitle(view) ?? ""}
-        back={base}
+        title={character ? pt(character.name) : (routeTitle(view) ?? "")}
+        back={view === "party" && sub ? `${base}/party` : base}
         user={user}
         sub={
           pres ? (
@@ -194,9 +198,9 @@ export function GameView({ gameId, tab, params, user, showBack, onUnauthorized, 
           {view === "photos" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
           {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} />}
           {view === "community" && <CommunityView data={data} agg={agg} />}
-          {view === "party" && <PartyPanel gameId={gameId} page />}
+          {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} /> : <PartyView data={data} gameId={gameId} />)}
           {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
-          {view === "equipment" && <EquipmentView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} focus={params.get("focus")} />}
+          {view === "equipment" && <EquipmentView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}
         </>
       )}
     </main>

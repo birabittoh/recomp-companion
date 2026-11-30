@@ -220,6 +220,13 @@ export function equipmentForVariant(q: Pack["equipment"], variant: string | unde
   };
 }
 
+/** The roster, characters and their magic meant for one variant. */
+export function partyForVariant(q: Pack["party"], variant: string | undefined): Pack["party"] | null {
+  if (!q) return null;
+  const ok = (v: string[] | undefined) => matchesVariant(v, variant);
+  return { ...q, characters: q.characters.filter((c) => ok(c.variants)).map((c) => ({ ...c, magic: c.magic.filter((m) => ok(m.variants)) })) };
+}
+
 export function forVariant(cat: Catalogue, variant: string | undefined): Catalogue {
   const ok = (e: Entry) => matchesVariant(e.variants, variant);
   const withMarkers = (e: Entry): Entry =>

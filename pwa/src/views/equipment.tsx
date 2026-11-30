@@ -3,6 +3,7 @@ import { packUrl } from "../api";
 import { type EquipFilter, type Possession, groupEntries, groupOwners, heldIds, isDone, matchesFilter, ownersText, possession } from "../equipment";
 import { flagReader } from "../flags";
 import { t } from "../i18n";
+import { pt } from "../packstrings";
 import type { EquipmentSource, GameData } from "../types";
 import { Check, SpoilerToggle, useFlash } from "../ui";
 
@@ -25,12 +26,21 @@ const POSSESSION_TEXT: Record<Possession, () => string> = {
   unknown: () => t("Not reported by the game"),
 };
 
-function Tick({ p }: { p: Possession }) {
+export function Tick({ p }: { p: Possession }) {
   return (
     <span class={`check tick-${p}`} role="img" aria-label={POSSESSION_TEXT[p]()} title={POSSESSION_TEXT[p]()}>
       {isDone(p) && <Check />}
     </span>
   );
+}
+
+/** The item's pack icon; with `keepSpace`, items without art (costumes) get an empty frame so rows line up. */
+export function ItemIcon({ gameId, icon, keepSpace = false }: { gameId: string; icon?: string; keepSpace?: boolean }) {
+  return icon ? (
+    <img class="item-icon" src={packUrl(gameId, icon)} alt="" width={24} height={24} loading="lazy" />
+  ) : keepSpace ? (
+    <span class="item-icon item-icon-empty" aria-hidden="true" />
+  ) : null;
 }
 
 const chipStyle = { minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" };
@@ -69,14 +79,24 @@ function Sources({ sources, gameId, maps, flag }: { sources: EquipmentSource[]; 
   );
 }
 
-export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; focus?: string | null }) {
+export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus, ownerParam }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; focus?: string | null; ownerParam?: string | null }) {
   const eq = data.pack?.equipment;
   const target = focus ? eq?.entries.find((e) => e.id === focus) : undefined;
-  const [group, setGroup] = useState<string | null>(target?.group ?? null);
+  // A character link opens on the first group that has gear for them.
+  const firstFor = (o: string | null | undefined) =>
+    o ? eq?.groups.find((g) => eq.entries.some((e) => e.group === g.id && e.owners?.includes(o)))?.id ?? null : null;
+  const [group, setGroup] = useState<string | null>(target?.group ?? firstFor(ownerParam));
   const flash = useFlash(target ? focus : null);
   const [filter, setFilter] = useState<EquipFilter>("all");
-  const [owner, setOwner] = useState<string | null>(null);
+  const [owner, setOwner] = useState<string | null>(ownerParam ?? null);
   const [open, setOpen] = useState<Set<string>>(() => new Set(target ? [target.id] : []));
+  useEffect(() => {
+    if (!ownerParam || target) return;
+    setOwner(ownerParam);
+    setFilter("all");
+    const g = firstFor(ownerParam);
+    if (g) setGroup(g);
+  }, [ownerParam]);
   // Another focus link while the page is up: show the item's group and open it.
   useEffect(() => {
     if (!target) return;
@@ -135,7 +155,7 @@ export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus }: { d
             <option value="">{t("Everyone")}</option>
             {owners.map((o) => (
               <option key={o} value={o}>
-                {o}
+                {pt(o)}
               </option>
             ))}
           </select>
@@ -151,7 +171,7 @@ export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus }: { d
               <Tick p={p} />
               <div class="body">
                 <button class="equip-head" aria-expanded={expanded} onClick={() => toggle(e.id)}>
-                  {e.icon && <img class="item-icon" src={packUrl(gameId, e.icon)} alt="" width={24} height={24} loading="lazy" />}
+                  <ItemIcon gameId={gameId} icon={e.icon} />
                   <span class="title">{e.title}</span>
                   {count && count > 1 ? <span class="counter"> x{count}</span> : null}
                   {e.owners?.length ? <span class="muted small"> {ownersText(e.owners, roster)}</span> : null}

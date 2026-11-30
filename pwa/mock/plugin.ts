@@ -26,9 +26,9 @@ export function mockPlugin(): Plugin {
     }
     if (r.type === "party")
       return { ok: true, data: { party: [
-        { name: "Aria", level: 18, hp: 212, hp_max: 260 },
-        { name: "Bram", level: 17, hp: 140, hp_max: 301 },
-        { name: "Fen", level: 16, hp: 99, hp_max: 99 },
+        { id: "aria", name: "Aria", level: 18, hp: 212, hp_max: 260, exp: 5400 },
+        { id: "bram", name: "Bram", level: 17, hp: 140, hp_max: 301, exp: 4700 },
+        { id: "fen", name: "Fen", level: 16, hp: 99, hp_max: 99, exp: 4100 },
       ] } };
     if (r.type === "screenshot") {
       const id = `s${nextShot++}`;

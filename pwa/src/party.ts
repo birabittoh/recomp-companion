@@ -1,3 +1,5 @@
+import type { PartyCharacter } from "./types";
+
 export interface Member {
   /** The game's character id, used for the portrait path. */
   id?: string;
@@ -5,6 +7,8 @@ export interface Member {
   level?: number;
   hp?: number;
   hp_max?: number;
+  /** Total EXP. */
+  exp?: number;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -20,7 +24,7 @@ export function partyMembers(data: unknown): Member[] | null {
     const name = typeof m.name === "string" ? m.name : id ? id[0].toUpperCase() + id.slice(1) : null;
     if (name === null) return null;
     const num = (v: unknown) => (typeof v === "number" ? v : undefined);
-    out.push({ id, name, level: num(m.level), hp: num(m.hp), hp_max: num(m.hp_max) });
+    out.push({ id, name, level: num(m.level), hp: num(m.hp), hp_max: num(m.hp_max), exp: num(m.exp) });
   }
   return out;
 }
@@ -50,3 +54,31 @@ export const partySupport = {
     support.clear();
   },
 };
+
+/** One character of the release, with what the game last said about them. */
+export interface RosterRow {
+  character: PartyCharacter;
+  /** False greys the row; true when nothing is known about the party. */
+  inParty: boolean;
+  member?: Member;
+}
+
+const norm = (s: string | undefined): string => (s ?? "").trim().toLowerCase();
+
+/** A game answer's member for a roster character: by id first, then by name. */
+export function memberFor(c: PartyCharacter, members: Member[], names: string[]): Member | undefined {
+  return members.find((m) => norm(m.id) === c.id) ?? members.find((m) => !m.id && names.some((n) => norm(n) === norm(m.name)));
+}
+
+/**
+ * Every character of the roster, in pack order. `members` is the live answer, else the cached one;
+ * null means the party was never learned, so nobody is greyed.
+ */
+export function mergeRoster(characters: PartyCharacter[], members: Member[] | null, display: (name: string) => string = (n) => n): RosterRow[] {
+  return characters.map((character) => {
+    const member = members ? memberFor(character, members, [character.name, display(character.name)]) : undefined;
+    return { character, inParty: !members || !!member, member };
+  });
+}
+
+export const partyCacheKey = (gameId: string): string => `party:${gameId}`;

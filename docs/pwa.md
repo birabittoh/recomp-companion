@@ -17,7 +17,7 @@ npm run build        # tsc --noEmit, then vite build into pwa/dist
 ```
 
 The server serves `pwa/dist` same-origin. Routing uses real paths (`/`,
-`/games/:id` (home), `/games/:id/<view>` (`overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`, `challenges`, `equipment`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
+`/games/:id` (home), `/games/:id/<view>` (`/games/:id/party/<character>` is a character page; `overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`, `challenges`, `equipment`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
 non-API paths with `index.html` (the PWA's `/pair?code=` link depends on it).
 
 ## Screenshot harness
@@ -131,7 +131,7 @@ Nothing blocks the context menu, so long press works as well.
   `screenshot_variants`, default `full`), the overview "Where am I?" button
   (`location`) and the optional Party panel (`party`; shown only if the game
   answers, and a refusal is remembered for 5 minutes). Members are `{id, name?,
-  level, hp, hp_max}`; the portrait is the pack file `assets/portraits/<id>.webp`
+  level, hp, hp_max, exp}`; the portrait is the pack file `assets/portraits/<id>.webp`
   (no schema field) and is hidden when missing. Add a new request type
   by calling `ask` from a view.
 * A shot with `ui_url` shows its UI layer stacked over the base image, in the
@@ -329,3 +329,30 @@ one (the router counts in app entries in `history.state.depth`), and to the
 parent page otherwise. `?focus=<id>` on `/goals` and `/equipment` scrolls to
 that milestone or item and flashes it; on `/equipment` it also opens the item.
 Score piece numbers and equipment rewards in Challenges link there.
+
+## Party
+
+`/games/:id/party` (`src/views/party.tsx`) lists every character of `pack.party`
+(spec 4.5), so it works with the game closed. The last `party` answer is kept per game in
+`localStorage` (`cache.ts`, key `party:<game>`); characters missing from it are
+greyed and say "Not in the party", and with nothing cached nobody is greyed. With the game online
+`usePartyAsk` (`src/partyask.ts`) still asks live and merges level, hp and `exp`
+over the roster; the "party support" memory in `party.ts` is unchanged and the
+overview Party panel shares the same hook. A pack without `party` keeps the old
+panel. Pending or failed asks never hide the roster.
+
+`/games/:id/party/<character>` is the detail page: big portrait, the experience
+graph (`views/expgraph.tsx`, curve from `src/exp.ts`) with the current EXP marked
+(live, else the cached answer, none when unknown), the level and EXP to the next one,
+and every ability at the level it unlocks (circle for light, diamond for dark, icon
+inside when the pack has one; name on hover, focus or tap, each is a keyboard
+reachable button). Abilities at or below the character's level count as learned.
+The wearable list is every equipment entry whose `owners` (already resolved for the
+release by `applyVariant`) include the character, each with the Equipment view's
+held, seen or not held mark (`heldIds` and `possession`), the item icon (an empty
+frame for costumes), a count "n of m" linking to `/equipment?owner=<English name>`,
+and a row link to `/equipment?focus=<id>`. The Equipment view reads `?owner=` into its
+character filter.
+
+Character names stay English in the data and are translated with `pt()` where shown
+(roster, detail, Equipment owners and filter); the English name is the filter key.

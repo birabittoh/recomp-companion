@@ -134,6 +134,29 @@ export const pack: Pack = {
   icon: "icon.svg",
   theme: { primary: "#2f8f83", accent: "#ffcf5c", background: "#0b1f24", surface: "#12303a", text: "#e8fbf6", font: "Georgia" },
   maps,
+  party: {
+    title: "Party",
+    characters: [
+      { id: "aria", name: "Aria", portrait: "assets/portraits/aria.svg", magic: [
+        { id: 1, name: "Spark", kind: "light", level: 3, echoes: 1 },
+        { id: 2, name: "Dawn Veil", kind: "light", level: 12, echoes: 3 },
+        { id: 3, name: "Dusk Bite", kind: "dark", level: 20, echoes: 4 },
+        { id: 4, name: "Prism", kind: "light", level: 45, echoes: 6, variants: ["ps3"] },
+      ] },
+      { id: "bram", name: "Bram", portrait: "assets/portraits/bram.svg", magic: [{ id: 10, name: "Stone Hymn", kind: "dark", level: 8, echoes: 2 }] },
+      { id: "fen", name: "Fen", portrait: "assets/portraits/fen.svg", magic: [] },
+      { id: "wren", name: "Wren", portrait: "assets/portraits/wren.svg", variants: ["ps3"], magic: [] },
+    ],
+  },
+  equipment: {
+    title: "Equipment",
+    groups: [{ id: "weapon", title: "Weapons" }, { id: "armor", title: "Armor" }],
+    entries: [
+      { id: "1", title: "Glass Knife", group: "weapon", owners: ["Aria"], order: 1, sources: [{ kind: "shop", title: "Harbour shop" }] },
+      { id: "2", title: "Oak Staff", group: "weapon", owners: ["Bram", "Aria"], order: 2, sources: [{ kind: "chest", title: "Moss Cellar" }] },
+      { id: "3", title: "Lamp Coat", group: "armor", owners: ["Aria"], order: 3 },
+    ],
+  },
   labels: { areas: AREAS },
   screenshot_variants: ["full", "no_ui"],
   strings: { it: `/api/v1/packs/${GAME_ID}/strings/it` },

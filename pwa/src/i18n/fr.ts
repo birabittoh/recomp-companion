@@ -249,6 +249,23 @@ const fr: Record<string, string> = {
   "Already collected": "Déjà récupéré",
   "Turn on spoilers to see where to find it": "Activez les spoilers pour voir où le trouver",
   "No known source yet": "Aucune source connue",
+  "Wearable equipment": "Équipement portable",
+  "Abilities": "Capacités",
+  "Experience": "Expérience",
+  "{done} of {total}": "{done} sur {total}",
+  "Not in the party": "Hors du groupe",
+  "{n} EXP": "{n} EXP",
+  "{n} EXP to next level": "{n} EXP avant le niveau suivant",
+  "Max level": "Niveau maximum",
+  "EXP not known yet": "EXP pas encore connue",
+  "Light": "Lumière",
+  "Dark": "Ombre",
+  "Echoes: {n}": "Échos : {n}",
+  "Learned": "Apprise",
+  "Character not found": "Personnage introuvable",
+  "Experience curve": "Courbe d'expérience",
+  "{name}, {kind}, level {n}": "{name}, {kind}, niveau {n}",
+  "Level {n}": "Niveau {n}",
 };
 
 export default fr;

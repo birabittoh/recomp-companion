@@ -135,9 +135,14 @@ export function localizeGame(data: GameData, s: PackStrings | null): GameData {
       entries: data.pack.equipment.entries.map((e) => ({
         ...e,
         title: pt(e.title, s),
-        owners: e.owners?.map((o) => pt(o, s)),
         sources: e.sources?.map((x) => ({ ...x, title: pt(x.title, s) })),
       })),
+    },
+    // Character names stay English (they key the equipment owners) and are translated where shown.
+    party: data.pack.party && {
+      ...data.pack.party,
+      title: pt(data.pack.party.title, s),
+      characters: data.pack.party.characters.map((c) => ({ ...c, magic: c.magic.map((m) => ({ ...m, name: pt(m.name, s) })) })),
     },
     labels: labelTables(data.pack.labels, s),
   };

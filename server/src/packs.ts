@@ -57,6 +57,8 @@ export interface Pack {
   challenges?: Challenges;
   /** Every weapon, armor piece and accessory with where to find it (§4.4). */
   equipment?: Equipment;
+  /** The Party screen's roster (§4.5). */
+  party?: PartyRoster;
   /** Id of the stat holding play time in seconds, used for the per day summary. */
   play_time_stat?: string;
   /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
@@ -124,6 +126,34 @@ export interface Equipment {
   title?: string;
   groups: { id: string; title: string }[];
   entries: EquipmentEntry[];
+}
+
+export interface PartyMagic {
+  id: number;
+  name: string;
+  kind: "light" | "dark";
+  /** Character level at which it is learned. */
+  level: number;
+  /** Echo cost. */
+  echoes?: number;
+  icon?: string;
+  variants?: string[];
+}
+
+export interface PartyCharacter {
+  id: string;
+  name: string;
+  portrait: string;
+  portrait_big?: string;
+  variants?: string[];
+  /** In display order. */
+  magic: PartyMagic[];
+}
+
+/** Every character of the release with the magic they learn (§4.5). */
+export interface PartyRoster {
+  title?: string;
+  characters: PartyCharacter[];
 }
 
 export const HOME_VIEWS = ["overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings", "timeline", "challenges", "equipment"];
@@ -364,6 +394,39 @@ function validateEquipment(q: unknown, errors: string[]): void {
   });
 }
 
+function validateParty(q: unknown, errors: string[]): void {
+  if (q === undefined) return;
+  if (!isObj(q)) return void errors.push("party must be an object");
+  if (q.title !== undefined && typeof q.title !== "string") errors.push("party.title must be a string");
+  if (!Array.isArray(q.characters)) return void errors.push("party.characters must be an array");
+  const ids = new Set<string>();
+  q.characters.forEach((c, i) => {
+    const at = `party.characters[${i}]`;
+    if (!isObj(c) || typeof c.id !== "string" || !ID_RE.test(c.id)) return void errors.push(`${at}: bad id`);
+    if (ids.has(c.id)) errors.push(`${at}: duplicate id ${c.id}`);
+    ids.add(c.id);
+    if (typeof c.name !== "string" || !c.name) errors.push(`${at}: name required`);
+    if (!safeRel(c.portrait)) errors.push(`${at}: bad portrait`);
+    if (c.portrait_big !== undefined && !safeRel(c.portrait_big)) errors.push(`${at}: bad portrait_big`);
+    if (c.variants !== undefined && badVariants(c.variants)) errors.push(`${at}: bad variants`);
+    if (!Array.isArray(c.magic)) return void errors.push(`${at}: magic must be an array`);
+    const mids = new Set<number>();
+    c.magic.forEach((m, j) => {
+      const mt = `${at}.magic[${j}]`;
+      if (!isObj(m)) return void errors.push(`${mt}: must be an object`);
+      if (typeof m.id !== "number" || !Number.isInteger(m.id) || m.id < 0) errors.push(`${mt}: bad id`);
+      else if (mids.has(m.id)) errors.push(`${mt}: duplicate id ${m.id}`);
+      else mids.add(m.id);
+      if (typeof m.name !== "string" || !m.name) errors.push(`${mt}: name required`);
+      if (m.kind !== "light" && m.kind !== "dark") errors.push(`${mt}: kind must be light or dark`);
+      if (typeof m.level !== "number" || !Number.isInteger(m.level) || m.level < 1 || m.level > 99) errors.push(`${mt}: level must be 1 to 99`);
+      if (m.echoes !== undefined && (typeof m.echoes !== "number" || !Number.isInteger(m.echoes) || m.echoes < 0)) errors.push(`${mt}: bad echoes`);
+      if (m.icon !== undefined && !safeRel(m.icon)) errors.push(`${mt}: bad icon`);
+      if (m.variants !== undefined && badVariants(m.variants)) errors.push(`${mt}: bad variants`);
+    });
+  });
+}
+
 /** A map id may repeat when the entries name disjoint variants (one set of maps per release). */
 function validateMapVariants(maps: unknown, errors: string[]): void {
   if (!Array.isArray(maps)) return;
@@ -399,6 +462,7 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
   validateExtras(raw, errors);
   validateChallenges(raw.challenges, errors);
   validateEquipment(raw.equipment, errors);
+  validateParty(raw.party, errors);
   if (raw.theme !== undefined && !isObj(raw.theme)) errors.push("theme must be an object");
   return errors.length ? { errors } : { pack: raw as unknown as Pack, errors };
 }

@@ -4,6 +4,8 @@ export interface Route {
   name: "home" | "pair" | "settings" | "game" | "notfound";
   gameId?: string;
   tab?: string;
+  /** Third segment, e.g. the character of /games/:id/party/:character. */
+  sub?: string;
   params: URLSearchParams;
 }
 
@@ -13,7 +15,7 @@ export function parseRoute(path: string, search: string): Route {
   if (seg.length === 0) return { name: "home", params };
   if (seg[0] === "pair") return { name: "pair", params };
   if (seg[0] === "settings") return { name: "settings", params };
-  if (seg[0] === "games" && seg[1]) return { name: "game", gameId: seg[1], tab: seg[2], params };
+  if (seg[0] === "games" && seg[1]) return { name: "game", gameId: seg[1], tab: seg[2], sub: seg[3], params };
   return { name: "notfound", params };
 }
 

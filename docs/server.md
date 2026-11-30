@@ -183,7 +183,7 @@ snapshot callbacks.
   `StateDoc.inventory_seen`, which `applyState` carries over even on a full
   sync and `mergeStates` unions across devices and the archived base. The games
   reply also returns `pack.equipment` for the effective variant
-  (`equipmentForVariant`); `validateEquipment` in `src/packs.ts` checks groups,
+  (`equipmentForVariant`) and `pack.party` (`partyForVariant`, filtering characters and their magic; `validateParty` checks ids, kinds, levels 1 to 99, variants and paths; `party` stays in `HOME_VIEWS`); `validateEquipment` in `src/packs.ts` checks groups,
   entries, sources and markers, and `equipment` is a valid home tile view. `watching` is true while `ctx.live` has a socket for
   the game or the game was fetched over REST in the last 8 s, and rides on ping
   and sync replies. Behind nginx the location needs the usual upgrade headers
