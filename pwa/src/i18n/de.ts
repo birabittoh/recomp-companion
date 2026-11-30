@@ -88,6 +88,7 @@ const de: Record<string, string> = {
   "Last seen {when}": "Zuletzt gesehen {when}",
   "Last updated: {when}": "Zuletzt aktualisiert: {when}",
   "Left {n}": "Offen {n}",
+  "Partial {n}": "Teilweise {n}",
   "Loading": "Wird geladen",
   "Log in first, then you can confirm the pairing.": "Melde dich zuerst an, dann kannst du die Kopplung bestätigen.",
   "Log in to pair": "Zum Koppeln anmelden",

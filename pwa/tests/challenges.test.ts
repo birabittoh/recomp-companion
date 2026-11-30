@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChallengeEntry } from "../src/types";
-import { entryDone, standing } from "../src/views/challenges";
+import { entryDone, entryProgress, standing } from "../src/views/challenges";
 
 const entry: ChallengeEntry = {
   id: "s1",
@@ -26,5 +26,12 @@ describe("challenges", () => {
     expect(entryDone(entry, (n) => n !== 12)).toBe(false);
     expect(entryDone(entry, () => true)).toBe(true);
     expect(entryDone(entry, (n) => (n === 12 ? undefined : true))).toBeUndefined();
+  });
+
+  it("splits entries into left, partial and done", () => {
+    expect(entryProgress(entry, () => false)).toBe("left");
+    expect(entryProgress(entry, () => undefined)).toBe("left");
+    expect(entryProgress(entry, (n) => n === 11)).toBe("partial");
+    expect(entryProgress(entry, () => true)).toBe("done");
   });
 });

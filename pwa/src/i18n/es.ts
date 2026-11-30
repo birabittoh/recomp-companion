@@ -88,6 +88,7 @@ const es: Record<string, string> = {
   "Last seen {when}": "Visto {when}",
   "Last updated: {when}": "Última actualización: {when}",
   "Left {n}": "Faltan {n}",
+  "Partial {n}": "Parciales {n}",
   "Loading": "Cargando",
   "Log in first, then you can confirm the pairing.": "Inicia sesión primero y luego podrás confirmar la vinculación.",
   "Log in to pair": "Inicia sesión para vincular",

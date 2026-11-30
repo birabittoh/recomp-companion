@@ -88,6 +88,7 @@ const ja: Record<string, string> = {
   "Last seen {when}": "最終確認 {when}",
   "Last updated: {when}": "最終更新：{when}",
   "Left {n}": "未達成 {n}",
+  "Partial {n}": "一部 {n}",
   "Loading": "読み込み中",
   "Log in first, then you can confirm the pairing.": "先にログインすると、ペアリングを確定できます。",
   "Log in to pair": "ペアリングするにはログイン",

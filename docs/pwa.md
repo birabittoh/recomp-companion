@@ -292,6 +292,7 @@ already did (spec §4.1). Fetched `markers_src` lists are filtered when loaded.
 `/games/:id/challenges` lists `pack.challenges` (spec 4.3): a coloured dot per
 entry (green, yellow or red by the items the loaded save holds, from the `held`
 flags), a done tick once every reward flag is set and a Map chip that opens the
-entry's marker with `?focus=`. With spoilers on, each reward shows its tick, its
+entry's marker with `?focus=`. Filter chips split entries into Left (no reward
+flag set), Partial (some) and Done (all). With spoilers on, each reward shows its tick, its
 name and the items that earn it, greyed when not held. The view and its tile are
 hidden when the pack has no entries.

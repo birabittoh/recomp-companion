@@ -5,7 +5,9 @@ import { t } from "../i18n";
 import type { ChallengeEntry, Challenges, GameData } from "../types";
 import { Check, SpoilerToggle } from "../ui";
 
-type Filter = "all" | "left" | "done";
+type Filter = "all" | "left" | "partial" | "done";
+/** left: no reward collected (or unknown); partial: some; done: all. */
+export type Progress = "left" | "partial" | "done";
 /** none: no held item earns anything; some: one earns a reward; best: one earns the best. */
 export type Standing = "none" | "some" | "best";
 
@@ -35,6 +37,13 @@ export function entryDone(e: ChallengeEntry, flag: Flag): boolean | undefined {
   if (!flags.length) return undefined;
   const got = flags.map(flag);
   return got.includes(undefined) ? undefined : got.every(Boolean);
+}
+
+/** How many rewards are collected, counting unknown flags as not collected. */
+export function entryProgress(e: ChallengeEntry, flag: Flag): Progress {
+  const got = e.rewards.flatMap((r) => (typeof r.flag === "number" ? [flag(r.flag)] : []));
+  const n = got.filter(Boolean).length;
+  return n && n === got.length ? "done" : n ? "partial" : "left";
 }
 
 const STANDING_TEXT: Record<Standing, () => string> = {
@@ -93,18 +102,24 @@ export function ChallengesView({ data, gameId, spoilers, onSpoilers }: { data: G
   const held: Held = (id) => (ch.held && typeof ch.held[id] === "number" ? flag(ch.held[id]) : undefined);
   const titleOf = (id: string) => titles.get(id) ?? id;
   const maps = new Set((data.pack?.maps ?? []).map((m) => m.id));
-  const rows = ch.entries.map((e) => ({ e, done: entryDone(e, flag), s: standing(e, held) }));
-  const shown = rows.filter((r) => filter === "all" || (filter === "done" ? r.done : !r.done));
-  const doneN = rows.filter((r) => r.done).length;
+  const rows = ch.entries.map((e) => ({ e, done: entryDone(e, flag), p: entryProgress(e, flag), s: standing(e, held) }));
+  const shown = rows.filter((r) => filter === "all" || r.p === filter);
+  const count = (p: Progress) => rows.filter((r) => r.p === p).length;
+  const label: Record<Filter, () => string> = {
+    all: () => t("All {n}", { n: rows.length }),
+    left: () => t("Left {n}", { n: count("left") }),
+    partial: () => t("Partial {n}", { n: count("partial") }),
+    done: () => t("Done {n}", { n: count("done") }),
+  };
   const base = `/games/${encodeURIComponent(gameId)}`;
 
   return (
     <div>
       {ch.description && <p class="muted small" style={{ margin: "4px 4px 8px" }}>{ch.description}</p>}
       <div class="chips" role="group" aria-label={t("Filter")}>
-        {(["all", "left", "done"] as const).map((f) => (
+        {(["all", "left", "partial", "done"] as const).map((f) => (
           <button class="chip" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-            {f === "all" ? t("All {n}", { n: rows.length }) : f === "left" ? t("Left {n}", { n: rows.length - doneN }) : t("Done {n}", { n: doneN })}
+            {label[f]()}
           </button>
         ))}
         <SpoilerToggle on={spoilers} onChange={onSpoilers} />
