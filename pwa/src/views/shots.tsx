@@ -3,6 +3,7 @@ import { ApiError, api } from "../api";
 import { ask, askMessage } from "../ask";
 import { formatBytes, formatDate } from "../format";
 import { locale, t } from "../i18n";
+import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import type { GameData, Quota, Shot } from "../types";
 import { shotFilename } from "../save";
 import { ErrorBanner, Spinner } from "../ui";
@@ -55,15 +56,17 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, 
   const alive = useRef(true);
   useEffect(() => () => void (alive.current = false), []);
 
-  const refresh = useCallback(async () => {
+  // `follow` opens the tab of a new shot; a background poll leaves the view alone.
+  const refresh = useCallback(async (follow = true) => {
     try {
       const { shots, quota } = await api.screenshots(gameId);
       if (!alive.current) return;
       const fresh = known.current ? shots.find((s) => !known.current!.has(s.id)) : undefined;
       known.current = new Set(shots.map((s) => s.id));
       setShots(shots);
+      setError("");
       setCap(capacityOf(shots, quota));
-      if (fresh) {
+      if (fresh && follow) {
         setKind(fresh.kind);
         setPhotos(false);
       }
@@ -74,9 +77,10 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, 
     }
   }, [gameId]);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  // New shots show up on their own: often while the game is online, rarely otherwise.
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
+  useEffect(() => startPolling(() => refresh(false), () => (onlineRef.current ? LIVE_MS : IDLE_MS)), [refresh]);
 
   const [picked, setPicked] = useState<string | null>(null);
   const variant = picked ?? (variants.some((v) => v.id === "full") ? "full" : variants[0]?.id ?? "full");

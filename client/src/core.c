@@ -1150,7 +1150,7 @@ static void live_stop(void) {
 
 /* ---- presence, requests and responses (lock held unless noted) ---- */
 
-static int shot_gap_ms(int kind) { return kind == RCOMP_SHOT_AUTO ? 30000 : 5000; }
+static int shot_gap_ms(int kind) { return kind == RCOMP_SHOT_AUTO ? 0 : 5000; }
 
 /* Lock held. */
 static int shot_rate_ok(int kind, int64_t now) { return now - G.last_shot[kind] >= shot_gap_ms(kind); }

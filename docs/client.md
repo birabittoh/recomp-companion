@@ -60,7 +60,7 @@ void on_frame(void) {
 
 Downscaling happens in `submit` (box filter, long edge <= 960); JPEG encoding,
 the 120 KiB ladder (q72 down to q40, then halving), the spool and the upload run
-on the worker. Limits: 1 auto shot per 30 s, 1 manual per 5 s (`RCOMP_ERR_RATE`),
+on the worker. Limits: 1 manual shot per 5 s (`RCOMP_ERR_RATE`), none on auto shots,
 4 queued; shots need a paired device (`RCOMP_ERR_STATE` otherwise). The values in
 the sync reply may lower `max_bytes`, `max_dim` and `max_ui_bytes`;
 `auto_left`/`manual_left` are informational (the server evicts the oldest

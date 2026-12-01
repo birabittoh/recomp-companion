@@ -611,7 +611,7 @@ them):
   shots taken offline upload later. A spool file is one JSON header line, the
   JPEG and, when the header has `"ui": <length>`, the PNG after it; both
   layers upload and drop together. Oldest pending `auto` dropped first.
-* Auto shots: at most 1 per 30 s; manual: at most 1 per 5 s.
+* Manual shots: at most 1 per 5 s. Auto shots have no client gap; the host decides when.
 
 Server side (env-configurable):
 * Reject unless JPEG (or WebP) magic matches `mime`, decoded header

@@ -51,6 +51,22 @@ describe("ShotsTab", () => {
   });
 });
 
+describe("new shots", () => {
+  it("show up on their own without moving the view", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let listed = shots.slice();
+    vi.stubGlobal("fetch", () => json({ ok: true, screenshots: listed, quota: {} }));
+    render(<ShotsTab gameId="g" online />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Manual/ }));
+    listed = [shot("a3", "auto", 4), ...listed];
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect(screen.getByRole("tab", { name: /Manual/ }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: /Auto/ }));
+    expect(await screen.findByRole("button", { name: "cap a3" })).toBeTruthy();
+    vi.useRealTimers();
+  });
+});
+
 describe("Take screenshot", () => {
   const withRequests = (answer: (n: number) => Response, post: Response | null = null) => {
     let polls = 0;
