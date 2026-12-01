@@ -179,12 +179,12 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
           {view === "goals" && (
             <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} category={params.get("category")} focus={params.get("focus")} />
           )}
-          {view === "stats" && <StatsTab data={data} gameId={gameId} />}
+          {view === "stats" && <StatsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
           {view === "trophies" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
           {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} onSpoilers={onSpoilers} online={onlineRef.current} />}
           {view === "photos" && <ShotsTab data={data} gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
           {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} />}
-          {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} /> : <PartyView data={data} gameId={gameId} />)}
+          {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} spoilers={spoilers} /> : <PartyView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />)}
           {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
           {view === "album" && <AlbumView data={data} gameId={gameId} />}
           {view === "equipment" && <EquipmentView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}

@@ -3,11 +3,12 @@ import { packUrl } from "../api";
 import { levelFor, toNext } from "../exp";
 import { heldIds, isDone, possession, wearableBy } from "../equipment";
 import { locale, t } from "../i18n";
+import { useCast } from "../known";
 import { type Member, memberFor, mergeRoster, partyMembers } from "../party";
 import { usePartyAsk } from "../partyask";
 import { pt } from "../packstrings";
 import type { GameData, PartyCharacter, PartyMagic } from "../types";
-import { Bar, Check } from "../ui";
+import { Bar, Check, SpoilerToggle } from "../ui";
 import { ItemIcon, Tick } from "./equipment";
 import { ExpGraph } from "./expgraph";
 import { PartyPanel } from "./overview";
@@ -28,17 +29,24 @@ function useMembers(gameId: string, online: boolean) {
   return { ask, members, isLive: !!liveMembers };
 }
 
-export function PartyView({ data, gameId }: { data: GameData; gameId: string }) {
-  const characters = data.pack?.party?.characters;
-  if (!characters?.length) return <PartyPanel gameId={gameId} page />;
-  return <Roster data={data} gameId={gameId} characters={characters} />;
+interface SpoilerProps {
+  spoilers: boolean;
+  onSpoilers: (v: boolean) => void;
 }
 
-function Roster({ data, gameId, characters }: { data: GameData; gameId: string; characters: PartyCharacter[] }) {
+export function PartyView({ data, gameId, spoilers, onSpoilers }: { data: GameData; gameId: string } & SpoilerProps) {
+  const characters = data.pack?.party?.characters;
+  if (!characters?.length) return <PartyPanel gameId={gameId} page />;
+  return <Roster data={data} gameId={gameId} characters={characters} spoilers={spoilers} onSpoilers={onSpoilers} />;
+}
+
+function Roster({ data, gameId, characters, spoilers, onSpoilers }: { data: GameData; gameId: string; characters: PartyCharacter[] } & SpoilerProps) {
   const online = !!data.presence?.online;
   const { ask, members, isLive } = useMembers(gameId, online);
+  const cast = useCast(data, gameId, spoilers, members);
   const base = `/games/${encodeURIComponent(gameId)}`;
-  const rows = useMemo(() => mergeRoster(characters, members, (n) => pt(n)), [characters, members]);
+  const all = useMemo(() => mergeRoster(characters, members, (n) => pt(n)), [characters, members]);
+  const rows = all.filter((r) => cast.state(r.character.id) !== "hidden");
   return (
     <div class="stack">
       <div class="row">
@@ -50,7 +58,9 @@ function Roster({ data, gameId, characters }: { data: GameData; gameId: string; 
             {ask.busy ? t("Asking…") : t("Refresh")}
           </button>
         )}
+        {(cast.anyHidden || spoilers) && <SpoilerToggle on={spoilers} onChange={onSpoilers} />}
       </div>
+      {rows.length === 0 && <div class="empty">{t("Characters show up here once you meet them.")}</div>}
       <div class="char-grid">
         {rows.map(({ character: c, inParty, member }) => (
           <a class={`card char-card${inParty ? "" : " out"}`} key={c.id} href={`${base}/party/${encodeURIComponent(c.id)}`}>
@@ -115,14 +125,15 @@ function Magic({ m, gameId, learned }: { m: PartyMagic; gameId: string; learned:
   );
 }
 
-export function PartyDetail({ data, gameId, id }: { data: GameData; gameId: string; id: string }) {
+export function PartyDetail({ data, gameId, id, spoilers }: { data: GameData; gameId: string; id: string; spoilers: boolean }) {
   const online = !!data.presence?.online;
   const { members } = useMembers(gameId, online);
+  const cast = useCast(data, gameId, spoilers, members);
   const base = `/games/${encodeURIComponent(gameId)}`;
   const c = data.pack?.party?.characters.find((x) => x.id === id);
   const eq = data.pack?.equipment;
   const held = useMemo(() => heldIds(data.state), [data.state.inventory]);
-  if (!c) {
+  if (!c || cast.state(c.id) === "hidden") {
     return (
       <div class="empty">
         {t("Character not found")}{" "}
@@ -143,7 +154,7 @@ export function PartyDetail({ data, gameId, id }: { data: GameData; gameId: stri
 
   return (
     <div class="stack">
-      <div class="card center">
+      <div class={`card center${cast.state(c.id) === "out" ? " char-out" : ""}`}>
         <Pic gameId={gameId} rel={big} cls="portrait-big" />
         <h2 style={{ margin: "8px 0 0" }}>{pt(c.name)}</h2>
         {members && !member && <div class="muted small">{t("Not in the party")}</div>}

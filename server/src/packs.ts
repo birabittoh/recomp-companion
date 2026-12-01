@@ -26,6 +26,8 @@ export interface Entry {
   breakdown?: { labels?: string; groups?: Record<string, string> };
   /** Ascending thresholds shown as progress to the next one. */
   tiers?: number[];
+  /** Party character id the stat is about (hidden with them, spoilers). */
+  character?: string;
   /** Shown only for these game variants ("360", "ps3"); absent means always. */
   variants?: string[];
 }
@@ -155,6 +157,8 @@ export interface PartyCharacter {
   name: string;
   portrait: string;
   portrait_big?: string;
+  /** Milestone done once the character has joined. */
+  joined?: string;
   variants?: string[];
   /** In display order. */
   magic: PartyMagic[];
@@ -350,6 +354,7 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
           errors.push(`stats[${i}]: breakdown.groups must map ids to strings`);
       }
     }
+    if (s.character !== undefined && (typeof s.character !== "string" || !ID_RE.test(s.character))) errors.push(`stats[${i}]: bad character`);
     if (s.tiers !== undefined) {
       const t = s.tiers;
       if (!Array.isArray(t) || !t.length || t.some((v, j) => typeof v !== "number" || !Number.isFinite(v) || (j > 0 && v <= (t[j - 1] as number))))
@@ -478,6 +483,7 @@ function validateParty(q: unknown, errors: string[]): void {
     if (typeof c.name !== "string" || !c.name) errors.push(`${at}: name required`);
     if (!safeRel(c.portrait)) errors.push(`${at}: bad portrait`);
     if (c.portrait_big !== undefined && !safeRel(c.portrait_big)) errors.push(`${at}: bad portrait_big`);
+    if (c.joined !== undefined && (typeof c.joined !== "string" || !ID_RE.test(c.joined))) errors.push(`${at}: bad joined`);
     if (c.variants !== undefined && badVariants(c.variants)) errors.push(`${at}: bad variants`);
     if (!Array.isArray(c.magic)) return void errors.push(`${at}: magic must be an array`);
     const mids = new Map<number, Set<string> | null>();

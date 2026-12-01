@@ -251,6 +251,8 @@ const ja: Record<string, string> = {
   "Echoes: {n}": "エコー: {n}",
   "Learned": "習得済み",
   "Character not found": "キャラクターが見つかりません",
+  "Characters show up here once you meet them.": "出会ったキャラクターがここに表示されます。",
+  "Unknown": "不明",
   "Experience curve": "経験値曲線",
   "{name}, {kind}, level {n}": "{name}、{kind}、レベル{n}",
   "Level {n}": "レベル{n}",

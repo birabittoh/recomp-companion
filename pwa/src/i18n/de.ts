@@ -251,6 +251,8 @@ const de: Record<string, string> = {
   "Echoes: {n}": "Echos: {n}",
   "Learned": "Gelernt",
   "Character not found": "Charakter nicht gefunden",
+  "Characters show up here once you meet them.": "Charaktere erscheinen hier, sobald du sie triffst.",
+  "Unknown": "Unbekannt",
   "Experience curve": "Erfahrungskurve",
   "{name}, {kind}, level {n}": "{name}, {kind}, Level {n}",
   "Level {n}": "Level {n}",

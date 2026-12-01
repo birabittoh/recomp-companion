@@ -395,5 +395,12 @@ frame for costumes), a count "n of m" linking to `/equipment?owner=<English name
 and a row link to `/equipment?focus=<id>`. The Equipment view reads `?owner=` into its
 character filter.
 
+Characters met so far are kept per game in `localStorage` (`src/known.ts`, key
+`known:<game>`): every member of a party answer and every character whose `joined`
+milestone (spec 4.5) is done. With spoilers off the others are hidden from the Party
+list and character pages, from stats with `character` (spec 8.2), and from equipment
+owners; gear only hidden characters can wear stays as an unnamed row, like a secret
+trophy, until it is held. A met character out of the party is greyed on all three. With spoilers on everyone counts as met.
+
 Character names stay English in the data and are translated with `pt()` where shown
 (roster, detail, Equipment owners and filter); the English name is the filter key.

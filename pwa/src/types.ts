@@ -81,6 +81,8 @@ export interface Stat {
   breakdown?: { labels?: string; groups?: Record<string, string> };
   /** Ascending thresholds ("to the next medal"). */
   tiers?: number[];
+  /** Party character id the stat is about; hidden with that character. */
+  character?: string;
   variants?: string[];
 }
 
@@ -292,6 +294,8 @@ export interface PartyCharacter {
   name: string;
   portrait: string;
   portrait_big?: string;
+  /** Milestone done once the character has joined; makes them known without a party answer. */
+  joined?: string;
   variants?: string[];
   magic: PartyMagic[];
 }

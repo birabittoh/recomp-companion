@@ -555,6 +555,8 @@ closed; who is in the party now comes from the game's `party` answer.
   English display name. It also keys equipment `owners` (§4.4), so the two
   must spell a name alike. Names and magic names are English source text
   translated through `strings.text` (§4.2) when shown.
+* `joined` is an optional milestone id, done once the character has joined; the
+  PWA then counts them as met even without a party answer (spoilers).
 * `portrait` and `portrait_big` are pack relative images (the big one falls back
   to `portrait`). Magic is in display order: `kind` is `light` or `dark`,
   `level` (1 to 99) is where the character learns it, `echoes` its cost,
@@ -854,6 +856,9 @@ A stat may carry `icon`, a pack relative image shown beside its title on the sta
   Encore, like childhood vs adulthood); `groups` titles them.
 * `tiers` are ascending thresholds; the PWA shows progress to the next one
   ("to the next medal").
+* `character` names the party character (�4.5) a stat is about; with spoilers
+  off the PWA hides it until that character is met, and greys it while they are
+  out of the party.
 * In a delta sync a breakdown stat carries only the changed keys.
 
 ### 8.3 History

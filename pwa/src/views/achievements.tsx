@@ -9,6 +9,8 @@ import { Bar, SpoilerToggle } from "../ui";
 export function AchievementsTab({ data, gameId, spoilers, onSpoilers }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
   const views = achievementViews(data.catalogue, data.state);
   const tot = achievementTotals(views);
+  // A badge every row carries tells nothing.
+  const markSecret = views.some((a) => !a.secret);
   if (views.length === 0) return <div class="empty">{t("No achievements for this game.")}</div>;
   return (
     <div class="stack">
@@ -33,7 +35,7 @@ export function AchievementsTab({ data, gameId, spoilers, onSpoilers }: { data: 
               <div class="title" style={a.unlocked ? { color: "var(--text)" } : undefined}>
                 {a.hidden ? t("Secret achievement") : a.title || a.id}
                 {(a.source === "runtime" || a.source === "mod") && <span class="badge">{t("Mod")}</span>}
-                {a.secret && !a.hidden && <span class="badge">{t("Secret")}</span>}
+                {markSecret && a.secret && !a.hidden && <span class="badge">{t("Secret")}</span>}
               </div>
               {!a.hidden && a.description && <div class="muted small">{a.description}</div>}
               {a.unlocked && a.at ? <div class="muted small">{t("Unlocked {when}", { when: formatDate(a.at) })}</div> : null}

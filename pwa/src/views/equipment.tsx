@@ -3,8 +3,9 @@ import { packUrl } from "../api";
 import { type EquipFilter, type Possession, groupEntries, groupOwners, heldIds, isDone, matchesFilter, ownersText, possession } from "../equipment";
 import { flagReader } from "../flags";
 import { t } from "../i18n";
+import { type Cast, useCast } from "../known";
 import { pt } from "../packstrings";
-import type { EquipmentSource, GameData } from "../types";
+import type { Equipment, EquipmentEntry, EquipmentSource, GameData } from "../types";
 import { Check, SpoilerToggle, useFlash } from "../ui";
 
 const KIND_TEXT: Record<string, () => string> = {
@@ -43,6 +44,23 @@ export function ItemIcon({ gameId, icon, keepSpace = false }: { gameId: string; 
   ) : null;
 }
 
+/** Who can use an item; met characters out of the party are dimmed when named one by one. */
+function Owners({ owners, roster, cast }: { owners: string[]; roster: string[]; cast: Cast }) {
+  const text = ownersText(owners, roster);
+  if (text !== owners.map((n) => pt(n)).join(", ")) return <span class="muted small"> {text}</span>;
+  return (
+    <span class="muted small">
+      {" "}
+      {owners.map((n, i) => (
+        <span key={n} class={cast.byName(n) === "out" ? "owner-out" : undefined}>
+          {i ? ", " : ""}
+          {pt(n)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 const chipStyle = { minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" };
 
 function Sources({ sources, gameId, maps, flag }: { sources: EquipmentSource[]; gameId: string; maps: Set<string>; flag: (n: number) => boolean | undefined }) {
@@ -79,8 +97,22 @@ function Sources({ sources, gameId, maps, flag }: { sources: EquipmentSource[]; 
   );
 }
 
+type ShownEntry = EquipmentEntry & { unmet?: boolean };
+
+/** Owners narrowed to the characters met; gear only unmet characters can wear is `unmet`, shown like a secret trophy. */
+function visibleEquipment(eq: Equipment | null | undefined, cast: Cast): (Omit<Equipment, "entries"> & { entries: ShownEntry[] }) | null | undefined {
+  if (!eq || !cast.anyHidden) return eq;
+  const entries = eq.entries.map((e): ShownEntry => {
+    if (!e.owners?.length) return e;
+    const owners = e.owners.filter((o) => cast.byName(o) !== "hidden");
+    return owners.length ? { ...e, owners } : { ...e, owners, unmet: true };
+  });
+  return { ...eq, entries };
+}
+
 export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus, ownerParam }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; focus?: string | null; ownerParam?: string | null }) {
-  const eq = data.pack?.equipment;
+  const cast = useCast(data, gameId, spoilers);
+  const eq = visibleEquipment(data.pack?.equipment, cast);
   const target = focus ? eq?.entries.find((e) => e.id === focus) : undefined;
   // A character link opens on the first group that has gear for them.
   const firstFor = (o: string | null | undefined) =>
@@ -117,7 +149,7 @@ export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus, owner
   const owners = groupOwners(eq.entries, cur.id);
   const who = owner && owners.includes(owner) ? owner : null;
   const poss = (id: string) => possession(id, held, seen);
-  const rows = groupEntries(eq.entries, cur.id, who).map((e) => ({ e, p: poss(e.id) }));
+  const rows = (groupEntries(eq.entries, cur.id, who) as ShownEntry[]).filter((e) => !(who && e.unmet)).map((e) => ({ e, p: poss(e.id) }));
   const shown = rows.filter((r) => matchesFilter(r.p, filter));
   const doneIn = (id: string) => eq.entries.filter((e) => e.group === id && isDone(poss(e.id))).length;
   const totalIn = (id: string) => eq.entries.filter((e) => e.group === id).length;
@@ -164,8 +196,21 @@ export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus, owner
       {shown.length === 0 && <div class="empty">{t("Nothing here.")}</div>}
       <div class="list">
         {shown.map(({ e, p }) => {
-          const expanded = open.has(e.id);
           const count = data.state.inventory?.items?.[e.id];
+          if (e.unmet && !isDone(p)) {
+            return (
+              <div class={`item secret${flash === e.id ? " flash" : ""}`} data-focus={e.id} key={e.id}>
+                <Tick p={p} />
+                <div class="body">
+                  <span class="equip-head">
+                    <ItemIcon gameId={gameId} keepSpace />
+                    <span class="title" aria-label={t("Unknown")}>???</span>
+                  </span>
+                </div>
+              </div>
+            );
+          }
+          const expanded = open.has(e.id);
           return (
             <div class={`item${isDone(p) ? " done" : ""}${flash === e.id ? " flash" : ""}`} data-focus={e.id} key={e.id}>
               <Tick p={p} />
@@ -174,7 +219,7 @@ export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus, owner
                   <ItemIcon gameId={gameId} icon={e.icon} />
                   <span class="title">{e.title}</span>
                   {count && count > 1 ? <span class="counter"> x{count}</span> : null}
-                  {e.owners?.length ? <span class="muted small"> {ownersText(e.owners, roster)}</span> : null}
+                  {e.owners?.length ? <Owners owners={e.owners} roster={roster} cast={cast} /> : null}
                 </button>
                 {expanded &&
                   (spoilers || isDone(p) ? (

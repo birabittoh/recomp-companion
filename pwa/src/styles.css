@@ -382,6 +382,8 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .char-card .portrait { width: 72px; height: 72px; object-fit: contain; }
 .char-card .bar { width: 100%; }
 .portrait-big { display: block; max-width: 100%; max-height: 320px; margin: 0 auto; object-fit: contain; }
+.char-out .portrait-big, .stat.out { opacity: 0.45; filter: grayscale(1); }
+.owner-out { opacity: 0.55; }
 .exp-graph { width: 100%; height: auto; display: block; }
 .exp-graph .axis { stroke: var(--line); stroke-width: 1; }
 .exp-graph .curve { fill: none; stroke: var(--primary); stroke-width: 2; }
