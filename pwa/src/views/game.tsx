@@ -179,7 +179,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
           {view === "goals" && (
             <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} category={params.get("category")} focus={params.get("focus")} />
           )}
-          {view === "stats" && <StatsTab data={data} />}
+          {view === "stats" && <StatsTab data={data} gameId={gameId} />}
           {view === "trophies" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
           {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} onSpoilers={onSpoilers} online={onlineRef.current} />}
           {view === "photos" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}

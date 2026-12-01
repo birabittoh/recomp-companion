@@ -70,6 +70,8 @@ export interface Stat {
   unit?: Unit | string;
   category?: string | null;
   order?: number;
+  /** Pack relative image shown beside the title. */
+  icon?: string;
   /** The value is an object of keys (optionally "group/key") instead of a number. */
   breakdown?: { labels?: string; groups?: Record<string, string> };
   /** Ascending thresholds ("to the next medal"). */

@@ -325,6 +325,7 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
   if (!Array.isArray(raw.stats)) return;
   raw.stats.forEach((s, i) => {
     if (!isObj(s)) return;
+    if (s.icon !== undefined && !safeRel(s.icon)) errors.push(`stats[${i}]: bad icon`);
     if (s.breakdown !== undefined) {
       const b = s.breakdown;
       if (!isObj(b)) return void errors.push(`stats[${i}]: breakdown must be an object`);

@@ -4,6 +4,7 @@ import { groupStats } from "../catalogue";
 import { formatStat } from "../format";
 import { flagReader } from "../flags";
 import { heldIds, isDone, possession } from "../equipment";
+import { packUrl } from "../api";
 import { t } from "../i18n";
 import type { GameData } from "../types";
 
@@ -51,7 +52,7 @@ function CollectionStats({ data }: { data: GameData }) {
   );
 }
 
-export function StatsTab({ data }: { data: GameData }) {
+export function StatsTab({ data, gameId }: { data: GameData; gameId: string }) {
   const groups = groupStats(data.catalogue);
   if (groups.length === 0) return <div class="empty">{t("This game has not reported any stats yet.")}</div>;
   return (
@@ -62,8 +63,13 @@ export function StatsTab({ data }: { data: GameData }) {
           <div class="grid2">
             {g.items.map((s) => (
               <div class={`card stat${s.breakdown ? " wide" : ""}`} key={s.id}>
-                <div class="muted small">{s.title}</div>
-                <div class="v">{formatStat(statTotal(data.state.stats?.[s.id]), s.unit)}</div>
+                <div class="stat-head">
+                  {s.icon && <img class="stat-icon" src={packUrl(gameId, s.icon)} alt="" loading="lazy" />}
+                  <div>
+                    <div class="muted small">{s.title}</div>
+                    <div class="v">{formatStat(statTotal(data.state.stats?.[s.id]), s.unit)}</div>
+                  </div>
+                </div>
                 {s.breakdown && (
                   <Breakdown
                     rows={breakdownRows(data.state.stats?.[s.id], s, data.catalogue.labels ?? data.pack?.labels)}

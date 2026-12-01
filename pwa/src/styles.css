@@ -130,6 +130,9 @@ img { max-width: 100%; }
 .group .list { padding-bottom: 12px; }
 .stat { padding: 14px; }
 .stat .v { font: 700 1.35rem/1.2 var(--font-display); font-variant-numeric: tabular-nums; margin-top: 4px; overflow-wrap: anywhere; }
+.stat-head { display: flex; align-items: center; gap: 12px; }
+.stat-head .v { margin-top: 2px; }
+.stat-icon { width: 40px; height: 40px; flex: none; object-fit: contain; }
 .badge { font-size: 0.7rem; padding: 2px 8px; border-radius: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); margin-left: 6px; vertical-align: 2px; }
 .portrait { width: 48px; height: 48px; flex: none; image-rendering: auto; }
 .ach-icon { width: 44px; height: 44px; border-radius: 0; background: var(--surface-2); flex: none; object-fit: cover; display: grid; place-items: center; color: var(--muted); }

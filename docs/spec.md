@@ -833,7 +833,8 @@ SHA-256 of the pack file). The game can read what the server knows:
 * `POST /api/v1/device/state {device_token}` → `{ok, state}`: the merged
   per-user state for this game, in the §3.3 `state` shape.
 
-### 8.2 Stat breakdowns and tiers (pack)
+### 8.2 Stat breakdowns, tiers and icons (pack)
+A stat may carry `icon`, a pack relative image shown beside its title on the stats page.
 ```json
 "labels": { "areas": { "forte_village": "Forte Village", "...": "..." } },
 "stats": [
