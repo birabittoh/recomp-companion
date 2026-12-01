@@ -444,3 +444,5 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 
 .top .icon-btn[aria-pressed="true"] { color: var(--accent); }
 .top .icon-btn[aria-pressed="false"] { color: var(--muted); }
+.eye-wrap { position: relative; flex: none; }
+.eye-hint { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; white-space: nowrap; padding: 6px 10px; font-size: 0.8rem; font-weight: 600; background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: 0 4px 14px rgb(0 0 0 / 0.35); pointer-events: none; }

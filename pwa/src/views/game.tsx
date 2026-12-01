@@ -147,7 +147,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
         {data ? (
           <>
             <div style={{ padding: "0 16px" }}>{banners}</div>
-            <GameHome gameId={gameId} data={data} showBack={showBack} onLogout={onUnauthorized} />
+            <GameHome gameId={gameId} data={data} showBack={showBack} />
           </>
         ) : stale ? (
           <div class="empty">{t("Offline and nothing saved for this game yet.")}</div>

@@ -76,6 +76,12 @@ export function TopBar(props: {
   sub?: ComponentChildren;
 }) {
   const on = !!props.user?.settings?.spoilers;
+  const [hint, setHint] = useState("");
+  useEffect(() => {
+    if (!hint) return;
+    const h = setTimeout(() => setHint(""), 2000);
+    return () => clearTimeout(h);
+  }, [hint]);
   return (
     <header class="top">
       {props.back && (
@@ -99,9 +105,12 @@ export function TopBar(props: {
         {props.sub}
       </div>
       {props.user && props.onSpoilers && (
-        <button class="icon-btn" aria-pressed={on} aria-label={on ? t("Hide spoilers") : t("Show spoilers")} title={on ? t("Hide spoilers") : t("Show spoilers")} onClick={() => props.onSpoilers!(!on)}>
-          <Icon name={on ? "eye" : "eyeOff"} />
-        </button>
+        <span class="eye-wrap">
+          <button class="icon-btn" aria-pressed={on} aria-label={on ? t("Hide spoilers") : t("Show spoilers")} title={on ? t("Hide spoilers") : t("Show spoilers")} onClick={() => { props.onSpoilers!(!on); setHint(on ? t("Spoilers hidden") : t("Spoilers shown")); }}>
+            <Icon name={on ? "eye" : "eyeOff"} />
+          </button>
+          {hint && <span class="eye-hint" role="status">{hint}</span>}
+        </span>
       )}
       {props.user && (
         <a href="/settings" aria-label={t("Account and devices")}><Avatar user={props.user} /></a>

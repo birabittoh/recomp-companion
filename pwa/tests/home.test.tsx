@@ -63,9 +63,8 @@ describe("resolveTiles", () => {
 });
 
 describe("GameHome", () => {
-  const noop = () => {};
   it("falls back to the title, built-in icons and CSS frames", () => {
-    const { container } = render(<GameHome gameId="g" data={base} showBack onLogout={noop} />);
+    const { container } = render(<GameHome gameId="g" data={base} showBack />);
     expect(screen.getByRole("heading", { name: "Great Game" })).toBeTruthy();
     expect(container.querySelector(".home-bg")!.getAttribute("data-has-image")).toBe("0");
     expect(container.querySelectorAll(".tile svg").length).toBeGreaterThan(0);
@@ -82,7 +81,7 @@ describe("GameHome", () => {
         { view: "photos", title: "Pics", style: "dark" },
       ],
     });
-    const { container } = render(<GameHome gameId="g" data={data} showBack={false} onLogout={noop} />);
+    const { container } = render(<GameHome gameId="g" data={data} showBack={false} />);
     expect(container.querySelector(".home-bg")!.getAttribute("style")).toContain("/packs/g/bg.webp");
     expect(screen.getByAltText("Great Game").getAttribute("src")).toBe("/packs/g/logo.png");
     const [a, b] = Array.from(container.querySelectorAll(".tile-frame"));
@@ -94,12 +93,10 @@ describe("GameHome", () => {
     expect(screen.getByText("Numbers")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "All games" })).toBeNull();
   });
-  it("opens the kebab menu with settings, devices and logout", () => {
-    render(<GameHome gameId="g" data={base} showBack onLogout={noop} />);
+  it("opens the kebab menu with settings", () => {
+    render(<GameHome gameId="g" data={base} showBack />);
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     expect(screen.getByRole("menuitem", { name: "Settings" }).getAttribute("href")).toBe("/settings");
-    expect(screen.getByRole("menuitem", { name: "Devices" }).getAttribute("href")).toBe("/settings#devices");
-    expect(screen.getByRole("menuitem", { name: "Log out" })).toBeTruthy();
   });
 });
 

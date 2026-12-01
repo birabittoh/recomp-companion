@@ -27,3 +27,11 @@ describe("top bar spoiler eye", () => {
     expect(screen.queryByRole("button", { name: /spoilers/ })).toBeNull();
   });
 });
+
+describe("top bar spoiler hint", () => {
+  it("says what changed after a tap", () => {
+    render(<TopBar title="x" user={user(false)} onSpoilers={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show spoilers" }));
+    expect(screen.getByRole("status").textContent).toBe("Spoilers shown");
+  });
+});

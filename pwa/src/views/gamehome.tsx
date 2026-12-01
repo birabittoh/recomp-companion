@@ -1,5 +1,5 @@
 import type { CSSProperties } from "preact";
-import { api, packUrl } from "../api";
+import { packUrl } from "../api";
 import { resolveTiles } from "../home";
 import type { Tile } from "../home";
 import { Icon } from "../icons";
@@ -41,7 +41,6 @@ export function GameHome(props: {
   gameId: string;
   data: GameData;
   showBack: boolean;
-  onLogout: () => void;
 }) {
   const { gameId, data } = props;
   const pack = data.pack;
@@ -49,13 +48,6 @@ export function GameHome(props: {
   const tiles = resolveTiles(gameId, home, data);
   const pres = data.presence;
   const bg = home?.background ? packUrl(gameId, home.background) : null;
-  const logout = async () => {
-    try {
-      await api.logout();
-    } finally {
-      props.onLogout();
-    }
-  };
 
   return (
     <div class="home">
@@ -73,8 +65,6 @@ export function GameHome(props: {
         <KebabMenu
           items={[
             { label: t("Settings"), href: "/settings" },
-            { label: t("Devices"), href: "/settings#devices" },
-            { label: t("Log out"), onClick: logout },
           ]}
         />
       </header>
