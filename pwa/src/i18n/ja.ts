@@ -269,6 +269,11 @@ const ja: Record<string, string> = {
   "Experience curve": "経験値曲線",
   "{name}, {kind}, level {n}": "{name}、{kind}、レベル{n}",
   "Level {n}": "レベル{n}",
+  "Album": "アルバム",
+  "Photo": "写真",
+  "No photos yet": "まだ写真がありません",
+  "Developing": "現像中",
+  "{n} of 3 stars": "3つ星のうち{n}",
 };
 
 export default ja;

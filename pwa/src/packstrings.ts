@@ -145,6 +145,11 @@ export function localizeGame(data: GameData, s: PackStrings | null): GameData {
       title: pt(data.pack.party.title, s),
       characters: data.pack.party.characters.map((c) => ({ ...c, magic: c.magic.map((m) => ({ ...m, name: pt(m.name, s) })) })),
     },
+    album: data.pack.album && {
+      ...data.pack.album,
+      title: pt(data.pack.album.title, s),
+      grades: data.pack.album.grades?.map((g) => ({ ...g, name: pt(g.name, s) })),
+    },
     labels: labelTables(data.pack.labels, s),
   };
   return { ...data, catalogue, pack };

@@ -25,7 +25,7 @@ export interface BlobStore {
   init?(): Promise<void>;
 }
 
-const KEY_RE = /^shots\/[A-Za-z0-9_-]+\/[a-z0-9_-]+\/[A-Za-z0-9_-]+(\.(jpg|webp)|\.ui\.png)$/;
+const KEY_RE = /^(shots\/[A-Za-z0-9_-]+\/[a-z0-9_-]+\/[A-Za-z0-9_-]+(\.(jpg|webp)|\.ui\.png)|album\/[A-Za-z0-9_-]+\/[a-z0-9_-]+\/[A-Za-z0-9_-]+\.(jpg|webp))$/;
 
 export class FsBlobStore implements BlobStore {
   readonly kind = "fs" as const;

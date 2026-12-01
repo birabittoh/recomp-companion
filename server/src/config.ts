@@ -21,6 +21,8 @@ export interface Config {
   shotClientDim: number;
   shotClientBytes: number;
   shotRatePerMin: number;
+  albumMaxImages: number;
+  albumRatePerMin: number;
   aggMinPlayers: number;
   aggTtlS: number;
   aggDefaultShare: boolean;
@@ -71,6 +73,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     shotClientDim: num(env.RCOMP_SHOT_CLIENT_DIM, 960),
     shotClientBytes: num(env.RCOMP_SHOT_CLIENT_BYTES, 120 * 1024),
     shotRatePerMin: 6,
+    albumMaxImages: Math.max(1, num(env.RCOMP_ALBUM_MAX_IMAGES, 64)),
+    albumRatePerMin: 12,
     aggMinPlayers: Math.max(2, num(env.RCOMP_AGG_MIN_PLAYERS, 5)),
     aggTtlS: Math.max(60, num(env.RCOMP_AGG_TTL, 3600)),
     aggDefaultShare: env.RCOMP_AGG_DEFAULT_SHARE === undefined || env.RCOMP_AGG_DEFAULT_SHARE === "" ? true : flag(env.RCOMP_AGG_DEFAULT_SHARE),

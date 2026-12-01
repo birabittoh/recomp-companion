@@ -9,7 +9,8 @@ import { challengesForVariant, effectiveVariant, equipmentForVariant, forVariant
 import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
-import { projectHome } from "./packs.js";
+import { albumOut, projectHome } from "./packs.js";
+import { albumBlobKeys, withAlbumImages } from "./album.js";
 import { isLang } from "./strings.js";
 
 /** The home tiles meant for the effective variant only. */
@@ -138,9 +139,11 @@ export function registerWeb(app: Hono, c: Ctx): void {
     );
     try {
       for (const k of await c.blobs.list(`shots/${u.id}/`)) keys.add(k);
+      for (const k of await c.blobs.list(`album/${u.id}/`)) keys.add(k);
     } catch (e) {
       c.log("warn", `blob list failed during account delete: ${(e as Error).message}`);
     }
+    for (const k of albumBlobKeys(c, u.id)) keys.add(k);
     for (const k of keys) {
       try {
         await c.blobs.delete(k);
@@ -259,10 +262,10 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({
       ok: true,
       pack: pack
-        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, maps: mapsForVariant(pack.maps, effectiveVariant(pack, state.session?.variant)), overview: overviewForVariant(pack.overview, effectiveVariant(pack, state.session?.variant)), home: projectHomeFor(pack.home, gid, effectiveVariant(pack, state.session?.variant)), challenges: challengesForVariant(pack.challenges, effectiveVariant(pack, state.session?.variant)), equipment: equipmentForVariant(pack.equipment, effectiveVariant(pack, state.session?.variant)), party: partyForVariant(pack.party, effectiveVariant(pack, state.session?.variant)), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)), strings: stringsInfo(gid) }
+        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, maps: mapsForVariant(pack.maps, effectiveVariant(pack, state.session?.variant)), overview: overviewForVariant(pack.overview, effectiveVariant(pack, state.session?.variant)), home: projectHomeFor(pack.home, gid, effectiveVariant(pack, state.session?.variant)), challenges: challengesForVariant(pack.challenges, effectiveVariant(pack, state.session?.variant)), equipment: equipmentForVariant(pack.equipment, effectiveVariant(pack, state.session?.variant)), party: partyForVariant(pack.party, effectiveVariant(pack, state.session?.variant)), album: albumOut(gid, pack.album), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)), strings: stringsInfo(gid) }
         : null,
       catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
-      state: publicState(state),
+      state: withAlbumImages(c, u.id, gid, publicState(state)),
       summary,
       variant: state.session?.variant ?? null,
       presence: presence(c, u.id, gid),
@@ -349,6 +352,23 @@ export function registerWeb(app: Hono, c: Ctx): void {
       const ext = ui ? "ui.png" : r.mime === "image/webp" ? "webp" : "jpg";
       out["content-disposition"] = `attachment; filename="${r.game_id}-${stamp}-${r.kind}.${ext}"`;
     }
+    return h.body(new Uint8Array(buf), 200, out);
+  });
+
+  // The version in ?v= is the stored picture's id, so a re-uploaded key gets a new URL and the old one stays immutable.
+  app.get("/api/v1/games/:game_id/album/:key/raw", async (h) => {
+    const u = await user(h);
+    const gid = h.req.param("game_id");
+    const r = c.db.prepare("SELECT id, mime, blob_key, created_at FROM album_images WHERE user_id = ? AND game_id = ? AND key = ?").get(u.id, gid, h.req.param("key")) as
+      | { id: string; mime: string; blob_key: string; created_at: number }
+      | undefined;
+    const buf = r ? await c.blobs.get(r.blob_key) : null;
+    if (!r || !buf) throw new HttpError(404, "not_found");
+    const tag = `"${r.id}"`;
+    const headers = { etag: tag, "cache-control": h.req.query("v") === r.id ? "private, max-age=31536000, immutable" : "private, no-cache" };
+    if (h.req.header("if-none-match") === tag) return h.body(null, 304, headers);
+    const out: Record<string, string> = { ...headers, "content-type": r.mime };
+    if (h.req.query("download") === "1") out["content-disposition"] = `attachment; filename="${gid}-album-${h.req.param("key").replace(/[^a-z0-9_.-]/g, "_")}.${r.mime === "image/webp" ? "webp" : "jpg"}"`;
     return h.body(new Uint8Array(buf), 200, out);
   });
 

@@ -18,6 +18,7 @@ import { registerWeb } from "./web.js";
 import { registerLive } from "./live.js";
 import { registerHistory } from "./history.js";
 import { sweepOrphans } from "./shots.js";
+import { sweepAlbumOrphans } from "./album.js";
 
 export interface AppDeps {
   blobs?: BlobStore;
@@ -97,7 +98,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   const limits = new Map<number, ReturnType<typeof bodyLimit>>();
   app.use("*", async (h, next) => {
     const p = h.req.path;
-    const max = p === "/api/v1/device/sync" ? 512 * 1024 : p === "/api/v1/device/screenshot" ? shotBody : 64 * 1024;
+    const max = p === "/api/v1/device/sync" ? 512 * 1024 : p === "/api/v1/device/screenshot" || p === "/api/v1/device/album_image" ? shotBody : 64 * 1024;
     let mw = limits.get(max);
     if (!mw) {
       mw = bodyLimit({ maxSize: max, onError: (x) => fail(x, 413, "too_large") });
@@ -182,7 +183,10 @@ export async function startupSweep(ctx: Ctx): Promise<void> {
   try {
     await ctx.blobs.init?.();
     const r = await sweepOrphans(ctx);
-    if (r.blobs || r.rows) ctx.log("warn", `sweeper removed ${r.blobs} orphan blob(s) and ${r.rows} row(s)`);
+    const a = await sweepAlbumOrphans(ctx);
+    const blobs = r.blobs + a.blobs;
+    const rows = r.rows + a.rows;
+    if (blobs || rows) ctx.log("warn", `sweeper removed ${blobs} orphan blob(s) and ${rows} row(s)`);
   } catch (e) {
     ctx.log("error", `orphan sweep failed: ${(e as Error).message}`);
   }

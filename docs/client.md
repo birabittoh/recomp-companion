@@ -128,6 +128,35 @@ acked sections, so a restart resends only a difference. `rcomp_clear_inventory()
 sends `inventory: null` (unknown). Mods resolve `set_inventory` and
 `clear_inventory` (NULL on an older host).
 
+### Photo album (ABI minor 9)
+
+`rcomp_set_album(entries, count)` replaces the in-game album (`state.album`, spec
+section 1). `rcomp_album_entry` is `{key, score, grade, develop, taken_at}`: `key`
+the host's stable id (`[a-z0-9_.:-]`, up to 64 chars, unique), `score` 0 to 1,
+`grade` a small tier (0 best; the pack names them), `develop` 0 to 1 (1 is
+completely undeveloped, 0 fully developed) and `taken_at` Unix seconds or 0.
+Entries are in display order, at most 64. `score` and `develop` are rounded to
+0.01 before comparing, so call it on every poll: only a visible change syncs.
+`rcomp_clear_album()` sends `album: null`.
+
+Pictures are uploaded once per key. Ask first, read pixels only when told:
+
+```c
+if (rcomp_album_wants_image(key)) {
+    /* read and convert the photograph to RGBA8 on the thread that owns it */
+    rcomp_submit_album_image_rgba(key, rgba, w, h, stride);
+}
+```
+
+`rcomp_album_wants_image` is 1 when the server has no picture for the key and none
+is queued (0 when unpaired); keys the server reports missing in a sync reply
+become 1 again. The submit may come from any thread: the image is downscaled to
+the screenshot size limit (smaller ones keep their size), encoded as JPEG on the
+worker, spooled to the data dir and uploaded at most every 5 s, also after being
+offline. It returns `RCOMP_ERR_LIMIT` while 8 pictures wait, so submit the next
+one on a later poll. Mods resolve `set_album`, `clear_album`, `album_wants_image`
+and `submit_album_image_rgba` (NULL on an older host).
+
 Live stream (ABI minor 4): while the ping or sync reply says `watching`, a
 separate thread sends the newest location to `/api/v1/device/live` (see the
 spec, 3.8). The setters only copy the sample into a small slot under its own

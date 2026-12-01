@@ -295,7 +295,33 @@ export interface PartyRoster {
   characters: PartyCharacter[];
 }
 
+/** One grade tier of the in-game photo album; 0 is the best. */
+export interface AlbumGrade {
+  id: number;
+  name: string;
+  /** Absolute pack URL. */
+  icon?: string;
+}
+
+/** Title and grade tiers of the in-game photo album (spec 4.6). */
+export interface AlbumInfo {
+  title?: string;
+  grades?: AlbumGrade[];
+}
+
+/** One photograph; develop 1 is undeveloped (white), 0 fully developed. */
+export interface AlbumEntry {
+  key: string;
+  score: number;
+  grade: number;
+  develop: number;
+  taken_at: number;
+  /** Absent until the game has uploaded the picture. */
+  image?: string;
+}
+
 export interface Pack {
+  album?: AlbumInfo | null;
   party?: PartyRoster | null;
   challenges?: Challenges | null;
   equipment?: Equipment | null;
@@ -368,6 +394,8 @@ export interface GameState {
   inventory?: Inventory;
   /** Every item id ever held or worn, with the first time seen (unix s). */
   inventory_seen?: Record<string, number>;
+  /** The in-game photo album in display order; absent when the game reports none. */
+  album?: AlbumEntry[];
 }
 
 /** What the loaded save holds: loose item counts and what each holder wears. */

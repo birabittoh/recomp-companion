@@ -45,6 +45,7 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | `RCOMP_SHOT_MAX_DIM` | `1280` | Largest accepted width or height. |
 | `RCOMP_SHOT_MAX_AUTO` / `_MANUAL` | `12` / `12` | Kept per user per game and kind; oldest evicted. |
 | `RCOMP_SHOT_USER_BYTES` | `8388608` | Per user cap across games; evicts oldest auto, then manual. |
+| `RCOMP_ALBUM_MAX_IMAGES` | `64` | Album pictures kept per user per game; ones whose key left the album go first, then the oldest. Not part of `RCOMP_SHOT_USER_BYTES`. |
 | `RCOMP_SHOT_CLIENT_DIM` / `_BYTES` | `960` / `122880` | Values suggested to clients in the sync reply. |
 | `RCOMP_BLOB_DRIVER` | `s3` if a bucket is set, else `fs` | Blob storage. |
 | `RCOMP_S3_BUCKET`, `_REGION`, `_ENDPOINT` | empty, `auto`, empty | Any S3 compatible store (AWS, R2, MinIO, B2, RustFS). |
@@ -57,7 +58,7 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 
 Hard limits that are not configurable: sync body 512 KiB, other JSON bodies
 64 KiB, screenshot body about 4/3 of `RCOMP_SHOT_MAX_BYTES` plus
-`RCOMP_SHOT_MAX_UI_BYTES`, 6 uploads per
+`RCOMP_SHOT_MAX_UI_BYTES` (the album picture upload shares the screenshot body cap), 6 screenshot and 12 album picture uploads per
 minute per device, 10 `pair/start` per minute per IP.
 
 ## Endpoints
@@ -84,7 +85,8 @@ bare array the server wraps it in the usual envelope:
   an empty `map_id` means a label-only location), `session`, `flags`
   (`{first, bits}` base64 bitset, absent until a game sends one), `inventory`
   (`{items, worn}`, absent until a game sends one) and `inventory_seen` (item id
-  to the time it was first seen; sticky, see spec §1).
+  to the time it was first seen; sticky, see spec §1) and `album` (the photo album,
+  each entry with an `image` URL once its picture is stored; spec §1 and §3.4a).
 * `summary.percent` is `done / total` over milestones plus achievements, one
   decimal.
 
@@ -183,7 +185,7 @@ snapshot callbacks.
   `StateDoc.inventory_seen`, which `applyState` carries over even on a full
   sync and `mergeStates` unions across devices and the archived base. The games
   reply also returns `pack.equipment` for the effective variant
-  (`equipmentForVariant`) and `pack.overview` (`overviewForVariant`: the `src` of every entry for the variant; `validateOverview` rejects unsafe paths and bad variants) and `pack.party` (`partyForVariant`, filtering characters and their magic; `validateParty` checks ids, kinds, levels 1 to 99, variants and paths; `party` stays in `HOME_VIEWS`); `validateEquipment` in `src/packs.ts` checks groups,
+  (`equipmentForVariant`) and `pack.overview` (`overviewForVariant`: the `src` of every entry for the variant; `validateOverview` rejects unsafe paths and bad variants) and `pack.party` (`partyForVariant`, filtering characters and their magic; `validateParty` checks ids, kinds, levels 1 to 99, variants and paths; `party` stays in `HOME_VIEWS`); `pack.album` is the pack's album block with grade icons rewritten to pack URLs (`albumOut`, validated by `validateAlbum`). `parseAlbum` (`src/device.ts`) validates `state.album`, which is stored as `StateDoc.album` with its sync time so `mergeStates` lets the newest device win. `src/album.ts` stores the pictures (`album_images` table, blobs under `album/<user>/<game>/`), computes the sync reply's `album.missing`, adds the `image` URLs and sweeps orphans. `validateEquipment` in `src/packs.ts` checks groups,
   entries, sources and markers, and `equipment` is a valid home tile view. `watching` is true while `ctx.live` has a socket for
   the game or the game was fetched over REST in the last 8 s, and rides on ping
   and sync replies. Behind nginx the location needs the usual upgrade headers
@@ -239,6 +241,11 @@ bucket in the same request, both blobs. A startup sweeper removes blobs
 without a database row and rows without a base blob, and clears a layer whose
 blob is gone, so a crash between the two never leaks space. Unpairing keeps
 screenshots; deleting the account deletes everything.
+
+Album pictures are separate: at most `RCOMP_ALBUM_MAX_IMAGES` (64) per user per game,
+each under the screenshot size limit, so a worst case is about 10 MiB per game and
+typically a few hundred KiB. They are not part of the screenshot byte cap. The
+sweeper also covers the `album/` prefix, and deleting the account deletes them.
 
 ## Reverse proxy
 

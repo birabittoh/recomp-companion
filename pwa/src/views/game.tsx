@@ -23,6 +23,8 @@ import { Overview } from "./overview";
 import { PartyDetail, PartyView } from "./party";
 import { pt } from "../packstrings";
 import { TimelineView } from "./timeline";
+import { AlbumView } from "./album";
+import { albumTitle, hasAlbum } from "../album";
 import { ShotsTab } from "./shots";
 import { StatsTab } from "./stats";
 
@@ -125,7 +127,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
 
   const view =
     ROUTES.has(route) && !(route === "map" && data && !pack?.maps?.length) && !(route === "challenges" && data && !pack?.challenges?.entries.length) &&
-    !(route === "equipment" && data && !pack?.equipment?.entries.length)
+    !(route === "equipment" && data && !pack?.equipment?.entries.length) && !(route === "album" && data && !hasAlbum(data))
       ? route
       : undefined;
   const base = `/games/${encodeURIComponent(gameId)}`;
@@ -174,7 +176,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   return (
     <main class="app">
       <TopBar
-        title={character ? pt(character.name) : (routeTitle(view) ?? "")}
+        title={character ? pt(character.name) : view === "album" && data ? albumTitle(data) : (routeTitle(view) ?? "")}
         back={view === "party" && sub ? `${base}/party` : base}
         user={user}
         sub={
@@ -200,6 +202,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
           {view === "community" && <CommunityView data={data} agg={agg} />}
           {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} /> : <PartyView data={data} gameId={gameId} />)}
           {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
+          {view === "album" && <AlbumView data={data} gameId={gameId} />}
           {view === "equipment" && <EquipmentView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}
         </>
       )}

@@ -2,6 +2,7 @@ import { t } from "./i18n";
 import { tileTitle } from "./packstrings";
 import type { GameData, Home, HomeTile } from "./types";
 import { effectiveVariant, matchesVariant } from "./variant";
+import { albumTitle, hasAlbum } from "./album";
 
 /** Home tile view name to the route segment under /games/:id (identical today; kept as the single place to change it). */
 export const VIEW_ROUTE: Record<string, string> = {
@@ -16,6 +17,7 @@ export const VIEW_ROUTE: Record<string, string> = {
   party: "party",
   challenges: "challenges",
   equipment: "equipment",
+  album: "album",
 };
 
 /** Built-in title of a view in the current language; a pack can override it through its `tiles` strings. */
@@ -33,6 +35,7 @@ export const viewTitle = (view: string, category?: string): string | undefined =
     party: t("Party"),
     challenges: t("Challenges"),
     equipment: t("Equipment"),
+    album: t("Album"),
     settings: t("Settings"),
   }[view];
 
@@ -71,6 +74,7 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
   const hasMaps = (data.pack?.maps?.length ?? 0) > 0;
   const hasChallenges = (data.pack?.challenges?.entries.length ?? 0) > 0;
   const hasEquipment = (data.pack?.equipment?.entries.length ?? 0) > 0;
+  const withAlbum = hasAlbum(data);
   let tiles: HomeTile[] = (home?.tiles ?? []).filter((t) => known(t.view));
   if (tiles.length === 0) {
     tiles = [{ view: "overview" }, { view: "timeline" }];
@@ -81,17 +85,20 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
     if (hasMaps) tiles.push({ view: "map" });
     if (hasChallenges) tiles.push({ view: "challenges" });
     if (hasEquipment) tiles.push({ view: "equipment" });
+    if (withAlbum) tiles.push({ view: "album" });
     tiles.push({ view: "community" }, { view: "settings" });
   }
   return tiles
     .filter((t) => t.view !== "map" || hasMaps)
     .filter((t) => t.view !== "challenges" || hasChallenges)
     .filter((t) => t.view !== "equipment" || hasEquipment)
+    .filter((t) => t.view !== "album" || withAlbum)
     .filter((t) => matchesVariant(t.variants, variant))
     .map((t, i) => ({
       view: t.view,
       title:
         t.title ||
+        (t.view === "album" && albumTitle(data)) ||
         (t.params?.category && cat.categories.find((c) => c.id === t.params!.category)?.title) ||
         (viewTitle(t.view) ?? t.view),
       icon: t.icon,

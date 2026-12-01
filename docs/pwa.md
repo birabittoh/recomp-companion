@@ -17,7 +17,7 @@ npm run build        # tsc --noEmit, then vite build into pwa/dist
 ```
 
 The server serves `pwa/dist` same-origin. Routing uses real paths (`/`,
-`/games/:id` (home), `/games/:id/<view>` (`/games/:id/party/<character>` is a character page; `overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`, `challenges`, `equipment`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
+`/games/:id` (home), `/games/:id/<view>` (`/games/:id/party/<character>` is a character page; `overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`, `challenges`, `equipment`, `album`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
 non-API paths with `index.html` (the PWA's `/pair?code=` link depends on it).
 
 ## Screenshot harness
@@ -350,6 +350,32 @@ one (the router counts in app entries in `history.state.depth`), and to the
 parent page otherwise. `?focus=<id>` on `/goals` and `/equipment` scrolls to
 that milestone or item and flashes it; on `/equipment` it also opens the item.
 Score piece numbers and equipment rewards in Challenges link there.
+
+## Album
+
+`/games/:id/album` (`src/views/album.tsx`, logic in `src/album.ts`) shows the
+in-game photo album: `state.album` in album order as a grid of prints (white
+border, slight shadow and tilt, the pack theme for the rest), each with the score
+as a percent and the grade: the pack's `album.grades` name with its icon, or one
+to three stars by rank when the pack does not name the tier. The tile and the view
+exist when the pack has an `album` block or the game reported photographs; the
+tile title is `pack.album.title` (a `tiles.album` string wins), else a translated
+"Album", and the icon is a built-in print. An empty album reads "No photos yet".
+
+Development: every photograph has a white veil on top whose opacity is `develop`
+(1 all white, 0 clear), and the picture is desaturated by the same amount
+(`filter: saturate(1 - develop)`), so colour fades in as it develops. Both change
+through a 15 s linear CSS transition (the sync interval), so a live update reads as
+continuous developing; the elements are keyed by photo key so the transition
+survives a refresh. `prefers-reduced-motion` turns it off. While the picture is not
+uploaded yet the print is white paper with a quiet "Developing" caption. The view
+updates with the game poll (3 s while the game is online), like every other view.
+
+Tapping a print opens the lightbox with the same veil. Saving is offered only once
+the photograph is fully developed, because the stored image is the finished one and
+saving would show it early; the veil itself is cosmetic. The mock game
+(`npm run dev:mock`) has five photographs at different stages, one of which
+develops over two minutes and one without a picture.
 
 ## Party
 

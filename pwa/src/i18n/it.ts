@@ -269,6 +269,11 @@ const it: Record<string, string> = {
   "Experience curve": "Curva dell'esperienza",
   "{name}, {kind}, level {n}": "{name}, {kind}, livello {n}",
   "Level {n}": "Livello {n}",
+  "Album": "Album",
+  "Photo": "Foto",
+  "No photos yet": "Ancora nessuna foto",
+  "Developing": "In sviluppo",
+  "{n} of 3 stars": "{n} stelle su 3",
 };
 
 export default it;

@@ -4,8 +4,9 @@ import {
   type Ctx, type DeviceRow, authDevice, clientIp, defsFor, mergedState, readJson, loadBase, nowS, publicUser, removeDevice, saveBase, type UserRow,
 } from "./ctx.js";
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
-import { emptyState, mergeCatalogue, publicState, splitKey, type Actor, type AS, type Defs, type Inventory, type Loc, type MS, type StateDoc } from "./state.js";
+import { emptyState, mergeCatalogue, publicState, splitKey, type Actor, type AlbumEntry, type AS, type Defs, type Inventory, type Loc, type MS, type StateDoc } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
+import { albumMissing, storeAlbumImage } from "./album.js";
 import { pendingFor, storeResponses } from "./live.js";
 import { type Entry, type Pack, VARIANT_RE } from "./packs.js";
 import { recordEvents, recordSnapshot } from "./history.js";
@@ -170,6 +171,8 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
     out.inventory = parseInventory(v.inventory, t);
     markSeen(out, out.inventory, t);
   }
+  if (v.album === null) delete out.album;
+  else if (v.album !== undefined) out.album = { entries: parseAlbum(v.album), t };
   if (v.session === null) delete out.session;
   else if (v.session !== undefined) {
     const s = v.session;
@@ -241,6 +244,30 @@ function markSeen(doc: StateDoc, inv: Inventory, t: number): void {
   };
   Object.keys(inv.items).forEach(add);
   Object.values(inv.worn).forEach((slots) => slots.forEach(add));
+}
+
+const MAX_ALBUM = 64;
+const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
+
+/** The photo album, in display order; numbers are clamped and a repeated key keeps its first entry. */
+function parseAlbum(v: unknown): AlbumEntry[] {
+  if (!Array.isArray(v)) throw new HttpError(400, "bad_request");
+  if (v.length > MAX_ALBUM) throw new HttpError(413, "too_many");
+  const seen = new Set<string>();
+  const out: AlbumEntry[] = [];
+  for (const e of v) {
+    if (!isObj(e)) throw new HttpError(400, "bad_request");
+    const key = checkId(e.key);
+    for (const f of ["score", "develop"] as const) if (typeof e[f] !== "number" || !Number.isFinite(e[f])) throw new HttpError(400, "bad_request");
+    if (e.grade !== undefined && (typeof e.grade !== "number" || !Number.isFinite(e.grade))) throw new HttpError(400, "bad_request");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key, score: clamp(e.score as number, 0, 1), grade: clamp(Math.floor(num(e.grade)), 0, 99), develop: clamp(e.develop as number, 0, 1),
+      taken_at: Math.max(0, Math.floor(num(e.taken_at))),
+    });
+  }
+  return out;
 }
 
 const MAX_ACTORS = 96;
@@ -387,7 +414,10 @@ export function registerDevice(app: Hono, c: Ctx): void {
       recordSnapshot(c, d, tz);
     });
     storeResponses(c, d, b.responses);
-    return h.json({ ok: true, next_sync_in: 15, ignored, screenshots: shotQuota(c, d.user_id, d.game_id), ...pendingFor(c, d) });
+    const missing = albumMissing(c, d.user_id, d.game_id, next.album?.entries);
+    return h.json({
+      ok: true, next_sync_in: 15, ignored, screenshots: shotQuota(c, d.user_id, d.game_id), ...(missing.length ? { album: { missing } } : {}), ...pendingFor(c, d),
+    });
   });
 
   app.post("/api/v1/device/catalogue", async (h) => {
@@ -407,6 +437,12 @@ export function registerDevice(app: Hono, c: Ctx): void {
     const b = await readJson(h);
     const d = authDevice(c, h, b);
     return h.json({ ok: true, ...(await storeShot(c, d, b)) });
+  });
+
+  app.post("/api/v1/device/album_image", async (h) => {
+    const b = await readJson(h);
+    const d = authDevice(c, h, b);
+    return h.json({ ok: true, ...(await storeAlbumImage(c, d, b)) });
   });
 
   app.post("/api/v1/device/unpair", async (h) => {

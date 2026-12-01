@@ -2,6 +2,8 @@ export type SaveResult = "shared" | "downloaded" | "cancelled";
 
 export const withDownload = (url: string) => url + (url.includes("?") ? "&" : "?") + "download=1";
 
+export const albumFilename = (gameId: string, key: string): string => `${gameId}-album-${key.replace(/[^a-z0-9_.-]/g, "_")}.jpg`;
+
 export function shotFilename(gameId: string, takenAt: number, kind: string, variant?: string | null): string {
   const d = new Date(takenAt * 1000);
   const p = (n: number) => String(n).padStart(2, "0");

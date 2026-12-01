@@ -262,6 +262,51 @@ static void test_state_diff(void) {
     rc_buf_free(&b);
   }
 
+  /* Album: bad input, quantised compare, order kept, clear sends null. */
+  {
+    rcomp_album_entry a[2] = {{"p2", 0.5, 1, 0.801, 1764400000}, {"p1", 0.123, 0, 1.0, 0}};
+    rcomp_album_entry dup[2] = {{"p1", 0, 0, 0, 0}, {"p1", 0, 0, 0, 0}};
+    rcomp_album_entry bad[1] = {{"Bad Key", 0, 0, 0, 0}};
+    CHECK(rcomp_set_album(bad, 1) == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_album(dup, 2) == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_album(NULL, 65) == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_album(a, 2) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"album\":[{\"key\":\"p2\",\"score\":0.5,\"grade\":1,\"develop\":0.8,\"taken_at\":1764400000},"
+                      "{\"key\":\"p1\",\"score\":0.12,\"grade\":0,\"develop\":1,\"taken_at\":0}]") != NULL);
+    rc_buf_free(&b);
+    a[0].develop = 0.804; /* same hundredth */
+    a[1].score = 0.119;
+    CHECK(rcomp_set_album(a, 2) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    j = rj_parse(b.p, b.len);
+    CHECK(j && rj_get(j, "state") && rj_get(j, "state")->n == 0);
+    rj_free(j);
+    rc_buf_free(&b);
+    a[0].develop = 0.79;
+    CHECK(rcomp_set_album(a, 2) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"develop\":0.79") != NULL);
+    rc_buf_free(&b);
+    CHECK(rcomp_set_album(NULL, 0) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"album\":[]") != NULL);
+    rc_buf_free(&b);
+    CHECK(rcomp_clear_album() == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"album\":null") != NULL);
+    rc_buf_free(&b);
+    /* unpaired: nothing is wanted and nothing is queued */
+    uint8_t px[4] = {1, 2, 3, 255};
+    CHECK(rcomp_album_wants_image("p1") == 0);
+    CHECK(rcomp_submit_album_image_rgba("p1", px, 1, 1, 4) == RCOMP_ERR_STATE);
+  }
+
   rcomp_shutdown();
   CHECK(rcomp_set_stat_i64("kills", 1) == RCOMP_ERR_STATE);
 }

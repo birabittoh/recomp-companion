@@ -20,6 +20,7 @@ static int sync_status = 200;
 /* Scripted live data for ping and sync replies; requests are delivered once. */
 static int fake_live = 0, fake_ping_in = 30, fake_sync_in = 1;
 static char fake_reqs[1024];
+static char fake_missing[160];           /* album keys the sync reply reports missing, as JSON strings */
 static char fake_cat_ver[20];            /* empty: replies carry no catalogue_version */
 static int fake_ign[3] = {-1, 0, 0};     /* first < 0: no "ignored" object */
 
@@ -67,6 +68,10 @@ static int fake_post(void* user, const char* url, const char* body, size_t len, 
         snprintf(extra + n, sizeof(extra) - n, ",\"ignored\":{\"milestones\":%d,\"stats\":%d,\"achievements\":%d}",
                  fake_ign[0], fake_ign[1], fake_ign[2]);
       }
+      if (fake_missing[0]) {
+        size_t n = strlen(extra);
+        snprintf(extra + n, sizeof(extra) - n, ",\"album\":{\"missing\":[%s]}", fake_missing);
+      }
       snprintf(live_resp, sizeof(live_resp),
                "{\"ok\":true,\"next_sync_in\":%d,\"screenshots\":{\"auto_left\":5,\"manual_left\":6,"
                "\"max_bytes\":100000,\"max_dim\":800},\"requests\":[%s],\"live\":%s,\"next_ping_in\":%d%s}",
@@ -82,6 +87,8 @@ static int fake_post(void* user, const char* url, const char* body, size_t len, 
     resp = live_resp;
   } else if (p && strcmp(p, "/api/v1/device/screenshot") == 0) {
     resp = "{\"ok\":true,\"id\":\"s1\",\"evicted\":[]}";
+  } else if (p && strcmp(p, "/api/v1/device/album_image") == 0) {
+    resp = "{\"ok\":true,\"id\":\"a1\"}";
   }
   pthread_mutex_unlock(&mu);
   *outlen = strlen(resp);
@@ -304,6 +311,8 @@ static char* get_json(int (*fn)(char*, size_t, size_t*)) {
   return buf;
 }
 
+static int album_p1_wanted(void) { return rcomp_album_wants_image("p1") == 1; }
+
 static rcomp_transport tp = {fake_post, fake_free, NULL};
 static char dir[] = "/tmp/rcomp_int_XXXXXX";
 
@@ -430,6 +439,48 @@ int main(void) {
   rj_free(j);
   free(b);
 
+  /* ---- album: wanted once, uploaded, remembered, wanted again when the server lost it ---- */
+  {
+    uint8_t px[64 * 48 * 4];
+    for (int i = 0; i < 64 * 48; i++) {
+      px[i * 4] = (uint8_t)(i % 64 * 4);
+      px[i * 4 + 1] = (uint8_t)(i / 64 * 5);
+      px[i * 4 + 2] = 90;
+      px[i * 4 + 3] = 255;
+    }
+    CHECK(rcomp_album_wants_image("p1") == 1);
+    CHECK(rcomp_album_wants_image("Bad Key") == 0);
+    CHECK(rcomp_submit_album_image_rgba("Bad Key", px, 64, 48, 256) == RCOMP_ERR_ARG);
+    CHECK(rcomp_submit_album_image_rgba("p1", px, 64, 48, 256) == RCOMP_OK);
+    CHECK(rcomp_album_wants_image("p1") == 0); /* queued */
+    b = wait_req("/api/v1/device/album_image", 1, 8000);
+    CHECK(b != NULL);
+    j = b ? rj_parse(b, strlen(b)) : NULL;
+    CHECK(j && strcmp(rj_str(j, "key", ""), "p1") == 0 && strcmp(rj_str(j, "mime", ""), "image/jpeg") == 0);
+    CHECK(rj_int(j, "width", 0) == 64 && rj_int(j, "height", 0) == 48 && strcmp(rj_str(j, "device_token", ""), "TOKEN123") == 0);
+    data = rj_str(j, "data", "");
+    dl = strlen(data);
+    raw = (uint8_t*)malloc(dl);
+    rl = rc_b64_decode(data, dl, raw);
+    CHECK(rl != (size_t)-1 && rl > 4 && raw[0] == 0xFF && raw[1] == 0xD8);
+    free(raw);
+    rj_free(j);
+    free(b);
+    rc_sleep_ms(400);
+    CHECK(rcomp_album_wants_image("p1") == 0); /* uploaded */
+    cf = read_file("companion.json");
+    CHECK(cf && strstr(cf, "\"album_images\":[\"p1\"]"));
+    free(cf);
+
+    pthread_mutex_lock(&mu);
+    snprintf(fake_missing, sizeof(fake_missing), "\"p1\",\"zz\"");
+    pthread_mutex_unlock(&mu);
+    rcomp_set_stat_i64("kills", 7); /* any change makes the next delta sync */
+    CHECK(wait_cond(album_p1_wanted, 6000));
+    pthread_mutex_lock(&mu);
+    fake_missing[0] = 0;
+    pthread_mutex_unlock(&mu);
+  }
 
   /* ---- presence and requests ---- */
   main_tid = pthread_self();

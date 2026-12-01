@@ -114,6 +114,10 @@ export function mockPlugin(): Plugin {
           return err(res, 404, "not_found");
         }
 
+        // Album pictures: same placeholder art, public like the screenshots.
+        const alb = /^\/api\/v1\/games\/\w+\/album\/([\w.:-]+)\/raw$/.exec(p);
+        if (alb) return send(res, 200, shotSvg(alb[1], 640, 480), "image/svg+xml");
+
         // Screenshot bytes stay public so plain <img> works, like a presigned URL.
         const raw = /^\/api\/v1\/screenshots\/(\w+)\/raw$/.exec(p);
         if (raw) {
@@ -144,6 +148,9 @@ export function mockPlugin(): Plugin {
             });
             state.location = { ...state.location, x: Math.round(150 * Math.cos(a)), y: Math.round(150 * Math.sin(a)), heading: -a, actors: [e(41, 100, -120, 60, 2), e(43, -120, 80, 40, -1.5), { id: "91", kind: "npc", x: 40, y: 60, heading: 1 }] };
           }
+          // Photo 3 develops over two minutes, so the view can be watched changing.
+          const dev = state.album?.find((e) => e.key === "photo_3");
+          if (dev) dev.develop = Math.max(0, 0.6 - ((Date.now() - started) / 120000) * 0.6);
           return send(res, 200, { ok: true, pack, catalogue: { ...redact(url.searchParams.get("spoilers") === "1" || spoilers), labels: { areas: AREAS } }, state, presence: presence(), summary: summary() });
         }
         if (p === `/api/v1/games/${GAME_ID}/screenshots`) return send(res, 200, { ok: true, screenshots: shots, quota: quota() });

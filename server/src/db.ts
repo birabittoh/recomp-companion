@@ -67,6 +67,20 @@ CREATE TABLE IF NOT EXISTS screenshots (
   blob_key TEXT NOT NULL UNIQUE,
   seq INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS album_images (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  bytes INTEGER NOT NULL,
+  blob_key TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  seq INTEGER NOT NULL,
+  UNIQUE (user_id, game_id, key)
+);
 CREATE TABLE IF NOT EXISTS requests (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

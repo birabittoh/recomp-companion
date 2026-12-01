@@ -8,6 +8,8 @@ export interface Loc { map_id: string; x: number; y: number; heading?: number; l
 export interface Flags { first: number; bits: string; t: number }
 /** What the loaded save holds: loose item counts and what each holder wears. */
 export interface Inventory { items: Record<string, number>; worn: Record<string, string[]>; t: number }
+/** One photograph of an in-game album. develop: 1 is undeveloped (white), 0 fully developed. */
+export interface AlbumEntry { key: string; score: number; grade: number; develop: number; taken_at: number; image?: string }
 export interface Sess { playing: boolean; label?: string; variant?: string; t: number }
 
 /** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */
@@ -21,6 +23,8 @@ export interface StateDoc {
   session?: Sess;
   flags?: Flags;
   inventory?: Inventory;
+  /** Replaced as a whole; the newest device wins. */
+  album?: { entries: AlbumEntry[]; t: number };
   /** Every item id ever reported held or worn, with the first time seen. Never lowered. */
   inventory_seen?: Record<string, number>;
 }
@@ -62,6 +66,7 @@ export function mergeStates(docs: StateDoc[]): StateDoc {
     if (d.location && (!out.location || d.location.t >= out.location.t)) out.location = { ...d.location };
     if (d.flags && (!out.flags || d.flags.t >= out.flags.t)) out.flags = { ...d.flags };
     if (d.inventory && (!out.inventory || d.inventory.t >= out.inventory.t)) out.inventory = { ...d.inventory };
+    if (d.album && (!out.album || d.album.t >= out.album.t)) out.album = { ...d.album };
     for (const [id, at] of Object.entries(d.inventory_seen ?? {})) {
       const seen = (out.inventory_seen ??= {});
       seen[id] = seen[id] ? Math.min(seen[id], at) : at;
@@ -78,6 +83,7 @@ export interface PublicState {
   location: { map_id: string; x: number; y: number; heading?: number; label?: string; actors?: Actor[]; updated_at: number } | null;
   flags?: { first: number; bits: string };
   inventory?: { items: Record<string, number>; worn: Record<string, string[]> };
+  album?: AlbumEntry[];
   inventory_seen?: Record<string, number>;
   session: { playing: boolean; label?: string; variant?: string; updated_at: number } | null;
 }
@@ -99,6 +105,7 @@ export function publicState(s: StateDoc): PublicState {
     session: s.session ? { ...(sess as Omit<Sess, "t">), updated_at: st } : null,
     ...(s.flags ? { flags: { first: s.flags.first, bits: s.flags.bits } } : {}),
     ...(s.inventory ? { inventory: { items: s.inventory.items, worn: s.inventory.worn } } : {}),
+    ...(s.album ? { album: s.album.entries } : {}),
     ...(s.inventory_seen ? { inventory_seen: s.inventory_seen } : {}),
   };
 }

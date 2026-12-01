@@ -15,8 +15,8 @@ extern "C" {
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant.
-   7: screenshot UI layer. 8: inventory. */
-#define RCOMP_ABI_MINOR 8
+   7: screenshot UI layer. 8: inventory. 9: album. */
+#define RCOMP_ABI_MINOR 9
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -165,6 +165,33 @@ typedef struct {
 RCOMP_API int rcomp_set_inventory(const rcomp_item* items, int item_count, const rcomp_holder* holders, int holder_count);
 /* Tells the server the inventory is unknown (sends null). */
 RCOMP_API int rcomp_clear_inventory(void);
+/* An in-game photo album (ABI minor 9). `key` is the host's stable id for a
+   photograph ([a-z0-9_.:-], at most 64 chars). `score` 0..1 (shown as a
+   percent), `grade` a small tier (0 best, named by the pack), `develop` 0..1
+   where 1 is completely undeveloped (white) and 0 fully developed, `taken_at`
+   Unix seconds or 0. Entries are in display order, at most 64. Replaces the
+   whole album. score and develop are rounded to 0.01 before comparing, so a
+   slowly changing value does not sync every tick. No I/O, safe to call every
+   poll. */
+typedef struct rcomp_album_entry {
+  const char* key;
+  double score;
+  int grade;
+  double develop;
+  int64_t taken_at;
+} rcomp_album_entry;
+RCOMP_API int rcomp_set_album(const rcomp_album_entry* entries, int count);
+/* Tells the server the album is unknown (sends null). */
+RCOMP_API int rcomp_clear_album(void);
+/* 1 when the server has no image for `key` and none is queued, so the host
+   only reads and converts pixels when needed. 0 when unpaired. The server's
+   sync reply lists keys it lost, which makes this 1 again. */
+RCOMP_API int rcomp_album_wants_image(const char* key);
+/* Queues the picture of one album entry: RGBA8 (negative stride: bottom-up),
+   downscaled to the screenshot size limit and uploaded as a JPEG by the worker,
+   spooled to disk so it survives being offline. Any thread, never blocks on the
+   network. RCOMP_ERR_STATE when unpaired. */
+RCOMP_API int rcomp_submit_album_image_rgba(const char* key, const uint8_t* rgba, int w, int h, int stride);
 RCOMP_API int rcomp_set_session_label(const char* label);
 /* Which release of the game this is ("360", "ps3"): [a-z0-9_-], at most 16
    chars, NULL or "" clears it. The pack's catalogue entries that carry

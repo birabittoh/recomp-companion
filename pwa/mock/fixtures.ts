@@ -159,6 +159,7 @@ export const pack: Pack = {
       { id: "3", title: "Lamp Coat", group: "armor", owners: ["Aria"], order: 3 },
     ],
   },
+  album: { title: "Photo album", grades: [{ id: 0, name: "Excellent" }, { id: 1, name: "Good" }, { id: 2, name: "Fair" }] },
   labels: { areas: AREAS },
   screenshot_variants: ["full", "no_ui"],
   strings: { it: `/api/v1/packs/${GAME_ID}/strings/it` },
@@ -177,6 +178,7 @@ export const pack: Pack = {
       { view: "photos", title: "Photos", style: "light" },
       { view: "community", title: "Community", style: "dark" },
       { view: "party", title: "Party", style: "light" },
+      { view: "album", style: "dark" },
       { view: "overview", title: "Progress", style: "light" },
       { view: "timeline", title: "Daily progress", style: "dark" },
       { view: "settings", title: "Settings", style: "dark" },
@@ -204,7 +206,18 @@ export const initialState = (): GameState => {
     session: { playing: true, label: "Chapter 4" },
     // Flags 512..: 515 and 517 set (the Forte chest and the inn chest are open).
     flags: { first: 512, bits: "KA==" },
+    album: initialAlbum(),
   };
+};
+
+/** Photographs at every stage of development; the last one has no picture uploaded yet. */
+export const initialAlbum = (): NonNullable<GameState["album"]> => {
+  const now = Math.floor(Date.now() / 1000);
+  const photo = (n: number, score: number, grade: number, develop: number, image = true) => ({
+    key: `photo_${n}`, score, grade, develop, taken_at: now - n * 3600,
+    ...(image ? { image: `/api/v1/games/${GAME_ID}/album/photo_${n}/raw?v=a_${n}` } : {}),
+  });
+  return [photo(1, 0.94, 0, 0), photo(2, 0.78, 1, 0.25), photo(3, 0.55, 1, 0.6), photo(4, 0.31, 2, 0.9), photo(5, 0.67, 2, 1, false)];
 };
 
 export const initialShots = (): Shot[] => {

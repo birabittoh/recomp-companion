@@ -61,6 +61,8 @@ export interface Pack {
   equipment?: Equipment;
   /** The Party screen's roster (§4.5). */
   party?: PartyRoster;
+  /** The in-game photo album's title and grade tiers (§4.6). */
+  album?: Album;
   /** Id of the stat holding play time in seconds, used for the per day summary. */
   play_time_stat?: string;
   /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
@@ -158,7 +160,28 @@ export interface PartyRoster {
   characters: PartyCharacter[];
 }
 
-export const HOME_VIEWS = ["overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings", "timeline", "challenges", "equipment"];
+export interface AlbumGrade {
+  id: number;
+  name: string;
+  icon?: string;
+}
+
+/** Title and grade tiers of an in-game photo album (§4.6). */
+export interface Album {
+  title?: string;
+  grades?: AlbumGrade[];
+}
+
+/** The album block as sent to the PWA: grade icons become absolute pack URLs. */
+export function albumOut(gameId: string, a: Album | undefined): Album | null {
+  if (!a) return null;
+  return {
+    ...(a.title !== undefined ? { title: a.title } : {}),
+    grades: (a.grades ?? []).map((g) => ({ id: g.id, name: g.name, ...(g.icon ? { icon: `/packs/${gameId}/${g.icon}` } : {}) })),
+  };
+}
+
+export const HOME_VIEWS = ["album", "overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings", "timeline", "challenges", "equipment"];
 
 export interface HomeOut {
   background?: string;
@@ -407,6 +430,23 @@ function validateEquipment(q: unknown, errors: string[]): void {
   });
 }
 
+function validateAlbum(q: unknown, errors: string[]): void {
+  if (q === undefined) return;
+  if (!isObj(q)) return void errors.push("album must be an object");
+  if (q.title !== undefined && (typeof q.title !== "string" || q.title.length > 100)) errors.push("album.title must be a string of at most 100 chars");
+  if (q.grades === undefined) return;
+  if (!Array.isArray(q.grades) || q.grades.length > 32) return void errors.push("album.grades must be an array of at most 32");
+  const ids = new Set<number>();
+  q.grades.forEach((g, i) => {
+    const at = `album.grades[${i}]`;
+    if (!isObj(g) || typeof g.id !== "number" || !Number.isInteger(g.id) || g.id < 0 || g.id > 99) return void errors.push(`${at}: id must be an integer from 0 to 99`);
+    if (ids.has(g.id)) errors.push(`${at}: duplicate id ${g.id}`);
+    ids.add(g.id);
+    if (typeof g.name !== "string" || !g.name || g.name.length > 100) errors.push(`${at}: name required`);
+    if (g.icon !== undefined && !safeRel(g.icon)) errors.push(`${at}: bad icon`);
+  });
+}
+
 function validateParty(q: unknown, errors: string[]): void {
   if (q === undefined) return;
   if (!isObj(q)) return void errors.push("party must be an object");
@@ -494,6 +534,7 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
   validateChallenges(raw.challenges, errors);
   validateEquipment(raw.equipment, errors);
   validateParty(raw.party, errors);
+  validateAlbum(raw.album, errors);
   if (raw.theme !== undefined && !isObj(raw.theme)) errors.push("theme must be an object");
   return errors.length ? { errors } : { pack: raw as unknown as Pack, errors };
 }

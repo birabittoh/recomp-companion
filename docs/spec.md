@@ -82,6 +82,17 @@ docs/       this spec, protocol.md, integration guides
   `items` or `worn` (`"0"` and `""` excluded) to the time it was first seen. It
   is never lowered, not by a `null`, a full sync or an older save, and it merges
   across devices like milestones. At most 8192 ids are kept.
+* **Album** (ABI minor 9): optional `state.album`, an in-game photo album as an
+  array in display order of `{key, score, grade, develop, taken_at}`. `key` is the
+  host's stable id of the photograph (`^[a-z0-9_.:-]{1,64}$`, unique in the
+  array), `score` 0 to 1 (shown as a percent), `grade` a small tier (0 best,
+  named by the pack, 4.6), `develop` 0 to 1 where 1 is completely undeveloped
+  (white) and 0 fully developed, `taken_at` Unix seconds or 0. At most 64
+  entries (413 past that); a bad shape, key or number is a 400, `score` and
+  `develop` are clamped to 0..1 and `grade` to 0..99, a repeated key keeps its
+  first entry. It is replaced as a whole: newest device wins, `null` removes
+  it, absent keeps it. Sync only, never in the live stream, and only when it
+  changed. The pictures travel apart (3.4a).
 * **Screenshot**: kind `manual` (user pressed the bind) or `auto` (taken on
   an achievement or milestone). Tiny JPEG, see §5.
 
@@ -163,7 +174,9 @@ The token is returned exactly once; the pair record is deleted after.
   milestones, ≤ 500 stats, ≤ 500 achievements, ids `^[a-z0-9_.:-]{1,64}$`,
   titles ≤ 128 chars, descriptions ≤ 512 chars.
 
-→ `{ ok, next_sync_in: 15, screenshots: { auto_left, manual_left, max_bytes, max_dim, max_ui_bytes } }`
+→ `{ ok, next_sync_in: 15, screenshots: { auto_left, manual_left, max_bytes, max_dim, max_ui_bytes }, album?: { missing: ["key", ...] } }`
+
+`album.missing` lists the keys of the device's current album that have no stored picture, in album order, limited to the first `RCOMP_ALBUM_MAX_IMAGES` entries; it is omitted when empty.
 
 State is stored per (user, game). Multiple devices of the same user merge:
 milestones/achievements OR together (done wins, `at` = earliest), stats take
@@ -184,6 +197,19 @@ alone over transparency, as a straight alpha PNG of exactly `width` x
 one id, one row in lists and quotas. Displayed and composited with ordinary
 source over (`ui.rgb * ui.a + game.rgb * (1 - ui.a)`). Servers that predate it
 ignore the two fields and keep the base image.
+
+### 3.4a `POST /api/v1/device/album_image`
+```json
+{ "device_token": "...", "key": "photo_1", "mime": "image/jpeg",
+  "width": 640, "height": 480, "data": "<base64>" }
+```
+Reply `{ ok, id, evicted: ["<key>", ...] }`. The picture of one album entry, validated
+like a screenshot (section 5: magic bytes against `mime`, header
+dimensions equal to the declared ones and at most `RCOMP_SHOT_MAX_DIM`, size at
+most `RCOMP_SHOT_MAX_BYTES`; 400 `bad_image`, `bad_dimensions`, `bad_mime`,
+`bad_id`, 413 `too_large`). One picture per (user, game, key): a new upload for
+the same key replaces the old one, with a new `id`. At most 12 uploads a minute
+per device (429). The key does not have to be in the synced album yet.
 
 ### 3.5 `POST /api/v1/device/unpair`
 `{ device_token }` → `{ ok }`.
@@ -213,6 +239,14 @@ ignore the two fields and keep the base image.
   present when `has_ui`, is the UI layer by the same rule
   (`/api/v1/screenshots/:id/raw?layer=ui`); `bytes` counts both blobs.
 * `DELETE /api/v1/screenshots/:id`
+* `GET /api/v1/games/:game_id/album/:key/raw` streams the stored picture (cookie
+  auth, 404 when there is none; `?download=1` adds `Content-Disposition`). The
+  games reply carries `state.album` with an `image` URL on every entry that has a
+  picture: `/api/v1/games/:game_id/album/<key>/raw?v=<id>`, where `<id>` is the
+  stored picture's id. A request whose `v` equals the current id is immutable for
+  a year; any other revalidates through the `ETag`, so a re-uploaded key gets a
+  new URL. The pictures are always proxied, whatever `RCOMP_S3_PROXY` says. The
+  games reply also carries `pack.album` (4.6).
 * `GET  /api/v1/devices`, `DELETE /api/v1/devices/:id`
 * `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
   `{ discord_enabled, dev_login, public_url }`.
@@ -295,7 +329,7 @@ ignore the two fields and keep the base image.
 ```
 `home` describes the PWA's landing screen: a full-bleed background, a logo and
 a grid of tiles. `tiles[].view` is one of `overview`, `goals`, `stats`,
-`trophies`, `photos`, `map`, `community`, `party`, `settings`, `challenges` (§4.3),
+`trophies`, `photos`, `map`, `community`, `party`, `settings`, `album` (4.6), `challenges` (§4.3),
 `equipment` (§4.4);
 `params.category` opens `goals` filtered to that category; a tile may carry
 `variants` like a milestone (§4.1), so a PS3 only section has no tile on 360; `style` is `light`
@@ -533,6 +567,31 @@ closed; who is in the party now comes from the game's `party` answer.
   the first level costs 200; then `cost += inc; inc += step; step += 9` from
   `inc = 10`, `step = 45`, each cost truncated; level 99 and 99,999,999 EXP cap it.
 
+### 4.6 Album
+
+Optional `album`: the title and grade tiers of an in-game photo album (`state.album`,
+section 1). The view and its home tile show when the pack has the
+block or the game has reported photographs.
+
+```json
+"album": {
+  "title": "Photo album",
+  "grades": [ { "id": 0, "name": "Excellent", "icon": "assets/grades/0.png" },
+              { "id": 1, "name": "Good" } ]
+}
+```
+
+* `title` (up to 100 chars) names the tile and the view; the PWA falls back to a
+  translated "Album".
+* `grades` lists the tiers an entry's `grade` can take: `id` an integer from 0
+  (best) to 99, unique; `name` required (up to 100 chars); `icon` an optional
+  pack relative image. The server rewrites icons to absolute `/packs/<id>/...`
+  URLs in `pack.album`. A grade the pack does not name shows as one to three
+  stars by rank.
+* `title` and grade names are translated through `strings.text` (4.2) by exact
+  English text; a `tiles.album` string overrides the title.
+* A bad `album` block rejects the pack like any other invalid field.
+
 ## 5. Screenshots: storage budget
 
 Client side (defaults, overridable, and the server's `/sync` reply may lower
@@ -571,6 +630,15 @@ Server side (env-configurable):
   `Cache-Control: private, max-age=31536000, immutable`. A startup sweeper
   deletes blobs without a DB row and rows without a blob.
 * Unpairing does not delete shots; deleting the account deletes everything.
+
+Album pictures (3.4a) are separate from the shot budget: small JPEGs stored as
+`album/<user_id>/<game_id>/<random>.jpg`, one per key, at most
+`RCOMP_ALBUM_MAX_IMAGES` (default 64, the length of the longest album) per user
+per game and not counted in `RCOMP_SHOT_USER_BYTES`. Over the cap, pictures whose
+key is not in the current album are evicted first, then the oldest. The client
+downscales to the screenshot size limit (960 px) and keeps smaller images at
+their size. The startup sweeper covers the `album/` prefix and deleting the
+account deletes the pictures.
 
 ## 6. Client library C ABI (`client/include/rcomp/rcomp.h`)
 
@@ -694,6 +762,30 @@ bottom-up). NULL `ui_rgba` is exactly `rcomp_submit_screenshot_rgba_ex`, which
 now forwards here. A host that can render the two apart no longer needs a
 `no_ui` capture variant to offer a clean image; the variant mechanism stays
 for hosts that cannot.
+
+`RCOMP_ABI_MINOR = 9` adds the photo album:
+
+```c
+typedef struct rcomp_album_entry { const char* key; double score; int grade;
+                                   double develop; int64_t taken_at; } rcomp_album_entry;
+int rcomp_set_album(const rcomp_album_entry* entries, int count);
+int rcomp_clear_album(void);
+int rcomp_album_wants_image(const char* key);
+int rcomp_submit_album_image_rgba(const char* key, const uint8_t* rgba, int w, int h, int stride);
+```
+`rcomp_set_album` replaces `state.album` (at most 64 entries, ids as in the
+inventory, unique keys, else `RCOMP_ERR_ARG`; `grade` is clamped to 0..99).
+`score` and `develop` are rounded to 0.01 before comparing, so a value that
+drifts slowly does not sync every tick; the call does no I/O. `rcomp_clear_album`
+sends `album: null`. `rcomp_album_wants_image` is 1 when paired, the server has
+no picture for the key and none is queued, so the host reads pixels only when
+needed; the keys the server reports missing in a sync reply (3.3) become wanted
+again. `rcomp_submit_album_image_rgba` (any thread, negative stride for
+bottom-up) downscales to the shot size limit, encodes on the worker, spools to
+`<data_dir>/spool/album_*.alb` so it survives being offline, and uploads (3.4a)
+at most one every 5 s. `RCOMP_ERR_STATE` when unpaired, `RCOMP_ERR_LIMIT` while 8
+pictures are waiting (try again next poll). The keys the server holds a picture
+for are kept in `companion.json` (`album_images`).
 
 Mods: when built with `RCOMP_EXPORT_SYMBOLS` the library marks every `rcomp_*`
 function exported from the host executable, so a mod resolves them with

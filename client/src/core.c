@@ -118,6 +118,10 @@ typedef struct { char id[65]; ach_v cur, ack; int ack_valid; } ach_st;
 #define RC_MAX_INV_ITEMS 2048
 #define RC_MAX_INV_HOLDERS 64
 #define RC_MAX_INV_SLOTS 16
+#define RC_MAX_ALBUM 64
+#define RC_MAX_AKEYS 128  /* uploaded keys remembered, oldest forgotten first */
+#define RC_MAXA 8         /* album images waiting to upload */
+#define RC_ALBUM_GAP_MS 5000
 typedef struct { char id[33]; double x, y, heading; int has_heading; char kind[17]; char label[65]; } act_v;
 typedef struct {
   char map_id[65];
@@ -142,6 +146,19 @@ typedef struct {
   int rw, rh;
   char path[400];
 } qitem;
+
+/* One album picture on its way to the server. */
+typedef struct {
+  unsigned id;
+  int state;
+  char key[65];
+  int64_t taken_at;
+  uint8_t* rgb; /* ITEM_RAW, at w x h */
+  int w, h;
+  uint8_t* jpg; /* ITEM_READY */
+  size_t jpg_len;
+  char path[400];
+} aitem;
 
 typedef struct {
   int kind;
@@ -210,6 +227,15 @@ static struct G {
   /* Canonical inventory object text. inv_set: 0 unset, 1 value, 2 cleared (sends null). */
   char *inv, *inv_ack;
   int inv_set, inv_ack_valid;
+  /* Same for the album array text. */
+  char *alb, *alb_ack;
+  int alb_set, alb_ack_valid;
+  char akeys[RC_MAX_AKEYS][65]; /* keys the server holds an image for */
+  int nakeys;
+  aitem aq[RC_MAXA];
+  int naq;
+  unsigned next_aitem_id;
+  int64_t next_aupload_at;
   sess_v sess, sess_ack;
   int sess_set, sess_ack_valid;
   int dirty, need_full;
@@ -268,6 +294,12 @@ static void free_state(void) {
   free(G.st_json);
   free(G.inv);
   free(G.inv_ack);
+  free(G.alb);
+  free(G.alb_ack);
+  for (int i = 0; i < G.naq; i++) {
+    free(G.aq[i].rgb);
+    free(G.aq[i].jpg);
+  }
 }
 
 static void logmsg(int level, const char* fmt, ...) {
@@ -540,6 +572,26 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
       }
     }
   }
+  if (G.alb_set) {
+    int has = mode == M_ACKED ? (G.alb_ack_valid && G.alb_ack != NULL) : 1;
+    const char* v = mode == M_ACKED ? G.alb_ack : (G.alb_set == 1 ? G.alb : NULL);
+    const char* acked = G.alb_ack_valid ? G.alb_ack : NULL;
+    int same = G.alb_ack_valid && ((!v && !acked) || (v && acked && strcmp(v, acked) == 0));
+    if (has && (mode != M_DELTA || !same)) {
+      if (!first) rc_buf_putc(b, ',');
+      first = 0;
+      rc_buf_puts(b, "\"album\":");
+      rc_buf_puts(b, v ? v : "null");
+      if (commit && mode != M_ACKED) {
+        char* keep = v ? dupstr(v) : NULL;
+        if (!v || keep) {
+          free(G.alb_ack);
+          G.alb_ack = keep;
+          G.alb_ack_valid = 1;
+        }
+      }
+    }
+  }
   {
     int has = mode == M_ACKED ? G.sess_ack_valid : G.sess_set;
     const sess_v* v = mode == M_ACKED ? &G.sess_ack : &G.sess;
@@ -795,6 +847,17 @@ static void load_state(const rj* st) {
     }
     rc_buf_free(&ib);
   }
+  if ((grp = rj_get(st, "album")) && grp->t == RJ_ARR) {
+    rc_buf ab;
+    rc_buf_init(&ab);
+    rj_dump(grp, &ab);
+    if (!ab.oom) {
+      G.alb = dupstr(rc_buf_cstr(&ab));
+      G.alb_ack = dupstr(rc_buf_cstr(&ab));
+      if (G.alb && G.alb_ack) G.alb_set = G.alb_ack_valid = 1;
+    }
+    rc_buf_free(&ab);
+  }
   if ((grp = rj_get(st, "session")) && grp->t == RJ_OBJ) {
     G.sess.playing = rj_bool(grp, "playing", 0);
     cpy(G.sess.label, sizeof(G.sess.label), rj_str(grp, "label", ""));
@@ -818,6 +881,12 @@ static void load_companion_file(void) {
     cpy(G.token, sizeof(G.token), rj_str(j, "device_token", ""));
     cpy(G.user_name, sizeof(G.user_name), rj_str(j, "user_name", ""));
     load_state(rj_get(j, "state"));
+    {
+      const rj* ak = rj_get(j, "album_images");
+      if (ak && ak->t == RJ_ARR)
+        for (size_t i = 0; i < ak->n && G.nakeys < RC_MAX_AKEYS; i++)
+          if (ak->kids[i].t == RJ_STR && valid_id(ak->kids[i].s)) cpy(G.akeys[G.nakeys++], 65, ak->kids[i].s);
+    }
   }
   rj_free(j);
 }
@@ -862,7 +931,12 @@ static void build_companion_locked(rc_buf* b) {
   rc_buf_json_str(b, G.user_name);
   rc_buf_puts(b, ",\"state\":");
   emit_state(b, M_ACKED, 0);
-  rc_buf_puts(b, "}\n");
+  rc_buf_puts(b, ",\"album_images\":[");
+  for (int i = 0; i < G.nakeys; i++) {
+    if (i) rc_buf_putc(b, ',');
+    rc_buf_json_str(b, G.akeys[i]);
+  }
+  rc_buf_puts(b, "]}\n");
 }
 
 /* ---- network helpers (no lock held) ---- */
@@ -1545,6 +1619,232 @@ static void do_encode(int idx) {
 
 static void note_catalogue_version(const rj* json);
 
+/* ---- album images (lock held unless noted) ---- */
+
+static int akey_find(const char* key) {
+  for (int i = 0; i < G.nakeys; i++)
+    if (strcmp(G.akeys[i], key) == 0) return i;
+  return -1;
+}
+
+static int akey_forget(const char* key) {
+  int i = akey_find(key);
+  if (i < 0) return 0;
+  memmove(G.akeys[i], G.akeys[i + 1], (size_t)(G.nakeys - i - 1) * sizeof(G.akeys[0]));
+  G.nakeys--;
+  return 1;
+}
+
+static void akey_remember(const char* key) {
+  if (akey_find(key) >= 0) return;
+  if (G.nakeys >= RC_MAX_AKEYS) akey_forget(G.akeys[0]);
+  cpy(G.akeys[G.nakeys++], 65, key);
+}
+
+static int aitem_find_key(const char* key) {
+  for (int i = 0; i < G.naq; i++)
+    if (strcmp(G.aq[i].key, key) == 0) return i;
+  return -1;
+}
+
+static int aitem_find(unsigned id) {
+  for (int i = 0; i < G.naq; i++)
+    if (G.aq[i].id == id) return i;
+  return -1;
+}
+
+static void aitem_remove(int idx) {
+  aitem* it = &G.aq[idx];
+  free(it->rgb);
+  free(it->jpg);
+  trash_path(it->path);
+  memmove(&G.aq[idx], &G.aq[idx + 1], (size_t)(G.naq - idx - 1) * sizeof(aitem));
+  G.naq--;
+  memset(&G.aq[G.naq], 0, sizeof(aitem));
+}
+
+/* Spool file: one JSON header line, then the JPEG. */
+static int aspool_write(const aitem* it, char* path_out, size_t cap) {
+  rc_buf b;
+  char path[460];
+  int rc;
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"key\":");
+  rc_buf_json_str(&b, it->key);
+  rc_buf_puts(&b, ",\"taken_at\":");
+  rc_buf_json_i64(&b, it->taken_at);
+  rc_buf_printf(&b, ",\"w\":%d,\"h\":%d}\n", it->w, it->h);
+  rc_buf_append(&b, it->jpg, it->jpg_len);
+  snprintf(path, sizeof(path), "%s/album_%08u.alb", G.spool_dir, it->id);
+  rc = b.oom ? -1 : rc_file_write_atomic(path, b.p, b.len);
+  rc_buf_free(&b);
+  if (rc == 0) cpy(path_out, cap, path);
+  return rc;
+}
+
+typedef struct {
+  char names[RC_MAXA + 8][64];
+  int n;
+} anames;
+
+static void acollect(void* user, const char* name) {
+  anames* l = (anames*)user;
+  size_t n = strlen(name);
+  if (l->n < RC_MAXA + 8 && n > 4 && n < 63 && strcmp(name + n - 4, ".alb") == 0) strcpy(l->names[l->n++], name);
+}
+
+static int acmp(const void* a, const void* b) { return strcmp((const char*)a, (const char*)b); }
+
+/* At init: pictures spooled by an earlier run go back in the queue. */
+static void aspool_load(void) {
+  anames* l = (anames*)calloc(1, sizeof(*l));
+  if (!l) return;
+  if (rc_dir_foreach(G.spool_dir, acollect, l) == 0) {
+    qsort(l->names, (size_t)l->n, sizeof(l->names[0]), acmp);
+    for (int i = 0; i < l->n; i++) {
+      char path[500];
+      uint8_t* data = NULL;
+      size_t len = 0;
+      const uint8_t* nl;
+      rj* h;
+      int ok = 0;
+      snprintf(path, sizeof(path), "%s/%s", G.spool_dir, l->names[i]);
+      if (rc_file_read(path, &data, &len) == 0 && (nl = (const uint8_t*)memchr(data, '\n', len)) != NULL &&
+          (h = rj_parse((const char*)data, (size_t)(nl - data))) != NULL) {
+        const char* key = rj_str(h, "key", "");
+        size_t body = len - (size_t)(nl + 1 - data);
+        if (valid_id(key) && body >= 4 && G.naq < RC_MAXA && aitem_find_key(key) < 0) {
+          aitem* it = &G.aq[G.naq];
+          memset(it, 0, sizeof(*it));
+          it->jpg = (uint8_t*)malloc(body);
+          if (it->jpg) {
+            memcpy(it->jpg, nl + 1, body);
+            it->jpg_len = body;
+            it->id = G.next_aitem_id++;
+            it->state = ITEM_READY;
+            cpy(it->key, sizeof(it->key), key);
+            it->taken_at = rj_int(h, "taken_at", 0);
+            it->w = (int)rj_int(h, "w", 0);
+            it->h = (int)rj_int(h, "h", 0);
+            cpy(it->path, sizeof(it->path), path);
+            G.naq++;
+            ok = 1;
+          }
+        }
+        rj_free(h);
+      }
+      free(data);
+      if (!ok) rc_file_remove(path);
+    }
+  }
+  free(l);
+}
+
+static int find_araw(void) {
+  for (int i = 0; i < G.naq; i++)
+    if (G.aq[i].state == ITEM_RAW) return i;
+  return -1;
+}
+
+static int find_aready(void) {
+  for (int i = 0; i < G.naq; i++)
+    if (G.aq[i].state == ITEM_READY) return i;
+  return -1;
+}
+
+static void do_aencode(int idx) {
+  aitem* it = &G.aq[idx];
+  unsigned id = it->id;
+  uint8_t* rgb = it->rgb;
+  int w = it->w, h = it->h, max_bytes = G.max_bytes;
+  aitem meta = *it;
+  uint8_t* jpg = NULL;
+  size_t len = 0;
+  int ow = 0, oh = 0, rc;
+  char path[400] = "";
+  it->rgb = NULL;
+  it->state = ITEM_ENCODING;
+  rc_unlock(&MU);
+  rc = rc_jpeg_fit(rgb, w, h, max_bytes, &jpg, &len, &ow, &oh);
+  free(rgb);
+  if (rc == RCOMP_OK && G.persist) {
+    meta.jpg = jpg;
+    meta.jpg_len = len;
+    meta.w = ow;
+    meta.h = oh;
+    if (aspool_write(&meta, path, sizeof(path)) != 0) path[0] = 0;
+  }
+  rc_lock(&MU);
+  idx = aitem_find(id);
+  if (idx < 0 || rc != RCOMP_OK) {
+    free(jpg);
+    if (path[0]) rc_file_remove(path);
+    if (idx >= 0) aitem_remove(idx);
+    if (rc != RCOMP_OK) logmsg(RCOMP_LOG_WARN, "album image does not fit the budget (%d)", rc);
+    return;
+  }
+  it = &G.aq[idx];
+  it->jpg = jpg;
+  it->jpg_len = len;
+  it->w = ow;
+  it->h = oh;
+  snprintf(it->path, sizeof(it->path), "%s", path);
+  it->state = ITEM_READY;
+}
+
+static void do_aupload(int idx) {
+  aitem* it = &G.aq[idx];
+  unsigned id = it->id;
+  char key[65];
+  int w = it->w, h = it->h;
+  size_t n = rc_b64_encoded_len(it->jpg_len);
+  char* tmp = (char*)malloc(n + 1);
+  rc_buf b;
+  reply r;
+  if (!tmp) {
+    G.next_aupload_at = rc_mono_ms() + 5000;
+    return;
+  }
+  rc_b64_encode(it->jpg, it->jpg_len, tmp);
+  cpy(key, sizeof(key), it->key);
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"device_token\":");
+  rc_buf_json_str(&b, G.token);
+  rc_buf_puts(&b, ",\"key\":");
+  rc_buf_json_str(&b, key);
+  rc_buf_printf(&b, ",\"mime\":\"image/jpeg\",\"width\":%d,\"height\":%d,\"data\":\"", w, h);
+  rc_buf_append(&b, tmp, n);
+  rc_buf_puts(&b, "\"}");
+  free(tmp);
+  rc_unlock(&MU);
+  if (b.oom) memset(&r, 0, sizeof(r));
+  else do_post("/api/v1/device/album_image", b.p, b.len, &r);
+  rc_buf_free(&b);
+  rc_lock(&MU);
+  {
+    int64_t now = rc_mono_ms();
+    int i = aitem_find(id);
+    G.online = r.status > 0 || b.oom;
+    if (r.status == 401) {
+      drop_token_locked("unpaired by server");
+    } else if (r.ok) {
+      akey_remember(key);
+      G.persist_req = 1;
+      if (i >= 0) aitem_remove(i);
+      G.next_aupload_at = now + RC_ALBUM_GAP_MS;
+      logmsg(RCOMP_LOG_DEBUG, "album image uploaded");
+    } else if (r.status == 400 || r.status == 403 || r.status == 404 || r.status == 413) {
+      if (i >= 0) aitem_remove(i);
+      set_error("album image rejected (HTTP %d)", r.status);
+      logmsg(RCOMP_LOG_WARN, "album image rejected: HTTP %d", r.status);
+    } else {
+      G.next_aupload_at = now + (r.status == 429 ? 60000 : 15000);
+      set_error("album image upload failed (HTTP %d)", r.status);
+    }
+  }
+  reply_free(&r);
+}
+
 static void do_sync(int final) {
   rc_buf b;
   reply r;
@@ -1574,6 +1874,12 @@ static void do_sync(int final) {
     resp_ack();
     process_live(r.json);
     note_catalogue_version(r.json);
+    {
+      const rj* ms = rj_get(rj_get(r.json, "album"), "missing");
+      if (ms && ms->t == RJ_ARR)
+        for (size_t i = 0; i < ms->n; i++)
+          if (ms->kids[i].t == RJ_STR && akey_forget(ms->kids[i].s)) G.persist_req = 1;
+    }
     {
       const rj* ig = rj_get(r.json, "ignored");
       G.ign_ms = (int)rj_int(ig, "milestones", 0);
@@ -1872,6 +2178,10 @@ static void worker_main(void* arg) {
       do_encode(idx);
       continue;
     }
+    if ((idx = find_araw()) >= 0) {
+      do_aencode(idx);
+      continue;
+    }
     if (G.token[0]) {
       sreq_expire(now);
       if (G.fetch_req) {
@@ -1890,6 +2200,10 @@ static void worker_main(void* arg) {
         do_upload(idx);
         continue;
       }
+      if (now >= G.next_aupload_at && (idx = find_aready()) >= 0) {
+        do_aupload(idx);
+        continue;
+      }
     }
     rc_cond_wait_ms(&CV, &MU, 200);
   }
@@ -1898,6 +2212,7 @@ static void worker_main(void* arg) {
   {
     int idx;
     while ((idx = find_raw()) >= 0) do_encode(idx);
+    while ((idx = find_araw()) >= 0) do_aencode(idx);
     if (G.token[0] && (G.need_full || G.dirty)) do_sync(1);
     if (G.persist_req) do_persist();
     if (G.cat_persist_req) do_persist_catalogue();
@@ -1971,6 +2286,7 @@ int rcomp_init(const rcomp_config* cfg) {
   G.auto_left = G.manual_left = -1;
   G.last_shot[0] = G.last_shot[1] = -1000000;
   G.next_item_id = 1;
+  G.next_aitem_id = 1;
   G.need_full = 1;
   G.playing = 1;
   G.next_ping_ms = RC_PING_DEFAULT_S * 1000;
@@ -2011,6 +2327,7 @@ int rcomp_init(const rcomp_config* cfg) {
       snprintf(it->path, sizeof(it->path), "%s", paths[i]);
     }
   }
+  if (G.persist) aspool_load();
   G.sess.playing = 1;
   G.sess_set = 1;
   G.dirty = 1;
@@ -2545,6 +2862,142 @@ int rcomp_clear_inventory(void) {
     G.inv_set = 2;
     G.dirty = 1;
   }
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+/* Hundredths, so a slow drift in score or develop is not a change. */
+static int album_q100(double v) {
+  if (!isfinite(v) || v < 0) v = 0;
+  if (v > 1) v = 1;
+  return (int)(v * 100.0 + 0.5);
+}
+
+int rcomp_set_album(const rcomp_album_entry* entries, int count) {
+  rc_buf b;
+  int rc = RCOMP_OK;
+  if (count < 0 || count > RC_MAX_ALBUM || (count > 0 && !entries)) return RCOMP_ERR_ARG;
+  for (int i = 0; i < count; i++) {
+    if (!valid_id(entries[i].key)) return RCOMP_ERR_ARG;
+    for (int j = 0; j < i; j++)
+      if (strcmp(entries[i].key, entries[j].key) == 0) return RCOMP_ERR_ARG;
+  }
+  rc_buf_init(&b);
+  rc_buf_putc(&b, '[');
+  for (int i = 0; i < count; i++) {
+    const rcomp_album_entry* e = &entries[i];
+    int g = e->grade < 0 ? 0 : e->grade > 99 ? 99 : e->grade;
+    if (i) rc_buf_putc(&b, ',');
+    rc_buf_puts(&b, "{\"key\":");
+    rc_buf_json_str(&b, e->key);
+    rc_buf_puts(&b, ",\"score\":");
+    rc_buf_json_f64(&b, album_q100(e->score) / 100.0);
+    rc_buf_printf(&b, ",\"grade\":%d,\"develop\":", g);
+    rc_buf_json_f64(&b, album_q100(e->develop) / 100.0);
+    rc_buf_puts(&b, ",\"taken_at\":");
+    rc_buf_json_i64(&b, e->taken_at > 0 ? e->taken_at : 0);
+    rc_buf_putc(&b, '}');
+  }
+  rc_buf_putc(&b, ']');
+  if (b.oom) {
+    rc_buf_free(&b);
+    return RCOMP_ERR_NOMEM;
+  }
+  ENTER(RCOMP_ERR_STATE)
+  if (G.alb_set != 1 || strcmp(G.alb, rc_buf_cstr(&b)) != 0) {
+    char* copy = dupstr(rc_buf_cstr(&b));
+    if (copy) {
+      free(G.alb);
+      G.alb = copy;
+      G.alb_set = 1;
+      G.dirty = 1;
+    } else {
+      rc = RCOMP_ERR_NOMEM;
+    }
+  }
+  rc_unlock(&MU);
+  rc_buf_free(&b);
+  return rc;
+}
+
+int rcomp_clear_album(void) {
+  ENTER(RCOMP_ERR_STATE)
+  if (G.alb_set != 2) {
+    free(G.alb);
+    G.alb = NULL;
+    G.alb_set = 2;
+    G.dirty = 1;
+  }
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_album_wants_image(const char* key) {
+  int r;
+  if (!valid_id(key)) return 0;
+  ENTER(0)
+  r = G.token[0] && akey_find(key) < 0 && aitem_find_key(key) < 0;
+  rc_unlock(&MU);
+  return r;
+}
+
+int rcomp_submit_album_image_rgba(const char* key, const uint8_t* rgba, int w, int h, int stride) {
+  int ow, oh, max_dim, rc;
+  uint8_t* rgb;
+  long long pitch = stride < 0 ? -(long long)stride : stride;
+  if (!valid_id(key) || !rgba || w <= 0 || h <= 0 || pitch < (long long)w * 4 || w > 16384 || h > 16384)
+    return RCOMP_ERR_ARG;
+  ENTER(RCOMP_ERR_STATE)
+  if (!G.token[0]) {
+    rc_unlock(&MU);
+    return RCOMP_ERR_STATE;
+  }
+  if (G.naq >= RC_MAXA && aitem_find_key(key) < 0) { /* the host retries while it still wants the image */
+    rc_unlock(&MU);
+    return RCOMP_ERR_LIMIT;
+  }
+  max_dim = G.max_dim;
+  rc_unlock(&MU);
+
+  rc_fit_dims(w, h, max_dim, &ow, &oh);
+  rgb = (uint8_t*)malloc((size_t)ow * (size_t)oh * 3);
+  if (!rgb) return RCOMP_ERR_NOMEM;
+  rc = rc_downscale(rgba, w, h, stride, 4, ow, oh, rgb);
+  if (rc != RCOMP_OK) {
+    free(rgb);
+    return rc;
+  }
+  rc_lock(&MU);
+  if (!G.inited || G.stopping) {
+    rc_unlock(&MU);
+    free(rgb);
+    return RCOMP_ERR_STATE;
+  }
+  {
+    int old = aitem_find_key(key);
+    aitem* it;
+    if (old >= 0 && G.aq[old].state == ITEM_ENCODING) { /* the newer picture waits its turn */
+      rc_unlock(&MU);
+      free(rgb);
+      return RCOMP_ERR_LIMIT;
+    }
+    if (old >= 0) aitem_remove(old);
+    if (G.naq >= RC_MAXA) {
+      rc_unlock(&MU);
+      free(rgb);
+      return RCOMP_ERR_LIMIT;
+    }
+    it = &G.aq[G.naq++];
+    memset(it, 0, sizeof(*it));
+    it->id = G.next_aitem_id++;
+    it->state = ITEM_RAW;
+    it->rgb = rgb;
+    it->w = ow;
+    it->h = oh;
+    it->taken_at = rc_unix_time();
+    cpy(it->key, sizeof(it->key), key);
+  }
+  rc_cond_broadcast(&CV);
   rc_unlock(&MU);
   return RCOMP_OK;
 }
