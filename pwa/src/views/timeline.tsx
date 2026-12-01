@@ -171,7 +171,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
           <div class="empty">{t("Nothing happened on this day.")}</div>
         ) : (
           <ol class="tl">
-            {tl.events.map((e) => <EventRow key={`${e.kind}:${e.id}`} e={e} gameId={gameId} onOpen={setOpen} />)}
+            {[...tl.events].sort((a, b) => b.at - a.at).map((e) => <EventRow key={`${e.kind}:${e.id}`} e={e} gameId={gameId} onOpen={setOpen} />)}
           </ol>
         )
       ) : tl.stats.filter((s) => dataStat(s.id)).length === 0 ? (
