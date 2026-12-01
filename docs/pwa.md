@@ -376,7 +376,7 @@ develops over two minutes and one without a picture.
 (spec 4.5), so it works with the game closed. The last `party` answer is kept per game in
 `localStorage` (`cache.ts`, key `party:<game>`); characters missing from it are
 greyed and say "Not in the party", and with nothing cached nobody is greyed. With the game online
-`usePartyAsk` (`src/partyask.ts`) still asks live and merges level, hp and `exp`
+`usePartyAsk` (`src/partyask.ts`) asks live on the `startPolling` cadence of the other screens (no refresh button) and merges level, hp and `exp`
 over the roster; the "party support" memory in `party.ts` is unchanged and the
 overview Party panel shares the same hook. A pack without `party` keeps the old
 panel. Pending or failed asks never hide the roster.

@@ -18,8 +18,6 @@ const ja: Record<string, string> = {
   "All {n}": "すべて {n}",
   "All games": "すべてのゲーム",
   "All medals earned": "すべてのメダルを獲得しました",
-  "Asking the game…": "ゲームに問い合わせ中…",
-  "Asking…": "問い合わせ中…",
   "Auto": "自動",
   "Automatic screenshots appear when you unlock achievements.": "実績を解除すると、自動スクリーンショットがここに表示されます。",
   "Automatic": "自動",

@@ -18,8 +18,6 @@ const fr: Record<string, string> = {
   "All {n}": "Tout {n}",
   "All games": "Tous les jeux",
   "All medals earned": "Toutes les médailles obtenues",
-  "Asking the game…": "Demande au jeu…",
-  "Asking…": "Demande en cours…",
   "Auto": "Auto",
   "Automatic screenshots appear when you unlock achievements.": "Les captures automatiques apparaissent quand vous débloquez un succès.",
   "Automatic": "Automatiques",

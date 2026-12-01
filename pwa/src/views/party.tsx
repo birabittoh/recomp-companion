@@ -50,13 +50,8 @@ function Roster({ data, gameId, characters, spoilers }: { data: GameData; gameId
     <div class="stack">
       <div class="row">
         <span class="grow muted small" role="status">
-          {online && ask.busy ? t("Asking the game…") : online && ask.note && !isLive ? ask.note : ""}
+          {online && ask.note && !isLive ? ask.note : ""}
         </span>
-        {online && (
-          <button class="btn sm" disabled={ask.busy} onClick={ask.run}>
-            {ask.busy ? t("Asking…") : t("Refresh")}
-          </button>
-        )}
       </div>
       {rows.length === 0 && <div class="empty">{t("Characters show up here once you meet them.")}</div>}
       <div class="char-grid">

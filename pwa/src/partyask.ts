@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AskError, ask, askMessage } from "./ask";
 import { cacheGet, cacheSet } from "./cache";
+import { IDLE_MS, LIVE_MS, startPolling } from "./live";
 import { partyCacheKey, partySupport } from "./party";
 
 export interface PartyAsk {
@@ -10,10 +11,9 @@ export interface PartyAsk {
   cached: unknown;
   busy: boolean;
   note: string;
-  run: () => Promise<void>;
 }
 
-/** Asks the running game for its party and remembers the last answer per game. With `enabled` false it only reads the memory. */
+/** Asks the running game for its party now and then, as the other live screens poll, and remembers the last answer per game. With `enabled` false it only reads the memory. */
 export function usePartyAsk(gameId: string, enabled: boolean): PartyAsk {
   const [live, setLive] = useState<unknown>(undefined);
   const [cached, setCached] = useState<unknown>(() => cacheGet<unknown>(partyCacheKey(gameId))?.data);
@@ -26,12 +26,12 @@ export function usePartyAsk(gameId: string, enabled: boolean): PartyAsk {
   }, []);
 
   const run = async () => {
-    setBusy(true);
     try {
       const d = await ask(gameId, "party");
       partySupport.set(gameId, true);
       if (!alive.current) return;
       setLive(d);
+      setBusy(false);
       setNote("");
       setCached(d);
       cacheSet(partyCacheKey(gameId), d);
@@ -48,8 +48,13 @@ export function usePartyAsk(gameId: string, enabled: boolean): PartyAsk {
   useEffect(() => {
     setCached(cacheGet<unknown>(partyCacheKey(gameId))?.data);
     setLive(undefined);
-    if (enabled && partySupport.get(gameId) !== false) void run();
+    if (!enabled) return;
+    setBusy(true);
+    return startPolling(
+      () => (partySupport.get(gameId) === false ? undefined : run()),
+      () => (partySupport.get(gameId) === false ? IDLE_MS : LIVE_MS),
+    );
   }, [gameId, enabled]);
 
-  return { live, cached, busy, note, run };
+  return { live, cached, busy, note };
 }

@@ -28,18 +28,17 @@ const displayName = (m: { id?: string; name: string }, characters?: PartyCharact
 };
 
 export function PartyPanel({ gameId, page = false, characters }: { gameId: string; page?: boolean; characters?: PartyCharacter[] }) {
-  const { live: data, busy, note, run } = usePartyAsk(gameId, true);
+  const { live: data, note } = usePartyAsk(gameId, true);
 
   if (data === undefined) {
     if (!page) return null;
-    return <div class="card empty">{busy ? t("Asking the game…") : note || t("Waiting for the game.")}</div>;
+    return <div class="card empty">{note || t("Waiting for the game.")}</div>;
   }
   const members = partyMembers(data);
   return (
     <div class="card">
       <div class="row" style={{ marginBottom: "10px" }}>
         <b class="grow">{t("Party")}</b>
-        <button class="btn sm" disabled={busy} onClick={run}>{busy ? t("Asking…") : t("Refresh")}</button>
       </div>
       {members ? (
         <div class="list">
