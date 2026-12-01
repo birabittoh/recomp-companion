@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AskError, ask, askMessage } from "./ask";
 import { cacheGet, cacheSet } from "./cache";
-import { IDLE_MS, LIVE_MS, startPolling } from "./live";
+import { IDLE_MS, startPolling } from "./live";
 import { partyCacheKey, partySupport } from "./party";
+
+// The game picks a request up on its 3 s ping, so asking again right after an answer keeps the numbers close to live.
+const ANSWER_POLL_MS = 250;
+const NEXT_ASK_MS = 300;
 
 export interface PartyAsk {
   /** The live answer; undefined until the game answers. */
@@ -27,7 +31,7 @@ export function usePartyAsk(gameId: string, enabled: boolean): PartyAsk {
 
   const run = async () => {
     try {
-      const d = await ask(gameId, "party");
+      const d = await ask(gameId, "party", {}, { intervalMs: ANSWER_POLL_MS });
       partySupport.set(gameId, true);
       if (!alive.current) return;
       setLive(d);
@@ -52,7 +56,7 @@ export function usePartyAsk(gameId: string, enabled: boolean): PartyAsk {
     setBusy(true);
     return startPolling(
       () => (partySupport.get(gameId) === false ? undefined : run()),
-      () => (partySupport.get(gameId) === false ? IDLE_MS : LIVE_MS),
+      () => (partySupport.get(gameId) === false ? IDLE_MS : NEXT_ASK_MS),
     );
   }, [gameId, enabled]);
 
