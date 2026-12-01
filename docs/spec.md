@@ -834,7 +834,7 @@ SHA-256 of the pack file). The game can read what the server knows:
   per-user state for this game, in the §3.3 `state` shape.
 
 ### 8.2 Stat breakdowns, tiers and icons (pack)
-A stat may carry `icon`, a pack relative image shown beside its title on the stats page.
+A stat may carry `icon`, a pack relative image shown beside its title on the stats page. `collection: true` moves a stat into the Collection section (with `total` it reads "n / total"); the pack's top level `collection` maps `session_rewards` and `equipment_found`, the rows the app computes, to icons.
 ```json
 "labels": { "areas": { "forte_village": "Forte Village", "...": "..." } },
 "stats": [
