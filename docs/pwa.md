@@ -146,8 +146,8 @@ Nothing blocks the context menu, so long press works as well.
 
 ## Spoilers
 
-The setting lives on the server (`GET/PATCH /api/v1/me`). Toggles are on the
-settings screen and on the milestones and achievements views; changing it
+The setting lives on the server (`GET/PATCH /api/v1/me`). The toggle is an eye
+button left of the avatar in the top bar, and a switch on the settings screen; changing it
 refetches the game. The server replaces undone secrets with a bare
 `{title: "Secret"}` stub; the client treats such stubs (no description) as
 hidden, and shows a "Secret" badge on revealed secret entries.
@@ -247,7 +247,7 @@ marker with a `flag` whose bit is set gets a check badge and "Opened" (chests)
 or "Found" in its card; a filter chip over markers with flags reads
 "Chests 3/7". A flag outside the range the game sent is unknown, not unset.
 
-Spoilers: a "Spoilers" chip above the map, the same one every page has; they
+Spoilers: the top bar eye toggles them; they
 all toggle the single account setting. Off, chests, shops, interactables and enemies read as their kind
 ("Chest", "Enemy", ...) with no detail text and milestone markers read
 "Milestone". NPCs always show their name, whatever the checkbox says; the pack
@@ -311,7 +311,7 @@ already did (spec §4.1). Fetched `markers_src` lists are filtered when loaded.
 ## Equipment
 
 `/games/:id/equipment` lists `pack.equipment` (spec 4.4) as one tab per group with
-a done count ("Weapons 12/135"), filter chips All, Left and Done, a Spoilers toggle and, when the
+a done count ("Weapons 12/135"), filter chips All, Left and Done and, when the
 group names several characters, a Character select built from `owners`.
 `src/equipment.ts` holds the logic: an entry is **held** (in
 `state.inventory` or worn, bright tick), **seen** (in `state.inventory_seen`

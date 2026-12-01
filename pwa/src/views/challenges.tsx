@@ -3,7 +3,7 @@ import { packUrl } from "../api";
 import { flagReader } from "../flags";
 import { t } from "../i18n";
 import type { ChallengeEntry, Challenges, GameData } from "../types";
-import { Check, SpoilerToggle } from "../ui";
+import { Check } from "../ui";
 
 type Filter = "all" | "left" | "partial" | "done";
 /** left: no reward collected (or unknown); partial: some; done: all. */
@@ -112,7 +112,7 @@ function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref, gearHref }: { 
   );
 }
 
-export function ChallengesView({ data, gameId, spoilers, onSpoilers }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
+export function ChallengesView({ data, gameId, spoilers }: { data: GameData; gameId: string; spoilers: boolean }) {
   const ch = data.pack?.challenges;
   const [filter, setFilter] = useState<Filter>("all");
   const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
@@ -153,7 +153,6 @@ export function ChallengesView({ data, gameId, spoilers, onSpoilers }: { data: G
             {label[f]()}
           </button>
         ))}
-        <SpoilerToggle on={spoilers} onChange={onSpoilers} />
       </div>
       <div class="legend muted small">
         {(["best", "some", "none"] as const).map((s) => (

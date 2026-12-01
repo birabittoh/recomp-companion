@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { type Cast, useCast } from "../known";
 import { pt } from "../packstrings";
 import type { Equipment, EquipmentEntry, EquipmentSource, GameData } from "../types";
-import { Check, SpoilerToggle, useFlash } from "../ui";
+import { Check, useFlash } from "../ui";
 
 const KIND_TEXT: Record<string, () => string> = {
   chest: () => t("Chest"),
@@ -110,7 +110,7 @@ function visibleEquipment(eq: Equipment | null | undefined, cast: Cast): (Omit<E
   return { ...eq, entries };
 }
 
-export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus, ownerParam }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; focus?: string | null; ownerParam?: string | null }) {
+export function EquipmentView({ data, gameId, spoilers, focus, ownerParam }: { data: GameData; gameId: string; spoilers: boolean; focus?: string | null; ownerParam?: string | null }) {
   const cast = useCast(data, gameId, spoilers);
   const eq = visibleEquipment(data.pack?.equipment, cast);
   const target = focus ? eq?.entries.find((e) => e.id === focus) : undefined;
@@ -181,7 +181,6 @@ export function EquipmentView({ data, gameId, spoilers, onSpoilers, focus, owner
             {label[f]()}
           </button>
         ))}
-        <SpoilerToggle on={spoilers} onChange={onSpoilers} />
         {owners.length > 1 && (
           <select class="btn" aria-label={t("Character")} value={who ?? ""} onChange={(e) => setOwner((e.target as HTMLSelectElement).value || null)}>
             <option value="">{t("Everyone")}</option>

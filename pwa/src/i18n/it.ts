@@ -174,7 +174,7 @@ const it: Record<string, string> = {
   "Show spoilers": "Mostra spoiler",
   "Showing {name}": "Mostro: {name}",
   "Something went wrong ({code}).": "Qualcosa è andato storto ({code}).",
-  "Spoilers shown": "Spoiler visibili",
+  "Hide spoilers": "Nascondi spoiler",
   "Start your game, open its companion menu and scan the QR code or enter the pairing code below.": "Avvia il gioco, apri il suo menu companion e inquadra il codice QR oppure inserisci qui sotto il codice di associazione.",
   "Stats": "Statistiche",
   "Take screenshot": "Scatta screenshot",

@@ -121,7 +121,7 @@ function Shell() {
       view = <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSetting={setSetting} />;
       break;
     case "home":
-      view = <Home user={auth.user} games={games} multi={multi} />;
+      view = <Home user={auth.user} games={games} multi={multi} onSpoilers={setSpoilers} />;
       break;
     default:
       view = <div class="empty">{t("Page not found.")} <a href="/"><u>{t("Go home")}</u></a></div>;

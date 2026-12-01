@@ -441,3 +441,6 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .switch input:checked { background: var(--primary); border-color: transparent; }
 .switch input:checked::after { transform: translateX(22px); background: var(--on-primary); }
 .switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.top .icon-btn[aria-pressed="true"] { color: var(--accent); }
+.top .icon-btn[aria-pressed="false"] { color: var(--muted); }

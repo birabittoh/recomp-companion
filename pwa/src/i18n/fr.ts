@@ -174,7 +174,7 @@ const fr: Record<string, string> = {
   "Show spoilers": "Afficher les spoilers",
   "Showing {name}": "Affichage : {name}",
   "Something went wrong ({code}).": "Un problème est survenu ({code}).",
-  "Spoilers shown": "Spoilers affichés",
+  "Hide spoilers": "Masquer les spoilers",
   "Start your game, open its companion menu and scan the QR code or enter the pairing code below.": "Lancez votre jeu, ouvrez son menu compagnon et scannez le code QR, ou saisissez ci-dessous le code d'association.",
   "Stats": "Statistiques",
   "Take screenshot": "Prendre une capture",

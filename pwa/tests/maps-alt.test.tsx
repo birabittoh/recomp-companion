@@ -17,7 +17,7 @@ const data = (location: GameData["state"]["location"]): GameData => ({
   state: { location },
 });
 const view = (location: GameData["state"]["location"], q = "") => (
-  <MapsTab data={data(location)} gameId="g" params={new URLSearchParams(q)} spoilers={false} onSpoilers={() => {}} online />
+  <MapsTab data={data(location)} gameId="g" params={new URLSearchParams(q)} spoilers={false} online />
 );
 const rows = (c: Element) => [...c.querySelectorAll<HTMLElement>(".chips[role=tablist] .chip")].map((e) => e.textContent);
 // [x, y, scale] of the layer transform; jsdom drops a zero y from translate().

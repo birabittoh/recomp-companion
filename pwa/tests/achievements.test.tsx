@@ -8,7 +8,7 @@ const data = (achievements: Achievement[]): GameData => ({
   catalogue: { categories: [], milestones: [], stats: [], achievements },
   state: {},
 });
-const show = (list: Achievement[]) => render(<AchievementsTab data={data(list)} gameId="g" spoilers onSpoilers={() => {}} />);
+const show = (list: Achievement[]) => render(<AchievementsTab data={data(list)} gameId="g" />);
 
 afterEach(cleanup);
 

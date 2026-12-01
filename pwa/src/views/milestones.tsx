@@ -4,7 +4,7 @@ import type { MilestoneView } from "../catalogue";
 import { t } from "../i18n";
 import type { GameData } from "../types";
 import { packUrl } from "../api";
-import { Bar, Check, SpoilerToggle, useFlash } from "../ui";
+import { Bar, Check, useFlash } from "../ui";
 
 type Filter = "all" | "left" | "done";
 
@@ -29,8 +29,8 @@ export function MilestoneItem({ m, gameId, spoilers, mapHref, flash }: { m: Mile
   );
 }
 
-export function MilestonesTab({ data, gameId, spoilers, onSpoilers, category, focus }: {
-  category?: string | null; focus?: string | null; data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
+export function MilestonesTab({ data, gameId, spoilers, category, focus }: {
+  category?: string | null; focus?: string | null; data: GameData; gameId: string; spoilers: boolean }) {
   const [filter, setFilter] = useState<Filter>("all");
   const flash = useFlash(focus);
   const views = milestoneViews(data.catalogue, data.state);
@@ -59,7 +59,6 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, category, fo
             {f === "all" ? t("All {n}", { n: total.total }) : f === "left" ? t("Left {n}", { n: total.total - total.done }) : t("Done {n}", { n: total.done })}
           </button>
         ))}
-        <SpoilerToggle on={spoilers} onChange={onSpoilers} />
       </div>
       {groups.length === 0 && <div class="empty">{t("Nothing here.")}</div>}
       {groups.map((g) => {

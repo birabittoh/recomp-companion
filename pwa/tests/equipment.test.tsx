@@ -75,7 +75,7 @@ describe("variant and home", () => {
 });
 
 describe("EquipmentView", () => {
-  const view = (d: GameData, spoilers = false) => render(<EquipmentView data={applyVariant(d)} gameId="g" spoilers={spoilers} onSpoilers={() => {}} />);
+  const view = (d: GameData, spoilers = false) => render(<EquipmentView data={applyVariant(d)} gameId="g" spoilers={spoilers} />);
 
   it("ticks held now and seen before, and filters by done and left", () => {
     view(data({ inventory: { items: { "1": 3 }, worn: {} }, inventory_seen: { "1": 5, "2": 5 } }, "360"));

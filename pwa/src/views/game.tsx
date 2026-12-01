@@ -122,7 +122,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   if (missing && !data) {
     return (
       <main class="app">
-        <TopBar title={title} back={showBack ? "/" : undefined} user={user} />
+        <TopBar title={title} back={showBack ? "/" : undefined} user={user} onSpoilers={onSpoilers} />
         <div class="card center" style={{ marginTop: "16px" }}>
           <h2>{t("No data yet")}</h2>
           <p class="muted">{t("Pair the game and let it sync once, then your progress shows up here.")}</p>
@@ -164,6 +164,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
         title={character ? pt(character.name) : view === "album" && data ? albumTitle(data) : (routeTitle(view) ?? "")}
         back={view === "party" && sub ? `${base}/party` : base}
         user={user}
+        onSpoilers={onSpoilers}
         sub={
           pres ? (
             <PresencePill online={pres.online} playing={pres.playing} last_seen={pres.last_seen} label={data?.state.session?.label} />
@@ -177,17 +178,17 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
         <>
           {view === "overview" && <Overview data={data} gameId={gameId} onLocation={applyLocation} />}
           {view === "goals" && (
-            <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} category={params.get("category")} focus={params.get("focus")} />
+            <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} category={params.get("category")} focus={params.get("focus")} />
           )}
-          {view === "stats" && <StatsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
-          {view === "trophies" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
-          {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} onSpoilers={onSpoilers} online={onlineRef.current} />}
+          {view === "stats" && <StatsTab data={data} gameId={gameId} spoilers={spoilers} />}
+          {view === "trophies" && <AchievementsTab data={data} gameId={gameId} />}
+          {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} online={onlineRef.current} />}
           {view === "photos" && <ShotsTab data={data} gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
           {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} />}
-          {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} spoilers={spoilers} /> : <PartyView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />)}
-          {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
+          {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} spoilers={spoilers} /> : <PartyView data={data} gameId={gameId} spoilers={spoilers} />)}
+          {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} />}
           {view === "album" && <AlbumView data={data} gameId={gameId} />}
-          {view === "equipment" && <EquipmentView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}
+          {view === "equipment" && <EquipmentView data={data} gameId={gameId} spoilers={spoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}
         </>
       )}
     </main>

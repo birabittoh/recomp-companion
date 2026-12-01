@@ -8,7 +8,7 @@ import { type Member, memberFor, mergeRoster, partyMembers } from "../party";
 import { usePartyAsk } from "../partyask";
 import { pt } from "../packstrings";
 import type { GameData, PartyCharacter, PartyMagic } from "../types";
-import { Bar, Check, SpoilerToggle } from "../ui";
+import { Bar, Check } from "../ui";
 import { ItemIcon, Tick } from "./equipment";
 import { ExpGraph } from "./expgraph";
 import { PartyPanel } from "./overview";
@@ -31,16 +31,15 @@ function useMembers(gameId: string, online: boolean) {
 
 interface SpoilerProps {
   spoilers: boolean;
-  onSpoilers: (v: boolean) => void;
 }
 
-export function PartyView({ data, gameId, spoilers, onSpoilers }: { data: GameData; gameId: string } & SpoilerProps) {
+export function PartyView({ data, gameId, spoilers }: { data: GameData; gameId: string } & SpoilerProps) {
   const characters = data.pack?.party?.characters;
   if (!characters?.length) return <PartyPanel gameId={gameId} page />;
-  return <Roster data={data} gameId={gameId} characters={characters} spoilers={spoilers} onSpoilers={onSpoilers} />;
+  return <Roster data={data} gameId={gameId} characters={characters} spoilers={spoilers} />;
 }
 
-function Roster({ data, gameId, characters, spoilers, onSpoilers }: { data: GameData; gameId: string; characters: PartyCharacter[] } & SpoilerProps) {
+function Roster({ data, gameId, characters, spoilers }: { data: GameData; gameId: string; characters: PartyCharacter[] } & SpoilerProps) {
   const online = !!data.presence?.online;
   const { ask, members, isLive } = useMembers(gameId, online);
   const cast = useCast(data, gameId, spoilers, members);
@@ -58,7 +57,6 @@ function Roster({ data, gameId, characters, spoilers, onSpoilers }: { data: Game
             {ask.busy ? t("Asking…") : t("Refresh")}
           </button>
         )}
-        {(cast.anyHidden || spoilers) && <SpoilerToggle on={spoilers} onChange={onSpoilers} />}
       </div>
       {rows.length === 0 && <div class="empty">{t("Characters show up here once you meet them.")}</div>}
       <div class="char-grid">

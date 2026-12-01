@@ -6,14 +6,14 @@ import type { GameSummary, User } from "../types";
 import { Bar, PresencePill, Spinner, TopBar } from "../ui";
 import { packUrl } from "../api";
 
-export function Home({ user, games, multi }: { user: User; games: GameSummary[] | null; multi: boolean }) {
+export function Home({ user, games, multi, onSpoilers }: { user: User; games: GameSummary[] | null; multi: boolean; onSpoilers: (v: boolean) => void }) {
   useEffect(() => {
     if (games && brand.default_game_id && !multi) navigate(`/games/${encodeURIComponent(brand.default_game_id)}`, true);
   }, [games, multi]);
 
   return (
     <main class="app">
-      <TopBar title={brand.name} user={user} />
+      <TopBar title={brand.name} user={user} onSpoilers={onSpoilers} />
       {games === null ? (
         <Spinner />
       ) : games.length === 0 ? (

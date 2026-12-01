@@ -4,9 +4,9 @@ import { formatDate } from "../format";
 import { t } from "../i18n";
 import { Icon } from "../icons";
 import type { GameData } from "../types";
-import { Bar, SpoilerToggle } from "../ui";
+import { Bar } from "../ui";
 
-export function AchievementsTab({ data, gameId, spoilers, onSpoilers }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
+export function AchievementsTab({ data, gameId }: { data: GameData; gameId: string }) {
   const views = achievementViews(data.catalogue, data.state);
   const tot = achievementTotals(views);
   // A badge every row carries tells nothing.
@@ -21,7 +21,6 @@ export function AchievementsTab({ data, gameId, spoilers, onSpoilers }: { data: 
         </div>
         <Bar value={tot.score} max={tot.scoreTotal || 1} />
       </div>
-      <div class="row"><SpoilerToggle on={spoilers} onChange={onSpoilers} /></div>
       <div class="list">
         {views.map((a) => {
           return (

@@ -8,7 +8,6 @@ import { packUrl } from "../api";
 import { t } from "../i18n";
 import { useCast } from "../known";
 import type { GameData } from "../types";
-import { SpoilerToggle } from "../ui";
 
 export interface Collected {
   done: number;
@@ -67,20 +66,14 @@ function CollectionStats({ data, gameId }: { data: GameData; gameId: string }) {
   );
 }
 
-export function StatsTab({ data, gameId, spoilers, onSpoilers }: { data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
+export function StatsTab({ data, gameId, spoilers }: { data: GameData; gameId: string; spoilers: boolean }) {
   const cast = useCast(data, gameId, spoilers);
   const who = (s: { character?: string }) => (s.character ? cast.state(s.character) : "in");
   const all = groupStats(data.catalogue);
-  const hides = all.some((g) => g.items.some((s) => s.character && cast.state(s.character) === "hidden"));
   const groups = all.map((g) => ({ ...g, items: g.items.filter((s) => who(s) !== "hidden") })).filter((g) => g.items.length);
   if (all.length === 0) return <div class="empty">{t("This game has not reported any stats yet.")}</div>;
   return (
     <div>
-      {(hides || (spoilers && all.some((g) => g.items.some((s) => s.character)))) && (
-        <div class="chips">
-          <SpoilerToggle on={spoilers} onChange={onSpoilers} />
-        </div>
-      )}
       {groups.map((g) => (
         <section key={g.id}>
           <h2 class="section-title">{g.title}</h2>

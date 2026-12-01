@@ -72,8 +72,10 @@ export function TopBar(props: {
   back?: string;
   icon?: string | null;
   user?: User;
+  onSpoilers?: (v: boolean) => void;
   sub?: ComponentChildren;
 }) {
+  const on = !!props.user?.settings?.spoilers;
   return (
     <header class="top">
       {props.back && (
@@ -96,6 +98,11 @@ export function TopBar(props: {
         <h1>{props.title}</h1>
         {props.sub}
       </div>
+      {props.user && props.onSpoilers && (
+        <button class="icon-btn" aria-pressed={on} aria-label={on ? t("Hide spoilers") : t("Show spoilers")} title={on ? t("Hide spoilers") : t("Show spoilers")} onClick={() => props.onSpoilers!(!on)}>
+          <Icon name={on ? "eye" : "eyeOff"} />
+        </button>
+      )}
       {props.user && (
         <a href="/settings" aria-label={t("Account and devices")}><Avatar user={props.user} /></a>
       )}
@@ -115,14 +122,6 @@ export function useFlash(id: string | null | undefined): string | null {
     return () => clearTimeout(h);
   }, [id]);
   return id && on === id ? id : null;
-}
-
-export function SpoilerToggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button class="chip" aria-pressed={on} onClick={() => onChange(!on)}>
-      {on ? t("Spoilers shown") : t("Show spoilers")}
-    </button>
-  );
 }
 
 export function PresencePill({ online, playing, last_seen, label }: { online?: boolean; playing?: boolean; last_seen?: number | null; label?: string | null }) {

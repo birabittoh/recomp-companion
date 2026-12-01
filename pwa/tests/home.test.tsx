@@ -105,7 +105,7 @@ describe("GameHome", () => {
 
 describe("goals category filter", () => {
   it("shows only the requested category", () => {
-    render(<MilestonesTab data={base} gameId="g" spoilers={false} onSpoilers={() => {}} category="story" />);
+    render(<MilestonesTab data={base} gameId="g" spoilers={false} category="story" />);
     expect(screen.getByText("A")).toBeTruthy();
     expect(screen.queryByText("B")).toBeNull();
     expect(screen.getByText("Show all").getAttribute("href")).toBe("/games/g/goals");

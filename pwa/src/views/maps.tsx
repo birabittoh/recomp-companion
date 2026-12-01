@@ -3,7 +3,6 @@ import { packUrl } from "../api";
 import { milestoneMarkers, milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
 import { t } from "../i18n";
-import { SpoilerToggle } from "../ui";
 import { pt } from "../packstrings";
 import type { GameData, GameMap, Marker, Overview } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
@@ -521,7 +520,7 @@ function MapPicker(props: { maps: GameMap[]; current: GameMap; hereId: string | 
   );
 }
 
-export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: { data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; onSpoilers: (v: boolean) => void; online: boolean }) {
+export function MapsTab({ data, gameId, params, spoilers, online }: { data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; online: boolean }) {
   const maps = data.pack?.maps ?? [];
   const variant = effectiveVariant(data);
   const lastLoc = data.state.location ?? null;
@@ -747,7 +746,6 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
           ))}
         </div>
       )}
-      <div class="chips"><SpoilerToggle on={spoilers} onChange={onSpoilers} /></div>
       {ovOpen ? (
         <WorldOverview
           gameId={gameId}
