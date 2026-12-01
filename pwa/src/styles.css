@@ -100,6 +100,8 @@ img { max-width: 100%; }
 /* progress */
 .bar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
 .bar > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--primary), var(--accent)); transition: width 0.5s ease; }
+.bar.hp { height: 10px; background: #1b1d2b; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.bar.hp > i { background-image: linear-gradient(90deg, #e0301e 0%, #f08a1c 35%, #e8c820 62%, #5fb52a 100%); background-repeat: no-repeat; background-position: left; transition: width 0.5s ease, background-size 0.5s ease; }
 .ring { position: relative; width: 148px; height: 148px; flex: none; }
 .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring .track { stroke: var(--surface-2); }

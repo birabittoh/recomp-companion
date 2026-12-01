@@ -8,7 +8,7 @@ import { type Member, memberFor, mergeRoster, partyMembers } from "../party";
 import { usePartyAsk } from "../partyask";
 import { pt } from "../packstrings";
 import type { GameData, PartyCharacter, PartyMagic } from "../types";
-import { Bar, Check } from "../ui";
+import { Check, HpBar } from "../ui";
 import { ItemIcon, Tick } from "./equipment";
 import { ExpGraph } from "./expgraph";
 import { PartyPanel } from "./overview";
@@ -69,7 +69,7 @@ function Roster({ data, gameId, characters, spoilers }: { data: GameData; gameId
             {inParty && isLive && member?.hp !== undefined && member.hp_max ? (
               <>
                 <span class="counter small">{t("{hp}/{max} HP", { hp: member.hp, max: member.hp_max })}</span>
-                <Bar value={member.hp} max={member.hp_max} />
+                <HpBar value={member.hp} max={member.hp_max} />
               </>
             ) : null}
           </a>

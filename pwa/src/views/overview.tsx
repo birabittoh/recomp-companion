@@ -8,7 +8,7 @@ import { formatDate, formatStat } from "../format";
 import { t } from "../i18n";
 import { pt } from "../packstrings";
 import type { GameData, PartyCharacter } from "../types";
-import { Bar, Ring } from "../ui";
+import { Bar, HpBar, Ring } from "../ui";
 
 /** Convention path assets/portraits/<id>.webp; hidden when the pack lacks the file. */
 function Portrait({ gameId, id }: { gameId: string; id?: string }) {
@@ -51,7 +51,7 @@ export function PartyPanel({ gameId, page = false, characters }: { gameId: strin
                 {m.level !== undefined && <span class="counter">{t("Lv {n}", { n: m.level })}</span>}
                 {m.hp !== undefined && m.hp_max ? <span class="counter">{t("{hp}/{max} HP", { hp: m.hp, max: m.hp_max })}</span> : null}
               </div>
-              {m.hp !== undefined && m.hp_max ? <Bar value={m.hp} max={m.hp_max} /> : null}
+              {m.hp !== undefined && m.hp_max ? <HpBar value={m.hp} max={m.hp_max} /> : null}
             </div>
           ))}
         </div>
