@@ -187,6 +187,11 @@ export function mapsForVariant(maps: Pack["maps"], variant: string | undefined):
     );
 }
 
+/** The overview files for one variant. */
+export function overviewForVariant(ov: Pack["overview"], variant: string | undefined): string[] {
+  return (ov ?? []).filter((e) => matchesVariant(e.variants, variant)).map((e) => e.src);
+}
+
 /** The challenges, entries, markers and rewards meant for one variant. */
 export function challengesForVariant(c: Pack["challenges"], variant: string | undefined): Pack["challenges"] | null {
   if (!c) return null;

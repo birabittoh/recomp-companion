@@ -43,6 +43,8 @@ export interface Pack {
   stats: Entry[];
   achievements: Entry[];
   maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[]; variants?: string[]; group?: string; markers_src?: string; transform?: { sx: number; ox: number; sz: number; oz: number } }[];
+  /** Pack relative world overview files, one per variant set (spec 4). */
+  overview?: { src: string; variants?: string[] }[];
   /** Variant assumed when a device has not reported one (e.g. "360"). */
   default_variant?: string;
   /** Capture variants the game can produce on request, e.g. ["full", "no_ui"]. */
@@ -447,6 +449,17 @@ function validateMapVariants(maps: unknown, errors: string[]): void {
   });
 }
 
+/** Overview files; a variant may have several (a dungeon apart from the world). */
+function validateOverview(ov: unknown, errors: string[]): void {
+  if (ov === undefined) return;
+  if (!Array.isArray(ov)) return void errors.push("overview must be an array");
+  ov.forEach((e, i) => {
+    const at = `overview[${i}]`;
+    if (!isObj(e) || !safeRel(e.src)) return void errors.push(`${at}: src must be a safe relative path`);
+    if (e.variants !== undefined && badVariants(e.variants)) errors.push(`${at}: variants must be a non empty array of variant ids`);
+  });
+}
+
 /** Returns the validated pack or a list of errors. */
 export function validatePack(raw: unknown, folder: string): { pack?: Pack; errors: string[] } {
   const errors: string[] = [];
@@ -464,6 +477,7 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
       validateMap(m, i, errors);
     });
   validateMapVariants(raw.maps, errors);
+  validateOverview(raw.overview, errors);
   if (raw.default_variant !== undefined && (typeof raw.default_variant !== "string" || !VARIANT_RE.test(raw.default_variant))) errors.push("bad default_variant");
   validateExtras(raw, errors);
   validateChallenges(raw.challenges, errors);
@@ -504,8 +518,8 @@ export class PackRegistry {
           this.log("error", `pack ${name} rejected: ${errors.join("; ")}`);
           continue;
         }
-        // markers_src files are checked too, so a missing one shows up at load time.
-        for (const asset of [pack.icon, ...pack.maps.flatMap((m) => [m.image, m.markers_src])]) {
+        // markers_src and overview files are checked too, so a missing one shows up at load time.
+        for (const asset of [pack.icon, ...pack.maps.flatMap((m) => [m.image, m.markers_src]), ...(pack.overview ?? []).map((o) => o.src)]) {
           if (asset && !fs.existsSync(path.join(this.dir, name, asset))) this.log("warn", `pack ${name}: missing file ${asset}`);
         }
         pack.catalogue_version = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);

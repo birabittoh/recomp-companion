@@ -198,7 +198,13 @@ neutral "Recomp Companion" brand is used.
 
 `src/views/maps.tsx`. Up to 6 maps show as chips; with 7 or more a button
 opens a searchable sheet grouped by `group`. The default map is the one in
-`state.location.map_id`, else the first. `markers_src` files load lazily
+`state.location.map_id`, else the first. When `pack.overview` is set, zooming out
+past the fit scale (pinch, wheel or the minus button) opens the world overview
+(`views/mapoverview.tsx`): every map as a thumbnail, links between them, region
+labels that fade as you zoom in, the current map and the player's map outlined and
+the pin when live. It frames the map you left at its size and place; a tap on a
+thumbnail opens that map, the back button returns to the current one. Pan and zoom
+come from `src/panzoom.ts`, shared with the map. `markers_src` files load lazily
 and are cached per page. Marker `kind`s get a coloured icon and a filter
 chip with a count (hidden kinds persist in `localStorage`); a passage card
 with `dest` has a "Go to" button that switches map and frames the passage

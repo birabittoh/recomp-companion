@@ -318,6 +318,20 @@ destination map id, the card offers a button to go there and frames the
 passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `flags` (numbers: done once every one is set, for an NPC with several rewards), `icon` (a pack relative image of what the marker holds, shown in its card and hidden with spoilers off), `challenge` (the id of a challenges entry, §4.3: `?focus=` frames it, and it stays on the map while live actors replace the other NPC markers), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
 map pixels.
 
+`overview` (pack level, optional) lists world overview files: `[{ "variants"?, "src" }]`
+with `src` pack relative (§4.1 variants). A variant may have several, each covering
+its own maps (a dungeon apart from the world). The game reply carries `pack.overview`,
+the `src` of every file for the effective variant (an array, possibly empty). The PWA
+fetches them when the overview first opens and shows the one holding the current map,
+with a switcher chip for the others (the file's optional `title`, and `icon`: `globe` or a map): `{ width, height, maps: [{ id,
+x, y, w, h, thumb, k, ox, oy }], links: [{ a, b, kind, x1, y1, x2, y2 }] }`, all in
+overview units. `x, y, w, h` is the pack relative `thumb` image's rectangle and tap
+target; map pixel `(px, py)` sits at `(ox + k*px, oy + k*py)`, which places the player
+pin. A `link` is `edge` (maps touching: solid line) or anything else, drawn as a dashed
+door line with end dots. Optional `markers: [{ x, y, kind, title?, map?, flag?, dest? }]`
+(overview units) draw like map markers, filtered by the same kind chips; `flag` ticks a chest. Ids missing from the variant's `maps` are skipped, titles and
+region labels (the `group`s) come from `maps`.
+
 A milestone may carry `markers: [{ map_id, x, y, detail?, variants? }]` besides
 (or instead of) the single `marker`, for a goal that lives in several places or
 elsewhere per release. `x`/`y` are pixels of the map entry the device variant

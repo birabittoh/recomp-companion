@@ -90,6 +90,29 @@ test("pack validation: variants and per variant maps", () => {
   assert.match(ok({ maps: [{ ...map("m"), markers: [{ x: 1, y: 1, variants: [] }] }] })[0], /variants/);
 });
 
+test("overview is validated and picked by variant", async () => {
+  const base = { schema: 1, id: "p", title: "P" };
+  const ok = (overview: unknown) => validatePack({ ...base, overview }, "p").errors;
+  assert.deepEqual(ok([{ src: "maps/o.a.json", variants: ["a"] }, { src: "maps/o.b.json", variants: ["b"] }]), []);
+  assert.deepEqual(ok([{ src: "maps/o.json" }]), []);
+  assert.match(ok({})[0], /array/);
+  assert.match(ok([{ src: "../o.json" }])[0], /src/);
+  assert.deepEqual(ok([{ src: "a.json" }, { src: "b.json", variants: ["b"] }]), []);
+  assert.match(ok([{ src: "a.json", variants: [] }])[0], /variants/);
+
+  const { t, cookie, sync, game } = await setup();
+  const ov = [{ src: "maps/o.a.json", variants: ["a"] }, { src: "maps/o.b.json", variants: ["b"] }, { src: "maps/dungeon.json" }];
+  fs.writeFileSync(path.join(t.dir, "packs", "vpack", "pack.json"), JSON.stringify({ ...PACK, overview: ov }));
+  t.ctx.packs.load();
+  await sync({ milestones: {} });
+  assert.deepEqual((await game()).pack.overview, ["maps/o.a.json", "maps/dungeon.json"]);
+  await sync({ session: { playing: false, variant: "b" } });
+  assert.deepEqual((await game()).pack.overview, ["maps/o.b.json", "maps/dungeon.json"]);
+  await sync({ session: { playing: false, variant: "c" } });
+  assert.deepEqual((await game()).pack.overview, ["maps/dungeon.json"]);
+  void cookie;
+});
+
 test("challenges are validated and filtered by variant", async () => {
   const challenges = {
     title: "Sessions",

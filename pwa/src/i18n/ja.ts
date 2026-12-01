@@ -223,6 +223,8 @@ const ja: Record<string, string> = {
   "You": "あなた",
   "Zoom in": "拡大",
   "Zoom out": "縮小",
+  "Back to {name}": "{name}に戻る",
+  "World overview": "ワールド全体",
   "Challenges": "チャレンジ",
   "Earned with": "入手条件",
   "You hold nothing that earns a reward here": "ここで報酬をもらえる物を持っていない",

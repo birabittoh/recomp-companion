@@ -223,6 +223,8 @@ const it: Record<string, string> = {
   "You": "Tu",
   "Zoom in": "Ingrandisci",
   "Zoom out": "Riduci",
+  "Back to {name}": "Torna a {name}",
+  "World overview": "Mondo",
   "Challenges": "Sfide",
   "Earned with": "Si ottiene con",
   "You hold nothing that earns a reward here": "Non hai nulla che dia una ricompensa qui",

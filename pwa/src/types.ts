@@ -107,6 +107,58 @@ export interface GameMap {
   transform?: MapTransform;
 }
 
+/** One map in the world overview file: thumbnail rectangle and where its pixel space sits. */
+export interface OverviewMap {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Pack relative thumbnail, stretched into the rectangle. */
+  thumb: string;
+  /** Map pixel (px, py) is at overview (ox + k*px, oy + k*py). */
+  k: number;
+  ox: number;
+  oy: number;
+}
+
+/** A point of interest drawn on the overview (a chest, stairs), in overview units. */
+export interface OverviewMarker {
+  x: number;
+  y: number;
+  kind: string;
+  title?: string;
+  /** The map it belongs to; dropped with that map. */
+  map?: string;
+  /** Game flag: set means opened, as on the map. */
+  flag?: number;
+  dest?: string;
+}
+
+export interface OverviewLink {
+  a: string;
+  b: string;
+  /** "edge": the maps touch; anything else draws as a door. */
+  kind?: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** The file `pack.overview` points at. */
+export interface Overview {
+  /** Shown on the switcher when a variant has several overviews. */
+  title?: string;
+  /** Switcher icon: "globe", else a map. */
+  icon?: string;
+  width: number;
+  height: number;
+  maps: OverviewMap[];
+  links: OverviewLink[];
+  markers?: OverviewMarker[];
+}
+
 export interface MapTransform {
   sx: number;
   ox: number;
@@ -244,6 +296,8 @@ export interface Pack {
   icon?: string;
   theme?: Theme;
   maps?: GameMap[];
+  /** Pack relative overview files for the effective variant (a string from an older server). */
+  overview?: string[] | string | null;
   /** Variant assumed when the device reported none. */
   default_variant?: string | null;
   /** Label tables referenced by stat breakdowns: { areas: { key: "Title" } }. */

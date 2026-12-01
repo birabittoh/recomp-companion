@@ -5,11 +5,15 @@ import { Icon } from "../icons";
 import { t } from "../i18n";
 import { SpoilerToggle } from "../ui";
 import { pt } from "../packstrings";
-import type { GameData, GameMap, Marker } from "../types";
+import type { GameData, GameMap, Marker, Overview } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
-import { MAX_SCALE, centerOn, clampView, fitScale, parseAt, zoomAt } from "../viewport";
+import { onControl, usePanZoom } from "../panzoom";
+import { loadOverview, overviewSources, pickOverview } from "../overview";
+import { WorldOverview } from "./mapoverview";
+import type { OverviewEntry } from "./mapoverview";
+import { MAX_SCALE, centerOn, clampView, fitScale, fitView, parseAt, zoomAt } from "../viewport";
 import type { Size, View } from "../viewport";
 
 interface Pt {
@@ -155,13 +159,16 @@ function MapCanvas(props: {
   onFindElsewhere: (() => void) | null;
   destTitle: (id: string) => string | null;
   onGo: (id: string) => void;
+  /** The view to open with (a zoom in from the overview); wins over the fit framing. */
+  startView?: View | null;
+  /** Set when the pack has an overview: a zoom out at fit opens it, given the current view. */
+  onOverview?: (view: View) => void;
 }) {
   const { map, points, pin } = props;
   const content: Size = { w: map.width, h: map.height };
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 0, h: 0 });
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
-  const [dragging, setDragging] = useState(false);
   const [sel, setSel] = useState<Pt | null>(null);
   const viewRef = useRef(view);
   const sizeRef = useRef(size);
@@ -258,7 +265,8 @@ function MapCanvas(props: {
   // Initial framing: fit, or centre on the focused marker or the player. A marker that
   // arrives later (lazy file) triggers one more framing.
   const framed = useRef("");
-  useEffect(() => {
+  const startAtMount = useRef(props.startView);
+  useLayoutEffect(() => {
     if (!size.w) return;
     const wanted = props.focusKey ? points.find((p) => p.key === props.focusKey) : undefined;
     const at = props.focusAt;
@@ -268,15 +276,19 @@ function MapCanvas(props: {
       set(viewRef.current);
       return;
     }
+    const first = !framed.current;
     framed.current = id;
     const fit = fitScale(content, size);
+    const layer = layerEl.current;
+    if (layer) layer.style.visibility = "visible";
+    if (first && startAtMount.current) return commit(clampView(startAtMount.current, content, size));
     const target =
       wanted ??
       (props.focusId ? points.find((p) => p.focusId === props.focusId) : at ? (atPt ?? at) : (props.locate || followAtMount.current) && pin ? pin : null);
     if (target) {
       commit(clampView(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), content, size));
       if ("title" in target) setSel(target as Pt);
-    } else commit(clampView({ x: 0, y: 0, scale: fit }, content, size));
+    } else commit(clampView(fitView(content, size), content, size));
   }, [size.w, size.h, map.id, props.focusId, props.locate, props.focusKey, props.focusAt?.x, props.focusAt?.y, points]);
 
   // Follow mode: the frame loop keeps the player centred. Entering, resizing and
@@ -288,75 +300,20 @@ function MapCanvas(props: {
     } else setView(viewRef.current);
   }, [props.follow, size.w, size.h]);
 
-  // Gestures: one pointer pans, two pinch; wheel and double click zoom.
-  const ptrs = useRef(new Map<number, { x: number; y: number }>());
-  const gesture = useRef({ moved: false, startDist: 0 });
-  const local = (e: { clientX: number; clientY: number }) => {
-    const r = box.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
-
-  const onDown = (e: PointerEvent) => {
-    ptrs.current.set(e.pointerId, local(e));
-    gesture.current = { moved: false, startDist: pinchDist() };
-  };
-  const pinchDist = () => {
-    const [a, b] = [...ptrs.current.values()];
-    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
-  };
-  const onMove = (e: PointerEvent) => {
-    const prev = ptrs.current.get(e.pointerId);
-    if (!prev) return;
-    const cur = local(e);
-    const v = viewRef.current;
-    if (ptrs.current.size === 1) {
-      const dx = cur.x - prev.x;
-      const dy = cur.y - prev.y;
-      if (!gesture.current.moved && Math.hypot(dx, dy) < 4) return;
-      if (!gesture.current.moved) {
-        gesture.current.moved = true;
-        props.onFollow(false);
-        setDragging(true);
-        box.current!.setPointerCapture(e.pointerId);
-      }
-      ptrs.current.set(e.pointerId, cur);
-      set({ ...v, x: v.x + dx, y: v.y + dy });
-    } else if (ptrs.current.size === 2) {
-      const others = [...ptrs.current.entries()].find(([id]) => id !== e.pointerId)![1];
-      const before = Math.hypot(prev.x - others.x, prev.y - others.y) || 1;
-      const after = Math.hypot(cur.x - others.x, cur.y - others.y) || 1;
-      const cx = (cur.x + others.x) / 2;
-      const cy = (cur.y + others.y) / 2;
-      const pcx = (prev.x + others.x) / 2;
-      const pcy = (prev.y + others.y) / 2;
-      gesture.current.moved = true;
-      props.onFollow(false);
-      ptrs.current.set(e.pointerId, cur);
-      const z = zoomAt(v, after / before, pcx, pcy);
-      set({ ...z, x: z.x + (cx - pcx), y: z.y + (cy - pcy) });
-    }
-  };
-  const onUp = (e: PointerEvent) => {
-    ptrs.current.delete(e.pointerId);
-    if (ptrs.current.size === 0) setDragging(false);
-  };
-
-  useEffect(() => {
-    const el = box.current!;
-    const wheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const p = local(e);
-      props.onFollow(false);
-      set(zoomAt(viewRef.current, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)), p.x, p.y));
-    };
-    el.addEventListener("wheel", wheel, { passive: false });
-    return () => el.removeEventListener("wheel", wheel);
-  }, [map.id, props.onFollow]);
+  // Gestures live in the shared hook; zooming out past the fit scale hands over to the overview.
+  const pz = usePanZoom({
+    box,
+    view: () => viewRef.current,
+    set,
+    fit: () => fitScale(content, sizeRef.current),
+    max: () => MAX_SCALE,
+    onUser: () => props.onFollow(false),
+    onZoomOutPast: props.onOverview ? () => props.onOverview!(viewRef.current) : undefined,
+  });
+  const { dragging, gesture, local } = pz;
 
   // Zooming about the centre keeps a followed player centred, so follow stays on.
-  const zoomBy = (f: number) => {
-    set(zoomAt(viewRef.current, f, size.w / 2, size.h / 2));
-  };
+  const zoomBy = (f: number) => pz.zoomBy(f, size.w / 2, size.h / 2);
   const atMax = view.scale >= MAX_SCALE - 0.01;
   const cur = sel ? (points.find((p) => p.key === sel.key) ?? sel) : null;
   const selDest = sel?.dest ? props.destTitle(sel.dest) : null;
@@ -365,11 +322,9 @@ function MapCanvas(props: {
     <div
       class={`map-wrap${dragging ? " dragging" : ""}`}
       ref={box}
-      onPointerDown={onDown}
-      onPointerMove={onMove}
-      onPointerUp={onUp}
-      onPointerCancel={onUp}
+      {...pz.handlers}
       onDblClick={(e) => {
+        if (onControl(e)) return;
         const p = local(e);
         props.onFollow(false);
         set(zoomAt(viewRef.current, 2, p.x, p.y));
@@ -385,6 +340,7 @@ function MapCanvas(props: {
         style={{
           width: `${map.width}px`,
           height: `${map.height}px`,
+          visibility: "hidden",
         }}
       >
         <img src={props.src} width={map.width} height={map.height} alt={map.title ?? map.id} draggable={false} />
@@ -570,8 +526,14 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
   const [follow, setFollow] = useState(() => params.get("locate") === "1");
   const [hidden, setHidden] = useState<string[]>(loadHidden);
   const [fetched, setFetched] = useState<{ id: string; list: Marker[] }>({ id: "", list: [] });
+  // The world overview replaces the map while open; `from` is how the map looked when it left.
+  const [ovOpen, setOvOpen] = useState<{ ov: Overview; all: Overview[]; from: OverviewEntry | null } | null>(null);
+  const ovBusy = useRef(false);
   useEffect(() => {
-    if (requested) setMapId(requested);
+    if (requested) {
+      setMapId(requested);
+      setOvOpen(null);
+    }
   }, [requested]);
 
   const map = maps.find((m) => m.id === mapId) ?? maps[0];
@@ -653,6 +615,20 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
     for (const a of actors) at(a.kind).n++;
     return [...n.entries()];
   }, [all, actors]);
+  // The overview counts its own markers; the hidden kinds are shared with the map.
+  const ovKinds = useMemo(() => {
+    const n = new Map<string, { n: number; flagged: number; opened: number }>();
+    for (const k of ovOpen?.ov.markers ?? []) {
+      const e = n.get(k.kind) ?? (n.set(k.kind, { n: 0, flagged: 0, opened: 0 }), n.get(k.kind)!);
+      e.n++;
+      if (typeof k.flag === "number") {
+        e.flagged++;
+        if (flag(k.flag)) e.opened++;
+      }
+    }
+    return [...n.entries()];
+  }, [ovOpen, flag]);
+  const chipKinds = ovOpen ? ovKinds : kinds;
   const points = useMemo(() => all.filter((p) => !p.kind || !hidden.includes(p.kind)), [all, hidden]);
   const shownActors = useMemo(() => actors.filter((a) => !hidden.includes(a.kind)), [actors, hidden]);
   const toggle = (k: string) => {
@@ -696,7 +672,29 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
     setFollow(false);
     setMapId(id);
   };
-  const pick = (id: string) => {
+  const ovSrcs = overviewSources(data.pack?.overview);
+  const openOverview = ovSrcs.length
+    ? (view: View) => {
+        if (ovBusy.current) return;
+        ovBusy.current = true;
+        Promise.all(ovSrcs.map((s) => loadOverview(gameId, s)))
+          .then((files) => {
+            const got = pickOverview(files, maps, map.id);
+            if (got) {
+              setFollow(false);
+              setOvOpen({ ov: got.all[got.at], all: got.all, from: { view, map: { w: map.width, h: map.height } } });
+            }
+          })
+          .finally(() => (ovBusy.current = false));
+      }
+    : undefined;
+  const [startView, setStartView] = useState<{ id: string; view: View } | null>(null);
+  useEffect(() => {
+    if (startView && startView.id !== curId) setStartView(null);
+  }, [curId]);
+  const pick = (id: string, view?: View) => {
+    setStartView(view ? { id, view } : null);
+    setOvOpen(null);
     setArrive(null);
     setFollow(false);
     setMapId(id);
@@ -714,9 +712,9 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
           ))}
         </div>
       )}
-      {kinds.length > 0 && (
+      {chipKinds.length > 0 && (
         <div class="chips kinds">
-          {kinds.map(([k, n]) => (
+          {chipKinds.map(([k, n]) => (
             <button class={`chip kind k-${kindClass(k)}`} key={k} aria-pressed={!hidden.includes(k)} onClick={() => toggle(k)}>
               <Icon name={kindInfo(k).icon} />
               {kindInfo(k).label} {n.flagged && n.flagged === n.n ? `${n.opened}/${n.flagged}` : n.n}
@@ -725,6 +723,23 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
         </div>
       )}
       <div class="chips"><SpoilerToggle on={spoilers} onChange={onSpoilers} /></div>
+      {ovOpen ? (
+        <WorldOverview
+          gameId={gameId}
+          flag={flag}
+          hidden={hidden}
+          ov={ovOpen.ov}
+          maps={maps}
+          currentId={map.id}
+          loc={loc}
+          key={ovOpen.all.indexOf(ovOpen.ov)}
+          from={ovOpen.from}
+          others={ovOpen.all.filter((o) => o !== ovOpen.ov)}
+          onSwitch={(ov) => setOvOpen({ ...ovOpen, ov, from: null })}
+          onOpen={pick}
+          onBack={() => setOvOpen(null)}
+        />
+      ) : (
       <MapCanvas
         key={map.id}
         map={map}
@@ -745,7 +760,10 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
           return m ? (m.title ?? m.id) : null;
         }}
         onGo={go}
+        onOverview={openOverview}
+        startView={startView?.id === map.id ? startView.view : null}
       />
+      )}
       <div class="legend">
         {pin && <span><i class="you" />{t("You")}{pin.label ? `: ${pin.label}` : ""}</span>}
         {unmapped?.label && <span><i class="you" />{t("You")}: {pt(unmapped.label)}</span>}
