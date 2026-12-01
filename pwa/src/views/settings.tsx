@@ -36,7 +36,8 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
   };
 
   const unpair = async (id: string) => {
-    if (await guard(() => api.unpair(id), t("Could not unpair that device."))) {
+    const gone = () => api.unpair(id).catch((e) => { if (!(e instanceof ApiError && e.status === 404)) throw e; });
+    if (await guard(gone, t("Could not unpair that device."))) {
       setDevices((d) => d && d.filter((x) => x.id !== id));
       setConfirmId(null);
     }
@@ -53,15 +54,15 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
       </div>
 
       <h2 class="section-title">{t("Preferences")}</h2>
-      <label class="card row" style={{ flexWrap: "nowrap" }}>
+      <label class="card pref">
         <span class="grow"><b>{t("Language")}</b></span>
         <select aria-label={t("Language")} value={currentLang()} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (isLang(v)) void setLang(v); }}>
           {LANGS.map((l) => <option value={l} key={l}>{LANG_NAMES[l]}</option>)}
         </select>
       </label>
-      <label class="card row" style={{ flexWrap: "nowrap", cursor: "pointer", marginTop: "8px" }}>
-        <span class="grow"><b>{t("Show spoilers")}</b><span class="muted small" style={{ display: "block" }}>{t("Reveal secret milestones and achievements before you earn them.")}</span></span>
-        <input type="checkbox" style={{ width: "22px", height: "22px" }} checked={!!user.settings?.spoilers} onChange={(e) => onSetting({ spoilers: (e.target as HTMLInputElement).checked })} />
+      <label class="card pref" style={{ cursor: "pointer" }}>
+        <span class="grow"><b>{t("Show spoilers")}</b><span class="muted small desc">{t("Reveal secret milestones and achievements before you earn them.")}</span></span>
+        <span class="switch"><input type="checkbox" role="switch" checked={!!user.settings?.spoilers} onChange={(e) => onSetting({ spoilers: (e.target as HTMLInputElement).checked })} /></span>
       </label>
 
       <h2 class="section-title" id="devices">{t("Paired devices")}</h2>
