@@ -367,7 +367,9 @@ Development: every photograph has a white veil on top whose opacity is `develop`
 (`filter: saturate(1 - develop)`), so colour fades in as it develops. Both change
 through a 15 s linear CSS transition (the sync interval), so a live update reads as
 continuous developing; the elements are keyed by photo key so the transition
-survives a refresh. `prefers-reduced-motion` turns it off. While the picture is not
+survives a refresh. Only small steps ease: the first draw and any jump over 0.1
+(a cached value replaced, another save) show the value at once (`useSnap`).
+`prefers-reduced-motion` turns it off. While the picture is not
 uploaded yet the print is white paper with a quiet "Developing" caption. The view
 updates with the game poll (3 s while the game is online), like every other view.
 

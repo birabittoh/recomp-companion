@@ -425,4 +425,5 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .dev.lb > img, .dev.lb > .blank { width: auto; max-width: 100%; max-height: calc(100dvh - 8.5rem); aspect-ratio: auto; object-fit: contain; margin: 0 auto; }
 .dev.lb > .blank { width: min(86vw, 520px); aspect-ratio: 16 / 10; max-height: none; }
 .lightbox .dev.lb > .veil { background: #fff; }
+.dev.snap > img, .dev.snap > .blank, .dev.snap > .veil { transition: none; }
 @media (prefers-reduced-motion: reduce) { .dev > img, .dev > .blank, .dev > .veil { transition: none; } }

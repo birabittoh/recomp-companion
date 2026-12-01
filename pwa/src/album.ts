@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "preact/hooks";
 import { t } from "./i18n";
 import { tileTitle } from "./packstrings";
 import type { AlbumEntry, AlbumGrade, GameData } from "./types";
@@ -33,4 +34,17 @@ export function starCount(grade: number, grades: AlbumGrade[] | undefined, album
   const rank = ids.length ? Math.max(0, ids.indexOf(grade) < 0 ? ids.filter((i) => i < grade).length : ids.indexOf(grade)) : grade;
   const tiers = ids.length || Math.max(3, ...album.map((e) => e.grade + 1));
   return Math.max(1, Math.min(3, 3 - Math.floor((Math.max(0, rank) * 3) / tiers)));
+}
+
+/**
+ * True when `develop` should be drawn at once rather than eased: on the first draw and on any
+ * jump bigger than live development makes between polls (a cached value replaced, another save).
+ */
+export function useSnap(develop: number): boolean {
+  const prev = useRef<number | null>(null);
+  const snap = prev.current === null || Math.abs(develop - prev.current) > 0.1;
+  useEffect(() => {
+    prev.current = develop;
+  });
+  return snap;
 }

@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Icon } from "../icons";
 import { t } from "../i18n";
 import { compositeLayers, saveBlob, saveImage } from "../save";
-import { colourFilter, veilOpacity } from "../album";
+import { colourFilter, useSnap, veilOpacity } from "../album";
 import type { AlbumEntry } from "../types";
 
 export function SaveButton({ url, uiUrl, filename, class: cls = "icon-btn" }: { url: string; uiUrl?: string; filename: string; class?: string }) {
@@ -49,6 +49,7 @@ export function Lightbox(props: {
   const [sure, setSure] = useState(false);
   const [showUi, setShowUi] = useState(true);
   const ui = props.uiUrl && showUi ? props.uiUrl : undefined;
+  const snap = useSnap(props.veil ? veilOpacity(props.veil) : 0);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -58,7 +59,7 @@ export function Lightbox(props: {
     <div class="lightbox" role="dialog" aria-modal="true" aria-label={props.label ?? t("Screenshot")}>
       <div class="stage" onClick={onClose}>
         {props.veil ? (
-          <span class="dev lb" onClick={(e) => e.stopPropagation()}>
+          <span class={`dev lb${snap ? " snap" : ""}`} onClick={(e) => e.stopPropagation()}>
             {props.url ? <img src={props.url} alt={props.caption ?? ""} style={{ filter: colourFilter(props.veil) }} /> : <span class="blank" />}
             <span class="veil" style={{ opacity: veilOpacity(props.veil) }} />
             {!props.url && <span class="developing">{t("Developing")}</span>}

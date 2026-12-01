@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { albumTitle, colourFilter, gradeOf, isDeveloped, scorePercent, starCount, veilOpacity } from "../album";
+import { albumTitle, colourFilter, gradeOf, isDeveloped, scorePercent, starCount, useSnap, veilOpacity } from "../album";
 import { formatDate } from "../format";
 import { locale, t } from "../i18n";
 import { albumFilename } from "../save";
@@ -30,8 +30,9 @@ function Grade({ e, data }: { e: AlbumEntry; data: GameData }) {
 
 /** The picture under a white veil whose opacity is `develop`; the long linear transition makes a live update look like development. */
 export function DevelopedImage({ e, alt = "", class: cls }: { e: AlbumEntry; alt?: string; class?: string }) {
+  const snap = useSnap(veilOpacity(e));
   return (
-    <span class={`dev${cls ? ` ${cls}` : ""}`}>
+    <span class={`dev${snap ? " snap" : ""}${cls ? ` ${cls}` : ""}`}>
       {e.image ? (
         <img src={e.image} alt={alt} style={{ filter: colourFilter(e) }} draggable={false} referrerpolicy="no-referrer" />
       ) : (
