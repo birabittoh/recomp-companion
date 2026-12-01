@@ -135,10 +135,6 @@ export function PresencePill({ online, playing, last_seen, label }: { online?: b
   );
 }
 
-export const CommunityNote = () => (
-  <p class="muted small" style={{ margin: "4px 4px 8px" }}>{t("Not enough players yet for community numbers.")}</p>
-);
-
 export interface MenuItem {
   label: string;
   href?: string;

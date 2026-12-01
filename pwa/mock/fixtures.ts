@@ -176,7 +176,6 @@ export const pack: Pack = {
       { view: "trophies", title: "Achievements and rewards", style: "light" },
       { view: "map", title: "World map", icon: `/packs/${GAME_ID}/assets/icons/map.svg`, style: "dark" },
       { view: "photos", title: "Photos", style: "light" },
-      { view: "community", title: "Community", style: "dark" },
       { view: "party", title: "Party", style: "light" },
       { view: "album", style: "dark" },
       { view: "overview", title: "Progress", style: "light" },

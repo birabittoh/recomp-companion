@@ -15,7 +15,6 @@ const TILE_ICON: Record<string, Parameters<typeof Icon>[0]["name"]> = {
   trophies: "trophy",
   photos: "photo",
   map: "map",
-  community: "community",
   party: "party",
   album: "album",
   settings: "settings",

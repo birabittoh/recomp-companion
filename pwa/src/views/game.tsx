@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, api, isNetworkError } from "../api";
 import { cacheGet, cacheSet } from "../cache";
-import { loadAggregate } from "../community";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import { t, useLang } from "../i18n";
 import { openLive } from "../livesock";
 import { cachedPackStrings, loadPackStrings, localizeGame, setPackStrings } from "../packstrings";
 import type { PackStrings } from "../packstrings";
 import { applyTheme } from "../theme";
-import type { Aggregate, GameData, Location, User } from "../types";
+import type { GameData, Location, User } from "../types";
 import { applyVariant } from "../variant";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
 import { LEGACY_ROUTE, ROUTES, routeTitle } from "../home";
 import { AchievementsTab } from "./achievements";
 import { ChallengesView } from "./challenges";
 import { EquipmentView } from "./equipment";
-import { CommunityView } from "./community";
 import { GameHome } from "./gamehome";
 import { MapsTab } from "./maps";
 import { MilestonesTab } from "./milestones";
@@ -64,19 +62,6 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   const onlineRef = useRef(false);
   const sockLoc = useRef<{ gameId: string; loc: Location } | null>(null);
   const route = LEGACY_ROUTE[tab ?? ""] ?? tab ?? "";
-  const [agg, setAgg] = useState<Aggregate | null>(null);
-  const wantsAgg = ["goals", "trophies", "stats", "community"].includes(route);
-  // Community numbers are fetched once per game view, when a tab first needs them.
-  useEffect(() => {
-    setAgg(null);
-  }, [gameId, spoilers]);
-  useEffect(() => {
-    if (wantsAgg && !agg) {
-      let live = true;
-      loadAggregate(gameId).then((a) => live && a && setAgg(a));
-      return () => void (live = false);
-    }
-  }, [wantsAgg, gameId, spoilers, agg]);
 
   const load = useCallback(async () => {
     try {
@@ -192,14 +177,13 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
         <>
           {view === "overview" && <Overview data={data} gameId={gameId} onLocation={applyLocation} />}
           {view === "goals" && (
-            <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} category={params.get("category")} focus={params.get("focus")} />
+            <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} category={params.get("category")} focus={params.get("focus")} />
           )}
-          {view === "stats" && <StatsTab data={data} agg={agg} />}
-          {view === "trophies" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} agg={agg} />}
+          {view === "stats" && <StatsTab data={data} />}
+          {view === "trophies" && <AchievementsTab data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
           {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} onSpoilers={onSpoilers} online={onlineRef.current} />}
           {view === "photos" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
           {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} />}
-          {view === "community" && <CommunityView data={data} agg={agg} />}
           {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} /> : <PartyView data={data} gameId={gameId} />)}
           {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} onSpoilers={onSpoilers} />}
           {view === "album" && <AlbumView data={data} gameId={gameId} />}

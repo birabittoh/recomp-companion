@@ -169,11 +169,6 @@ export function mockPlugin(): Plugin {
           if (Date.now() - r.at < 1500) return send(res, 200, { ok: true, status: "sent", type: r.type });
           return send(res, 200, { status: "done", type: r.type, ...answer(r) });
         }
-        if (p === `/api/v1/games/${GAME_ID}/aggregate`) {
-          // ?empty=1 (or the "Mock Empty" user) exercises the not-enough-players state
-          if (url.searchParams.get("empty") === "1" || userName === "empty") return send(res, 200, { ok: true, available: false, min_players: 5 });
-          return send(res, 200, aggregate());
-        }
         if (p === `/api/v1/games/${GAME_ID}/days`) return send(res, 200, { ok: true, days: dayList().map((d, i) => ({ date: d, events: 3 + (i % 2), play_seconds: 3900 - i * 600 })) });
         if (p === `/api/v1/games/${GAME_ID}/timeline`) return send(res, 200, timeline(url.searchParams.get("date") ?? dayList()[0]));
         if (p === "/api/v1/devices") return send(res, 200, devices);
@@ -224,22 +219,6 @@ export function mockPlugin(): Plugin {
         { id: "gold", title: "Gold", unit: "currency", value: 128450, delta: 4200 },
         { id: "steps", title: "Distance travelled", unit: "distance", value: 482130, delta: 5400 },
       ],
-    };
-  }
-
-  function aggregate() {
-    const milestones: Record<string, number> = {};
-    catalogue.milestones.forEach((x, i) => { milestones[x.id] = Math.max(1, Math.round(95 - i * 3.1)); });
-    const achievements: Record<string, number> = { "1": 88, "2": 61, "3": 37, "4": 22, "5": 9.4, "6": 3.2, "m1": 1.1 };
-    return {
-      ok: true, available: true, players: 128, computed_at: Math.floor(Date.now() / 1000), milestones, achievements,
-      stats: {
-        play_time: { p25: 28 * 3600, median: 40 * 3600, p75: 55 * 3600, mean: 43 * 3600, sum: 128 * 43 * 3600, n: 128 },
-        gold: { p25: 40000, median: 90000, p75: 200000, mean: 130000, sum: 128 * 130000, n: 128 },
-        steps: { p25: 200000, median: 380000, p75: 600000, mean: 420000, sum: 128 * 420000, n: 128 },
-        battles: { p25: 150, median: 260, p75: 410, mean: 290, sum: 128 * 290, n: 128 },
-        accuracy: { p25: 78, median: 84, p75: 90, mean: 83, sum: 128 * 83, n: 128 },
-      },
     };
   }
 

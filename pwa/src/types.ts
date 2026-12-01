@@ -488,25 +488,6 @@ export interface AppConfig {
   public_url?: string;
 }
 
-export interface StatDist {
-  p25: number;
-  median: number;
-  p75: number;
-  mean: number;
-  sum: number;
-  n: number;
-}
-
-export interface Aggregate {
-  available: boolean;
-  players?: number;
-  computed_at?: number;
-  min_players?: number;
-  milestones?: Record<string, number>;
-  achievements?: Record<string, number>;
-  stats?: Record<string, StatDist>;
-}
-
 export interface Day {
   date: string;
   events: number;

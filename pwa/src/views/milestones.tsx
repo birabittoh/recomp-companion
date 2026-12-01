@@ -1,14 +1,13 @@
 import { useState } from "preact/hooks";
 import { counter, groupMilestones, milestoneMarkers, milestoneProgress, milestoneTitle, milestoneViews } from "../catalogue";
 import type { MilestoneView } from "../catalogue";
-import { communityLine } from "../community";
 import { t } from "../i18n";
-import type { Aggregate, GameData } from "../types";
-import { Bar, Check, CommunityNote, SpoilerToggle, useFlash } from "../ui";
+import type { GameData } from "../types";
+import { Bar, Check, SpoilerToggle, useFlash } from "../ui";
 
 type Filter = "all" | "left" | "done";
 
-export function MilestoneItem({ m, mapHref, pct, flash }: { m: MilestoneView; mapHref?: string; pct?: number; flash?: boolean }) {
+export function MilestoneItem({ m, mapHref, flash }: { m: MilestoneView; mapHref?: string; flash?: boolean }) {
   const c = counter(m);
   return (
     <div class={`item${m.done ? " done" : ""}${m.hidden ? " secret" : ""}${flash ? " flash" : ""}`} data-focus={m.id}>
@@ -16,7 +15,6 @@ export function MilestoneItem({ m, mapHref, pct, flash }: { m: MilestoneView; ma
       <div class="body">
         <div class="title">{milestoneTitle(m)}{m.secret && !m.hidden && <span class="badge">{t("Secret")}</span>}</div>
         {!m.hidden && m.description && <div class="muted small">{m.description}</div>}
-        {pct !== undefined && <div class="muted small">{communityLine(pct)}</div>}
         {c && (
           <div style={{ marginTop: "8px" }}>
             <Bar value={m.done ? m.total! : m.progress} max={m.total!} />
@@ -29,8 +27,8 @@ export function MilestoneItem({ m, mapHref, pct, flash }: { m: MilestoneView; ma
   );
 }
 
-export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, category, focus }: {
-  category?: string | null; focus?: string | null; data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void; agg: Aggregate | null }) {
+export function MilestonesTab({ data, gameId, spoilers, onSpoilers, category, focus }: {
+  category?: string | null; focus?: string | null; data: GameData; gameId: string; spoilers: boolean; onSpoilers: (v: boolean) => void }) {
   const [filter, setFilter] = useState<Filter>("all");
   const flash = useFlash(focus);
   const views = milestoneViews(data.catalogue, data.state);
@@ -61,7 +59,6 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, categor
         ))}
         <SpoilerToggle on={spoilers} onChange={onSpoilers} />
       </div>
-      {agg && !agg.available && <CommunityNote />}
       {groups.length === 0 && <div class="empty">{t("Nothing here.")}</div>}
       {groups.map((g) => {
         const all = g.id === "_other" ? views.filter((v) => !data.catalogue.categories.some((c) => c.id === v.category)) : doneIn(g.id);
@@ -74,7 +71,7 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, agg, categor
             </summary>
             <div class="list">
               {g.items.map((m) => (
-                <MilestoneItem m={m} key={m.id} flash={flash === m.id} mapHref={mapOf(m)} pct={agg?.available ? agg.milestones?.[m.id] : undefined} />
+                <MilestoneItem m={m} key={m.id} flash={flash === m.id} mapHref={mapOf(m)} />
               ))}
             </div>
           </details>

@@ -28,7 +28,7 @@ afterEach(cleanup);
 describe("resolveTiles", () => {
   it("builds defaults from the views that have data", () => {
     const t = resolveTiles("g", null, base);
-    expect(t.map((x) => x.view)).toEqual(["overview", "timeline", "goals", "stats", "photos", "community", "settings"]);
+    expect(t.map((x) => x.view)).toEqual(["overview", "timeline", "goals", "stats", "photos", "settings"]);
     expect(t.find((x) => x.view === "goals")!.href).toBe("/games/g/goals");
     expect(t.find((x) => x.view === "settings")!.href).toBe("/settings");
   });
@@ -105,7 +105,7 @@ describe("GameHome", () => {
 
 describe("goals category filter", () => {
   it("shows only the requested category", () => {
-    render(<MilestonesTab data={base} gameId="g" spoilers={false} onSpoilers={() => {}} agg={null} category="story" />);
+    render(<MilestonesTab data={base} gameId="g" spoilers={false} onSpoilers={() => {}} category="story" />);
     expect(screen.getByText("A")).toBeTruthy();
     expect(screen.queryByText("B")).toBeNull();
     expect(screen.getByText("Show all").getAttribute("href")).toBe("/games/g/goals");

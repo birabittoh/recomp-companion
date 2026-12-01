@@ -13,7 +13,6 @@ export const VIEW_ROUTE: Record<string, string> = {
   trophies: "trophies",
   photos: "photos",
   map: "map",
-  community: "community",
   party: "party",
   challenges: "challenges",
   equipment: "equipment",
@@ -31,7 +30,6 @@ export const viewTitle = (view: string, category?: string): string | undefined =
     trophies: t("Trophies"),
     photos: t("Photos"),
     map: t("Map"),
-    community: t("Community"),
     party: t("Party"),
     challenges: t("Challenges"),
     equipment: t("Equipment"),
@@ -86,7 +84,7 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
     if (hasChallenges) tiles.push({ view: "challenges" });
     if (hasEquipment) tiles.push({ view: "equipment" });
     if (withAlbum) tiles.push({ view: "album" });
-    tiles.push({ view: "community" }, { view: "settings" });
+    tiles.push({ view: "settings" });
   }
   return tiles
     .filter((t) => t.view !== "map" || hasMaps)
