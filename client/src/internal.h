@@ -91,7 +91,7 @@ int rc_png_encode(const uint8_t* rgba, int w, int h, uint8_t** png, size_t* png_
 /* ---- spool ---- */
 typedef struct rc_shot {
   int kind;
-  char trigger[96];
+  char trigger[256];
   char caption[256];
   char variant[20];
   int64_t taken_at;

@@ -864,8 +864,11 @@ A stat may carry `icon`, a pack relative image shown beside its title on the sta
 ### 8.3 History
 The server keeps, per user and game:
 * **events**: the first time a milestone is done or an achievement unlocked,
-  with `at`; an auto screenshot whose `trigger` is `milestone:<id>` or
-  `achievement:<id>` is attached to its event. Kept forever (tiny).
+  with `at`; also the first time an item of the pack's `equipment` is held
+  (kind `equipment`) and a `challenges` reward flag is set (kind `reward`, id
+  the flag), after the device's first report of each. An auto screenshot whose
+  `trigger` names `<kind>:<id>` is attached to that event; a trigger may list
+  several, separated by `|` (at most 255 characters). Kept forever (tiny).
 * **daily snapshots**: for each local day, the stat values first and last
   seen that day; the delta is last minus first (per key for breakdowns).
   Days are in the player's local time, from `tz_offset_min` (minutes east of
@@ -877,8 +880,9 @@ Web endpoints:
   only days with activity. `play_seconds` is the delta of the stat named by
   the pack's `"play_time_stat"` (if any).
 * `GET /api/v1/games/:id/timeline?date=YYYY-MM-DD` (default: latest day) →
-  `{ok, date, updated_at, events: [{at, kind: "milestone"|"achievement",
-  id, title, description, shot?: {id, url, width, height, variant}}],
+  `{ok, date, updated_at, events: [{at, kind: "milestone"|"achievement"|
+  "equipment"|"reward", id, title, description, shot?: {id, url, width,
+  height, variant}}],
   stats: [{id, title, unit, value, delta, breakdown?: [{key, group, label,
   delta, value}], tier?: {prev, next, value}}]}`. Secrets follow the spoiler
   setting. Stats with a zero delta are omitted.

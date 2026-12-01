@@ -4,7 +4,9 @@ import {
   type Ctx, type DeviceRow, authDevice, clientIp, defsFor, mergedState, readJson, loadBase, nowS, publicUser, removeDevice, saveBase, type UserRow,
 } from "./ctx.js";
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
-import { emptyState, mergeCatalogue, publicState, splitKey, type Actor, type AlbumEntry, type AS, type Defs, type Inventory, type Loc, type MS, type StateDoc } from "./state.js";
+import {
+  emptyState, flagReader, mergeCatalogue, publicState, splitKey, type Actor, type AlbumEntry, type AS, type Defs, type Flags, type Inventory, type Loc, type MS, type StateDoc,
+} from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { albumMissing, storeAlbumImage } from "./album.js";
 import { pendingFor, storeResponses } from "./live.js";
@@ -95,7 +97,7 @@ const BKEY_RE = /^(?:[a-z0-9_.:-]{1,32}\/)?[a-z0-9_.:-]{1,64}$/;
 const MAX_BREAKDOWN_KEYS = 1000;
 
 export interface Ignored { milestones: number; stats: number; achievements: number }
-export interface Touched { milestones: string[]; achievements: string[] }
+export interface Touched { milestones: string[]; achievements: string[]; equipment: string[]; rewards: number[] }
 
 /** Applies a state payload; with an authoritative pack anything it does not list is dropped and counted. */
 function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: Pack): { doc: StateDoc; ignored: Ignored; touched: Touched } {
@@ -103,7 +105,7 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
     ? { ...emptyState(), ...(cur.inventory_seen ? { inventory_seen: { ...cur.inventory_seen } } : {}) }
     : { ...cur, milestones: { ...cur.milestones }, stats: { ...cur.stats }, achievements: { ...cur.achievements }, breakdowns: cloneBreakdowns(cur.breakdowns), ...(cur.inventory_seen ? { inventory_seen: { ...cur.inventory_seen } } : {}) };
   const ignored: Ignored = { milestones: 0, stats: 0, achievements: 0 };
-  const touched: Touched = { milestones: [], achievements: [] };
+  const touched: Touched = { milestones: [], achievements: [], equipment: [], rewards: [] };
   if (v === undefined || v === null) return { doc: out, ignored, touched };
   if (!isObj(v)) throw new HttpError(400, "bad_request");
   const auth = pack?.authoritative === true ? pack : undefined;
@@ -165,11 +167,18 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
     out.location = parseLocation(v.location, t);
   }
   if (v.flags === null) delete out.flags;
-  else if (v.flags !== undefined) out.flags = parseFlags(v.flags, t);
+  else if (v.flags !== undefined) {
+    out.flags = parseFlags(v.flags, t);
+    // The first flags a device reports are its baseline, not news.
+    if (cur.flags) touched.rewards = newRewards(pack, cur.flags, out.flags);
+  }
   if (v.inventory === null) delete out.inventory;
   else if (v.inventory !== undefined) {
     out.inventory = parseInventory(v.inventory, t);
-    markSeen(out, out.inventory, t);
+    const hadSeen = Object.keys(cur.inventory_seen ?? {}).length > 0;
+    const added = markSeen(out, out.inventory, t);
+    const gear = new Set(pack?.equipment?.entries.map((e) => e.id));
+    if (hadSeen) touched.equipment = added.filter((id) => gear.has(id));
   }
   if (v.album === null) delete out.album;
   else if (v.album !== undefined) out.album = { entries: parseAlbum(v.album), t };
@@ -235,15 +244,28 @@ function parseInventory(v: unknown, t: number): Inventory {
   return { items, worn, t };
 }
 
-/** ORs the reported ids into the sticky "ever held" set. */
-function markSeen(doc: StateDoc, inv: Inventory, t: number): void {
+/** ORs the reported ids into the sticky "ever held" set; returns the ids it added. */
+function markSeen(doc: StateDoc, inv: Inventory, t: number): string[] {
   const seen = (doc.inventory_seen ??= {});
+  const added: string[] = [];
   const add = (id: string) => {
     if (!id || id === "0" || seen[id] !== undefined || Object.keys(seen).length >= MAX_INV.seen) return;
     seen[id] = t;
+    added.push(id);
   };
   Object.keys(inv.items).forEach(add);
   Object.values(inv.worn).forEach((slots) => slots.forEach(add));
+  return added;
+}
+
+/** Reward flags of the pack's challenges that were clear before and are set now. Score pieces have milestones of their own. */
+function newRewards(pack: Pack | undefined, before: Flags, after: Flags): number[] {
+  const was = flagReader(before);
+  const is = flagReader(after);
+  const out = new Set<number>();
+  for (const e of pack?.challenges?.entries ?? [])
+    for (const r of e.rewards) if (typeof r.flag === "number" && !r.milestone && was(r.flag) === false && is(r.flag) === true) out.add(r.flag);
+  return [...out];
 }
 
 const MAX_ALBUM = 64;

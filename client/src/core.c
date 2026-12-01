@@ -162,7 +162,7 @@ typedef struct {
 
 typedef struct {
   int kind;
-  char trigger[96], caption[256], variant[20];
+  char trigger[256], caption[256], variant[20];
   char req_id[40]; /* set for remote requests, which answer when uploaded */
 } creq_t;
 

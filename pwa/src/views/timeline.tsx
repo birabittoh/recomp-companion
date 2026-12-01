@@ -28,16 +28,28 @@ export function dayNeighbours(days: Day[], date: string): { older?: Day; newer?:
   return { older: days[i + 1], newer: days[i - 1] };
 }
 
+const KIND_LABEL: Record<TimelineEvent["kind"], () => string> = {
+  milestone: () => t("Milestone"),
+  achievement: () => t("Achievement"),
+  equipment: () => t("Equipment"),
+  reward: () => t("Session reward"),
+};
+
+/** Equipment and reward titles come from the pack's own sections, translated by their text. */
+function eventText(e: TimelineEvent, field: "title" | "description"): string | undefined {
+  if (e.kind === "equipment" || e.kind === "reward") return pt(e[field]);
+  return ptEntry(e.kind === "achievement" ? "achievements" : "milestones", e.id, field, e[field]);
+}
+
 function EventRow({ e, gameId, onOpen }: { e: TimelineEvent; gameId: string; onOpen: (e: TimelineEvent) => void }) {
   // The server redacts undone secrets to "Secret"; those keep their stub instead of the pack's title.
-  const section = e.kind === "achievement" ? "achievements" : "milestones";
-  const title = e.title === "Secret" ? t("Secret") : ptEntry(section, e.id, "title", e.title);
-  const description = e.title === "Secret" ? e.description : ptEntry(section, e.id, "description", e.description);
+  const title = e.title === "Secret" ? t("Secret") : eventText(e, "title") ?? e.title;
+  const description = e.title === "Secret" ? e.description : eventText(e, "description");
   return (
     <li class="tl-item">
       <div class="tl-time">{formatClock(e.at)}</div>
       <div class="tl-title">{title}</div>
-      <div class="muted small">{e.kind === "achievement" ? t("Achievement") : t("Milestone")}{description ? ` · ${description}` : ""}</div>
+      <div class="muted small">{(KIND_LABEL[e.kind] ?? KIND_LABEL.milestone)()}{description ? ` · ${description}` : ""}</div>
       {e.shot && (
         <div class="tl-shot">
           <button onClick={() => onOpen(e)} aria-label={t("Open screenshot: {title}", { title })}>
@@ -191,7 +203,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
         <Lightbox
           url={open.shot.url}
           uiUrl={open.shot.ui_url}
-          caption={ptEntry(open.kind === "achievement" ? "achievements" : "milestones", open.id, "title", open.title)}
+          caption={eventText(open, "title") ?? open.title}
           meta={`${formatDateTime(open.at)}`}
           filename={shotFilename(gameId, open.at, "auto", open.shot.variant)}
           onClose={() => setOpen(null)}

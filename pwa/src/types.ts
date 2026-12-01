@@ -526,7 +526,8 @@ export interface Tier {
 
 export interface TimelineEvent {
   at: number;
-  kind: "milestone" | "achievement";
+  /** equipment: id is the item id; reward: id is the session reward's flag, description the session. */
+  kind: "milestone" | "achievement" | "equipment" | "reward";
   id: string;
   title: string;
   description?: string;

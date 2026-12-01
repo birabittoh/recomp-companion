@@ -3,6 +3,8 @@ import { type Ctx, type DeviceRow, defsFor, mergedState, nowS, requireUser } fro
 import { GAME_RE, HttpError } from "./util.js";
 import { mergeCatalogue, redact, splitKey, type StateDoc } from "./state.js";
 import { settingsFor } from "./aggregate.js";
+import type { Touched } from "./device.js";
+import type { Pack } from "./packs.js";
 
 const YEAR_S = 365 * 86400;
 const MIN_PLAUSIBLE = 946684800; // 2000-01-01
@@ -17,26 +19,82 @@ interface DayData {
   bl: Record<string, Record<string, number>>;
 }
 
-/** First time a milestone is done or an achievement unlocked: one event, kept forever. */
-export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, touched: { milestones: string[]; achievements: string[] }): void {
+type EventKind = "milestone" | "achievement" | "equipment" | "reward";
+const GOAL_RE = /^(milestone|achievement|equipment|reward):(.+)$/;
+
+/**
+ * First time a milestone is done, an achievement unlocked, an equipment piece held or a session
+ * reward collected: one event, kept forever.
+ */
+export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, touched: Touched): void {
   const now = nowS(c);
   const ins = c.db.prepare("INSERT OR IGNORE INTO events (user_id, game_id, kind, id, at, day) VALUES (?, ?, ?, ?, ?, ?)");
+  // An auto shot's trigger names every goal it shows, separated by "|".
   const link = c.db.prepare(
-    `UPDATE events SET shot_id = (SELECT id FROM screenshots WHERE user_id = ? AND game_id = ? AND kind = 'auto' AND trig = ? ORDER BY seq DESC LIMIT 1)
+    `UPDATE events SET shot_id = (SELECT id FROM screenshots WHERE user_id = ? AND game_id = ? AND kind = 'auto'
+       AND instr('|' || trig || '|', '|' || ? || '|') > 0 ORDER BY seq DESC LIMIT 1)
      WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ? AND shot_id IS NULL`,
   );
-  const one = (kind: "milestone" | "achievement", id: string, at: number): void => {
+  const one = (kind: EventKind, id: string, at: number): void => {
     const when = at >= MIN_PLAUSIBLE && at <= now + 86400 ? at : now;
     if (ins.run(d.user_id, d.game_id, kind, id, when, dayKey(when, tz)).changes) link.run(d.user_id, d.game_id, `${kind}:${id}`, d.user_id, d.game_id, kind, id);
   };
   for (const id of touched.milestones) if (doc.milestones[id]?.done) one("milestone", id, doc.milestones[id].at);
   for (const id of touched.achievements) if (doc.achievements[id]?.unlocked) one("achievement", id, doc.achievements[id].at);
+  // Gear a session gives shows as the reward alone, which also names the session.
+  const gift = sessionGear(c.packs.get(d.game_id));
+  const rewarded = new Set(touched.rewards);
+  for (const id of touched.equipment) if (!gift.flagsOf.get(id)?.some((f) => rewarded.has(f))) one("equipment", id, now);
+  const take = c.db.prepare("SELECT shot_id FROM events WHERE user_id = ? AND game_id = ? AND kind = 'equipment' AND id = ? AND at >= ?");
+  const drop = c.db.prepare("DELETE FROM events WHERE user_id = ? AND game_id = ? AND kind = 'equipment' AND id = ?");
+  const adopt = c.db.prepare("UPDATE events SET shot_id = ? WHERE user_id = ? AND game_id = ? AND kind = 'reward' AND id = ? AND shot_id IS NULL");
+  for (const flag of touched.rewards) {
+    one("reward", String(flag), now);
+    // The item can land a sync or two before its flag; only a recent row is the same pickup.
+    const item = gift.itemOf.get(flag);
+    const prev = item && (take.get(d.user_id, d.game_id, item, now - GIFT_WINDOW_S) as { shot_id: string | null } | undefined);
+    if (!item || !prev) continue;
+    drop.run(d.user_id, d.game_id, item);
+    if (prev.shot_id) adopt.run(prev.shot_id, d.user_id, d.game_id, String(flag));
+  }
 }
 
-/** An auto shot arriving after its event was recorded gets attached to it. */
+const GIFT_WINDOW_S = 120;
+
+/** Equipment given by session rewards, from the equipment sources of kind "session". */
+function sessionGear(pack: Pack | undefined): { flagsOf: Map<string, number[]>; itemOf: Map<number, string> } {
+  const flagsOf = new Map<string, number[]>();
+  const itemOf = new Map<number, string>();
+  for (const e of pack?.equipment?.entries ?? [])
+    for (const s of e.sources ?? []) {
+      if (s.kind !== "session" || typeof s.flag !== "number") continue;
+      flagsOf.set(e.id, [...(flagsOf.get(e.id) ?? []), s.flag]);
+      itemOf.set(s.flag, e.id);
+    }
+  return { flagsOf, itemOf };
+}
+
+/** An auto shot arriving after its events were recorded gets attached to each goal its trigger names. */
 export function attachShot(c: Ctx, d: DeviceRow, shotId: string, trigger: string): void {
-  const m = /^(milestone|achievement):(.+)$/.exec(trigger);
-  if (m) c.db.prepare("UPDATE events SET shot_id = ? WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ? AND shot_id IS NULL").run(shotId, d.user_id, d.game_id, m[1], m[2]);
+  const upd = c.db.prepare("UPDATE events SET shot_id = ? WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ? AND shot_id IS NULL");
+  for (const part of trigger.split("|")) {
+    const m = GOAL_RE.exec(part);
+    if (m) upd.run(shotId, d.user_id, d.game_id, m[1], m[2]);
+  }
+}
+
+/** Title and description of an equipment or reward event from the pack; undefined when it does not list it. */
+function packEventText(pack: Pack | undefined, kind: string, id: string, milestoneTitle: (id: string) => string | undefined): { title: string; description: string } | undefined {
+  if (kind === "equipment") {
+    const e = pack?.equipment?.entries.find((x) => x.id === id);
+    return e && { title: e.title, description: "" };
+  }
+  if (kind !== "reward") return undefined;
+  for (const e of pack?.challenges?.entries ?? []) {
+    const r = e.rewards.find((x) => String(x.flag) === id);
+    if (r) return { title: (r.milestone && milestoneTitle(r.milestone)) || r.title || id, description: e.title };
+  }
+  return undefined;
 }
 
 /** Keeps the first and last value seen per stat (and per breakdown key) for the device's local day. */
@@ -182,7 +240,7 @@ export function registerHistory(app: Hono, c: Ctx): void {
       .all(u.id, gid, date) as { kind: string; id: string; at: number; sid: string | null; blob_key: string | null; ui_key: string | null; width: number; height: number; variant: string }[];
     const events = [];
     for (const e of evs) {
-      const def = (e.kind === "milestone" ? ms : ach).get(e.id);
+      const def = e.kind === "milestone" ? ms.get(e.id) : e.kind === "achievement" ? ach.get(e.id) : packEventText(pack, e.kind, e.id, (id) => ms.get(id)?.title);
       const out: Record<string, unknown> = { at: e.at, kind: e.kind, id: e.id, title: def?.title ?? e.id, description: def?.description ?? "" };
       if (e.sid && e.blob_key) {
         const url = (await c.blobs.signedGetUrl(e.blob_key)) ?? `/api/v1/screenshots/${e.sid}/raw`;

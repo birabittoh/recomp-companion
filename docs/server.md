@@ -144,10 +144,18 @@ a pack.
 
 History tables (created on startup, see Migration): `events` is one row per user,
 game, kind and id, written the first time a milestone is done or an achievement
-unlocked (device `at` when between 2000 and now + 1 day, else the server clock)
-and kept forever; its `shot_id` is the auto screenshot whose trigger is
-`milestone:<id>` or `achievement:<id>`, linked at upload or, if the shot came
-first, at event creation, and cleared if the shot is deleted. `days` is one JSON
+unlocked (device `at` when between 2000 and now + 1 day, else the server clock),
+an item of the pack's `equipment` first enters `inventory_seen` (kind
+`equipment`), or a `challenges` reward flag goes from clear to set (kind
+`reward`, id the flag; rewards named by a milestone are left to that milestone).
+The last two use the server clock and need a baseline: a device's first
+inventory or flags report records nothing. Gear a session gives (an equipment
+source of kind `session`) is only the reward event: skipped when its flag is set
+in the same sync, and folded into the reward, shot included, when the item came
+up to 120 s before the flag. Events are kept forever; `shot_id` is
+the auto screenshot whose trigger names `<kind>:<id>` (a trigger may list several
+goals separated by `|`, one shot for the batch), linked at upload or, if the
+shot came first, at event creation, and cleared if the shot is deleted. `days` is one JSON
 row per user, game and local day with the first and last value seen per stat and
 per breakdown key; rows older than 365 days are deleted when a new day row is created.
 

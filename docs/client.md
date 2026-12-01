@@ -50,7 +50,7 @@ Screenshots must be read on the thread that owns the renderer. The host polls:
 
 ```c
 void on_frame(void) {
-  int kind; char trigger[96], caption[256];
+  int kind; char trigger[256], caption[256];
   if (rcomp_poll_capture_request(&kind, trigger, sizeof trigger, caption, sizeof caption)) {
     // read back the frame into RGBA8 (alpha ignored); negative stride = bottom-up rows
     rcomp_submit_screenshot_rgba(pixels, w, h, stride, kind, trigger, caption);

@@ -6,6 +6,16 @@ export interface Actor { id: string; x: number; y: number; heading?: number; kin
 export interface Loc { map_id: string; x: number; y: number; heading?: number; label?: string; actors?: Actor[]; t: number }
 /** Base64 bitset: bit i (LSB first in each byte) is flag first+i. */
 export interface Flags { first: number; bits: string; t: number }
+
+/** Tests one flag; undefined outside the range the bitset covers, so unknown is not "clear". */
+export function flagReader(f: Pick<Flags, "first" | "bits">): (n: number) => boolean | undefined {
+  const bytes = Buffer.from(f.bits, "base64");
+  return (n) => {
+    const i = n - f.first;
+    if (!Number.isInteger(i) || i < 0 || i >> 3 >= bytes.length) return undefined;
+    return ((bytes[i >> 3] >> (i & 7)) & 1) === 1;
+  };
+}
 /** What the loaded save holds: loose item counts and what each holder wears. */
 export interface Inventory { items: Record<string, number>; worn: Record<string, string[]>; t: number }
 /** One photograph of an in-game album. develop: 1 is undeveloped (white), 0 fully developed. */

@@ -230,6 +230,88 @@ test("auto shots attach to their event in both orders; manual and other triggers
   t.close();
 });
 
+test("new equipment and session rewards become events after a baseline; one shot links every goal it names", async () => {
+  const { t, cookie, token } = await setup();
+  const f = path.join(t.dir, "packs", "auth", "pack.json");
+  const pack = JSON.parse(fs.readFileSync(f, "utf8"));
+  pack.equipment = { groups: [{ id: "w", title: "Weapons" }], entries: ["1", "2", "3"].map((id) => ({ id, title: `Blade ${id}`, group: "w" })) };
+  pack.challenges = { entries: [{ id: "s1", title: "First session", rewards: [{ tier: 1, items: [], title: "Ring", flag: 9 }, { tier: 2, items: [], milestone: "intro_done", flag: 10 }] }] };
+  fs.writeFileSync(f, JSON.stringify(pack));
+  t.ctx.packs.load();
+  const flags = (...set: number[]) => {
+    const b = Buffer.alloc(2);
+    for (const n of set) b[n >> 3] |= 1 << (n & 7);
+    return { first: 0, bits: b.toString("base64") };
+  };
+  const inv = (...ids: string[]) => ({ items: Object.fromEntries(ids.map((id) => [id, 1])), worn: {} });
+  const up = (trigger: string) => t.call("POST", "/api/v1/device/screenshot", { body: shotBody(token, { kind: "auto", trigger }) });
+  const events = async () => (await timeline(t, cookie, `?date=${day()}`)).json.events.map((e: any) => [e.kind, e.id, e.title, e.description, e.shot?.id ?? null]);
+
+  // The first report is the baseline: what is already held or collected stays quiet.
+  await sync(t, token, { state: { inventory: inv("1", "50"), flags: flags(10) } });
+  assert.deepEqual(await events(), []);
+  // The batch's shot lands first; both of its goals pick it up when their syncs arrive.
+  const shot = await up("reward:9|equipment:2|milestone:ghost");
+  await sync(t, token, { state: { inventory: inv("2", "51") } });
+  await sync(t, token, { state: { flags: flags(9, 10) } });
+  // Sync first, shot later; the score piece reward has a milestone of its own.
+  await sync(t, token, { state: { inventory: inv("1", "2", "3"), flags: flags(9) } });
+  await sync(t, token, { state: { flags: flags(9, 10) } });
+  const later = await up("equipment:3");
+  // Seen before stays quiet even when held again.
+  await sync(t, token, { state: { inventory: inv("1") } });
+  const ev = (await events()).sort((a: any, b: any) => (a[1] < b[1] ? -1 : 1));
+  assert.deepEqual(ev, [
+    ["equipment", "2", "Blade 2", "", shot.json.id],
+    ["equipment", "3", "Blade 3", "", later.json.id],
+    ["reward", "9", "Ring", "First session", shot.json.id],
+  ]);
+  t.close();
+});
+
+test("gear a session gives is one reward row, whichever of item and flag syncs first", async () => {
+  const { t, cookie, token } = await setup();
+  const f = path.join(t.dir, "packs", "auth", "pack.json");
+  const pack = JSON.parse(fs.readFileSync(f, "utf8"));
+  const gift = (flag: number) => ({ kind: "session", title: "S", challenge: "s1", flag });
+  pack.equipment = { groups: [{ id: "w", title: "Weapons" }], entries: [
+    { id: "4", title: "Blade 4", group: "w", sources: [gift(11)] },
+    { id: "5", title: "Blade 5", group: "w", sources: [gift(12)] },
+    { id: "6", title: "Blade 6", group: "w", sources: [{ kind: "chest", title: "C", flag: 600 }, gift(13)] },
+  ] };
+  pack.challenges = { entries: [{ id: "s1", title: "First session", rewards: [11, 12, 13].map((flag) => ({ tier: 1, items: [], title: `Gift ${flag}`, flag })) }] };
+  fs.writeFileSync(f, JSON.stringify(pack));
+  t.ctx.packs.load();
+  const flags = (...set: number[]) => {
+    const b = Buffer.alloc(2);
+    for (const n of set) b[n >> 3] |= 1 << (n & 7);
+    return { first: 0, bits: b.toString("base64") };
+  };
+  const inv = (...ids: string[]) => ({ items: Object.fromEntries(ids.map((id) => [id, 1])), worn: {} });
+  const up = (trigger: string) => t.call("POST", "/api/v1/device/screenshot", { body: shotBody(token, { kind: "auto", trigger }) });
+
+  await sync(t, token, { state: { inventory: inv("50"), flags: flags() } });
+  // Same sync.
+  await sync(t, token, { state: { inventory: inv("4"), flags: flags(11) } });
+  // Item first with its shot, flag a sync later: the reward takes the row and the shot.
+  await sync(t, token, { state: { inventory: inv("4", "5") } });
+  const shot = await up("equipment:5|reward:12");
+  t.clock.t += 10_000;
+  await sync(t, token, { state: { flags: flags(11, 12) } });
+  // Found in a chest long before the session gives it again: both rows stay.
+  await sync(t, token, { state: { inventory: inv("4", "5", "6") } });
+  t.clock.t += 600_000;
+  await sync(t, token, { state: { flags: flags(11, 12, 13) } });
+  const ev = (await timeline(t, cookie, `?date=${day()}`)).json.events.map((e: any) => [e.kind, e.id, e.shot?.id ?? null]);
+  assert.deepEqual(ev.sort((a: any, b: any) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1)), [
+    ["equipment", "6", null],
+    ["reward", "11", null],
+    ["reward", "12", shot.json.id],
+    ["reward", "13", null],
+  ]);
+  t.close();
+});
+
 test("day boundaries follow tz_offset_min", async () => {
   const { t, cookie, token } = await setup();
   // 18:00 UTC: at +14h it is already the next local day, at -9h still the same UTC day.

@@ -316,7 +316,7 @@ struct Companion::Impl {
     bool active = false;
     int kind = 0;
     int tries = 0;
-    char trigger[96] = {};
+    char trigger[256] = {};
     char caption[256] = {};
     char variant[24] = {};
   };

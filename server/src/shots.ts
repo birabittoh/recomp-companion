@@ -73,7 +73,7 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
   if (info.width !== w || info.height !== h) throw new HttpError(400, "bad_dimensions");
   const ui = uiLayer(c, b, w, h);
 
-  const trig = typeof b.trigger === "string" ? b.trigger.slice(0, 64) : "";
+  const trig = typeof b.trigger === "string" ? b.trigger.slice(0, 255) : "";
   // What was captured, e.g. "full" or "no_ui" (a renderer can skip UI layers).
   const variant = typeof b.variant === "string" && /^[a-z0-9_.-]{1,32}$/.test(b.variant) ? b.variant : "";
   const caption = typeof b.caption === "string" ? b.caption.slice(0, 256) : "";
