@@ -184,7 +184,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
           {view === "trophies" && <AchievementsTab data={data} gameId={gameId} />}
           {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} online={onlineRef.current} />}
           {view === "photos" && <ShotsTab data={data} gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
-          {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} />}
+          {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} online={pres ? pres.online : true} />}
           {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} spoilers={spoilers} /> : <PartyView data={data} gameId={gameId} spoilers={spoilers} />)}
           {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} />}
           {view === "album" && <AlbumView data={data} gameId={gameId} />}

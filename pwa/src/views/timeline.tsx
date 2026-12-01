@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, api, isNetworkError } from "../api";
 import { Breakdown, TierProgress } from "../breakdown-ui";
 import { cacheGet, cacheSet } from "../cache";
@@ -6,6 +6,7 @@ import { deltaParts, formatClock, formatDateTime, formatDay, formatDayShort } fr
 import { Icon } from "../icons";
 import { locale, t } from "../i18n";
 import { pt, ptEntry } from "../packstrings";
+import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import { pullLabel } from "../pull-label";
 import { usePullToRefresh } from "../pull";
 import { navigate } from "../router";
@@ -66,7 +67,7 @@ function EventRow({ e, gameId, onOpen }: { e: TimelineEvent; gameId: string; onO
   );
 }
 
-export function TimelineView({ gameId, data, params }: { gameId: string; data: GameData; params: URLSearchParams }) {
+export function TimelineView({ gameId, data, params, online = true }: { gameId: string; data: GameData; params: URLSearchParams; online?: boolean }) {
   const date = params.get("date") ?? undefined;
   const tab: Tab = params.get("tab") === "data" ? "data" : "timeline";
   const [days, setDays] = useState<Day[] | null>(() => cacheGet<Day[]>(`days:${gameId}`)?.data ?? null);
@@ -87,8 +88,9 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
     navigate(`${base}${q.size ? `?${q}` : ""}`, true);
   };
 
-  const load = useCallback(async () => {
-    setBusy(true);
+  // `quiet` is the background poll: no busy state, and a failed fetch keeps what is shown.
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setBusy(true);
     const key = `tl:${gameId}:${date ?? "latest"}`;
     try {
       const [d, t] = await Promise.all([api.days(gameId), api.timeline(gameId, date)]);
@@ -99,6 +101,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
       setStale(false);
       setError("");
     } catch (e) {
+      if (quiet) return;
       const c = cacheGet<Timeline>(key);
       if (isNetworkError(e) && c) {
         setTl(c.data);
@@ -109,14 +112,23 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
         setError("");
       } else setError(t("Could not load the daily progress."));
     } finally {
-      setBusy(false);
+      if (!quiet) setBusy(false);
     }
   }, [gameId, date]);
 
+  // New events show up on their own: often while the game is online, rarely otherwise.
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
   useEffect(() => {
-    void load();
+    let first = true;
+    return startPolling(() => {
+      const quiet = !first;
+      first = false;
+      return load(quiet);
+    }, () => (onlineRef.current ? LIVE_MS : IDLE_MS));
   }, [load]);
-  const pull = usePullToRefresh(load);
+  const reload = useCallback(() => load(), [load]);
+  const pull = usePullToRefresh(reload);
 
   if (busy && !tl) return <Spinner />;
   if (!tl) {
@@ -132,7 +144,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
   return (
     <div class="daily">
       {pull > 0 && <div class="ptr" style={{ height: `${pull / 2}px` }}>{pullLabel(pull)}</div>}
-      {stale && at > 0 && <StaleBanner at={at} onRetry={load} />}
+      {stale && at > 0 && <StaleBanner at={at} onRetry={reload} />}
       {error && <ErrorBanner>{error}</ErrorBanner>}
 
       <div class="daily-tabs" role="tablist">
@@ -146,7 +158,7 @@ export function TimelineView({ gameId, data, params }: { gameId: string; data: G
       <h2 class="daily-title">{heading}</h2>
       <div class="daily-meta">
         {tl.updated_at && <span class="muted small">{t("Last updated: {when}", { when: formatDateTime(tl.updated_at) })}</span>}
-        <button class="icon-btn" aria-label={t("Refresh")} disabled={busy} onClick={load}><Icon name="refresh" /></button>
+        <button class="icon-btn" aria-label={t("Refresh")} disabled={busy} onClick={reload}><Icon name="refresh" /></button>
       </div>
 
       <div class="daypick">
