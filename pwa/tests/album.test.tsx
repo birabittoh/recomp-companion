@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it } from "vitest";
-import { albumTitle, colourFilter, hasAlbum, scorePercent, starCount, veilOpacity } from "../src/album";
+import { albumTitle, hasAlbum, scorePercent, starCount, veilOpacity } from "../src/album";
 import { resolveTiles } from "../src/home";
 import { localizeGame } from "../src/packstrings";
 import type { AlbumEntry, GameData } from "../src/types";
@@ -16,12 +16,10 @@ const data = (album?: AlbumEntry[], pack: Partial<NonNullable<GameData["pack"]>>
 afterEach(cleanup);
 
 describe("album logic", () => {
-  it("clamps the veil and ties colour to development", () => {
+  it("clamps the veil", () => {
     expect(veilOpacity({ develop: 1.4 })).toBe(1);
     expect(veilOpacity({ develop: -2 })).toBe(0);
     expect(veilOpacity({ develop: NaN })).toBe(0);
-    expect(colourFilter({ develop: 1 })).toBe("saturate(0)");
-    expect(colourFilter({ develop: 0 })).toBe("saturate(1)");
     expect(scorePercent(0.876)).toBe(88);
   });
   it("shows the stars of a grade, best first", () => {
@@ -69,7 +67,6 @@ describe("AlbumView", () => {
     const { container } = render(<AlbumView data={d} gameId="g" />);
     expect([0, 1, 2].map((i) => veilOf(container, i))).toEqual(["1", "0.4", "0"]);
     expect([...container.querySelectorAll(".print img")].map((i) => (i as HTMLImageElement).getAttribute("src"))).toEqual(["/a.jpg", "/b.jpg", "/c.jpg"]);
-    expect((container.querySelectorAll(".print img")[1] as HTMLElement).style.filter).toBe("saturate(0.6)");
     expect(container.textContent).toContain("88%");
   });
 

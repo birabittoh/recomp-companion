@@ -363,8 +363,8 @@ tile title is `pack.album.title` (a `tiles.album` string wins), else a translate
 "Album", and the icon is a built-in print. An empty album reads "No photos yet".
 
 Development: every photograph has a white veil on top whose opacity is `develop`
-(1 all white, 0 clear), and the picture is desaturated by the same amount
-(`filter: saturate(1 - develop)`), so colour fades in as it develops. Both change
+(1 all white, 0 clear), like the game's own album fading the picture in at full
+colour. It changes
 through a 15 s linear CSS transition (the sync interval), so a live update reads as
 continuous developing; the elements are keyed by photo key so the transition
 survives a refresh. Only small steps ease: the first draw and any jump over 0.1

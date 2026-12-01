@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { albumTitle, colourFilter, gradeOf, isDeveloped, scorePercent, starCount, useSnap, veilOpacity } from "../album";
+import { albumTitle, gradeOf, isDeveloped, scorePercent, starCount, useSnap, veilOpacity } from "../album";
 import { formatDate } from "../format";
 import { locale, t } from "../i18n";
 import { albumFilename } from "../save";
@@ -34,7 +34,7 @@ export function DevelopedImage({ e, alt = "", class: cls }: { e: AlbumEntry; alt
   return (
     <span class={`dev${snap ? " snap" : ""}${cls ? ` ${cls}` : ""}`}>
       {e.image ? (
-        <img src={e.image} alt={alt} style={{ filter: colourFilter(e) }} draggable={false} referrerpolicy="no-referrer" />
+        <img src={e.image} alt={alt} draggable={false} referrerpolicy="no-referrer" />
       ) : (
         <span class="blank" />
       )}

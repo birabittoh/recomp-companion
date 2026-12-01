@@ -417,7 +417,7 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .grade.stars { color: #c9ccd6; letter-spacing: 1px; }
 .grade.stars .on { color: #d99a00; }
 .dev { position: relative; display: grid; overflow: hidden; background: #fff; }
-.dev > img, .dev > .blank { grid-area: 1 / 1; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; transition: filter 15s linear; }
+.dev > img, .dev > .blank { grid-area: 1 / 1; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; }
 .dev > .blank { background: #f1f1f1; }
 .dev > .veil { grid-area: 1 / 1; background: #fff; pointer-events: none; transition: opacity 15s linear; }
 .dev > .developing { grid-area: 1 / 1; place-self: center; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: #8b8e9a; }

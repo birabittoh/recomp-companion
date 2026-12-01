@@ -14,9 +14,6 @@ const clamp01 = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.ma
 /** Opacity of the white veil over a photograph: 1 hides it, 0 shows it as it is. */
 export const veilOpacity = (e: Pick<AlbumEntry, "develop">): number => clamp01(e.develop);
 
-/** Colour fades in with the development: grey while white, full colour once developed. */
-export const colourFilter = (e: Pick<AlbumEntry, "develop">): string => `saturate(${+(1 - veilOpacity(e)).toFixed(3)})`;
-
 export const isDeveloped = (e: Pick<AlbumEntry, "develop">): boolean => veilOpacity(e) === 0;
 
 /** Score 0..1 as a whole percent. */
