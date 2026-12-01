@@ -34,6 +34,7 @@ const es: Record<string, string> = {
   "Chests": "Cofres",
   "Choose a day": "Elegir un día",
   "Choose a map": "Elegir un mapa",
+  "Version of this place": "Versión de este lugar",
   "Close": "Cerrar",
   "Community totals": "Totales de la comunidad",
   "Community": "Comunidad",

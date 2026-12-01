@@ -105,6 +105,17 @@ export interface GameMap {
   markers_src?: string;
   /** World (x, z) to pixels: px = sx*x + ox, py = sz*y + oz. Applies to state.location. */
   transform?: MapTransform;
+  /** Marks this map as one version of a place that other maps share (day and night). */
+  alt?: MapAlt;
+}
+
+/** Alternate of a place: maps with the same `group` are one place, switched by `label`. */
+export interface MapAlt {
+  group: string;
+  label: string;
+  /** Built-in `sun`, `moon`, `sunset`, or a pack relative image. */
+  icon?: string;
+  order?: number;
 }
 
 /** One map in the world overview file: thumbnail rectangle and where its pixel space sits. */

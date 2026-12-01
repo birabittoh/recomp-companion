@@ -34,6 +34,7 @@ const it: Record<string, string> = {
   "Chests": "Forzieri",
   "Choose a day": "Scegli un giorno",
   "Choose a map": "Scegli una mappa",
+  "Version of this place": "Versione di questo luogo",
   "Close": "Chiudi",
   "Community totals": "Totali della community",
   "Community": "Community",

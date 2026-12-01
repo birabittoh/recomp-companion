@@ -66,6 +66,7 @@ function localizeMap(m: GameMap, s: PackStrings): GameMap {
     ...m,
     ...(title !== undefined && { title }),
     ...(group !== undefined && { group }),
+    ...(m.alt && { alt: { ...m.alt, label: pt(m.alt.label, s) } }),
     markers: m.markers?.map((k) => ({ ...k, title: pt(k.title, s), detail: pt(k.detail, s) })),
   };
 }

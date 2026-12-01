@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { pt } from "../packstrings";
 import { pinAngle } from "../pin";
 import { onControl, usePanZoom } from "../panzoom";
+import { drawOneAlt } from "../alts";
 import { OVERVIEW_PAD, declutter, handoverScale, mapView, overviewMax, overviewFit, enterView, groupLabels, labelAlpha, mapAt, toOverview } from "../overview";
 import type { Rect } from "../overview";
 import type { GameMap, Location, Overview } from "../types";
@@ -37,7 +38,9 @@ export function WorldOverview(props: {
   others?: Overview[];
   onSwitch?: (ov: Overview) => void;
 }) {
-  const { ov } = props;
+  // One member per alt group is drawn; the rest of the group's links and markers go with it.
+  const { ov, drawn } = useMemo(() => drawOneAlt(props.ov, props.maps, props.loc?.map_id ?? null), [props.ov, props.maps, props.loc?.map_id]);
+  const currentId = drawn(props.currentId);
   const content: Size = { w: ov.width, h: ov.height };
   const box = useRef<HTMLDivElement>(null);
   const layerEl = useRef<HTMLDivElement>(null);
@@ -137,7 +140,7 @@ export function WorldOverview(props: {
     if (!size.w) return;
     if (framed.current) return set(viewRef.current);
     framed.current = true;
-    const cur = ovById.get(props.currentId);
+    const cur = ovById.get(currentId);
     if (cur && props.from) set(enterView(cur, props.from.view, content, size, maxFor(size)));
     else set(fitView(content, size, OVERVIEW_PAD));
     if (layerEl.current) layerEl.current.style.visibility = "visible";
@@ -213,10 +216,10 @@ export function WorldOverview(props: {
           return (
             <button
               key={m.id}
-              class={`ov-map${m.id === props.currentId ? " cur" : ""}${m.id === here?.id ? " here" : ""}`}
+              class={`ov-map${m.id === currentId ? " cur" : ""}${m.id === here?.id ? " here" : ""}`}
               style={{ left: `${m.x}px`, top: `${m.y}px`, width: `${m.w}px`, height: `${m.h}px`, "--w": `${m.w}px` }}
               aria-label={title}
-              aria-current={m.id === props.currentId}
+              aria-current={m.id === currentId}
               onClick={() => {
                 if (!pz.gesture.current.moved) props.onOpen(m.id);
               }}

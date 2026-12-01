@@ -42,7 +42,7 @@ export interface Pack {
   milestones: Entry[];
   stats: Entry[];
   achievements: Entry[];
-  maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[]; variants?: string[]; group?: string; markers_src?: string; transform?: { sx: number; ox: number; sz: number; oz: number } }[];
+  maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[]; variants?: string[]; group?: string; markers_src?: string; transform?: { sx: number; ox: number; sz: number; oz: number }; alt?: { group: string; label: string; icon?: string; order?: number } }[];
   /** Pack relative world overview files, one per variant set (spec 4). */
   overview?: { src: string; variants?: string[] }[];
   /** Variant assumed when a device has not reported one (e.g. "360"). */
@@ -247,7 +247,7 @@ function validateList(pack: Record<string, unknown>, key: string, errs: string[]
 const safeRel = (v: unknown): v is string =>
   typeof v === "string" && !!v && v.length <= 200 && !v.includes("..") && !v.includes("\\") && !v.includes("\0") && !v.startsWith("/") && !/^[a-z][a-z0-9+.-]*:/i.test(v);
 
-/** Optional map fields: group, markers_src, transform and the typed marker fields. */
+/** Optional map fields: group, markers_src, transform, alt and the typed marker fields. */
 function validateMap(m: Record<string, unknown>, i: number, errors: string[]): void {
   const at = `maps[${i}]`;
   if (m.group !== undefined && (typeof m.group !== "string" || m.group.length > 100)) errors.push(`${at}: bad group`);
@@ -256,6 +256,17 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
   if (m.transform !== undefined) {
     const t = m.transform;
     if (!isObj(t) || ["sx", "ox", "sz", "oz"].some((k) => typeof t[k] !== "number" || !Number.isFinite(t[k]))) errors.push(`${at}: transform needs finite sx, ox, sz, oz`);
+  }
+  if (m.alt !== undefined) {
+    const a = m.alt;
+    if (!isObj(a)) errors.push(`${at}: alt must be an object`);
+    else {
+      if (typeof a.group !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(a.group)) errors.push(`${at}: bad alt.group`);
+      if (typeof a.label !== "string" || !a.label || a.label.length > 40) errors.push(`${at}: bad alt.label`);
+      // Built-in icon names are plain words; anything else must be a safe pack path.
+      if (a.icon !== undefined && !(typeof a.icon === "string" && (["sun", "moon", "sunset"].includes(a.icon) || safeRel(a.icon)))) errors.push(`${at}: bad alt.icon`);
+      if (a.order !== undefined && (typeof a.order !== "number" || !Number.isFinite(a.order))) errors.push(`${at}: bad alt.order`);
+    }
   }
   if (m.markers !== undefined) {
     if (!Array.isArray(m.markers)) return void errors.push(`${at}: markers must be an array`);
@@ -519,7 +530,7 @@ export class PackRegistry {
           continue;
         }
         // markers_src and overview files are checked too, so a missing one shows up at load time.
-        for (const asset of [pack.icon, ...pack.maps.flatMap((m) => [m.image, m.markers_src]), ...(pack.overview ?? []).map((o) => o.src)]) {
+        for (const asset of [pack.icon, ...pack.maps.flatMap((m) => [m.image, m.markers_src, m.alt?.icon && safeRel(m.alt.icon) && !/^(sun|moon|sunset)$/.test(m.alt.icon) ? m.alt.icon : undefined]), ...(pack.overview ?? []).map((o) => o.src)]) {
           if (asset && !fs.existsSync(path.join(this.dir, name, asset))) this.log("warn", `pack ${name}: missing file ${asset}`);
         }
         pack.catalogue_version = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);

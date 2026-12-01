@@ -142,6 +142,23 @@ test("pack validation: map group, markers_src, transform, typed markers", () => 
   assert.match(map({ markers: [{ x: "1", y: 2 }] })[0], /x and y/);
 });
 
+test("pack validation: map alt", () => {
+  const base = { schema: 1, id: "p", title: "P" };
+  const map = (alt: unknown) => validatePack({ ...base, maps: [{ id: "m", image: "m.webp", alt }] }, "p").errors;
+  assert.deepEqual(map({ group: "tnt04", label: "Night", icon: "moon", order: 2 }), []);
+  assert.deepEqual(map({ group: "g_1-x", label: "Day", icon: "icons/day.png" }), []);
+  assert.deepEqual(map({ group: "g", label: "Day" }), []);
+  assert.match(map("x")[0], /alt/);
+  assert.match(map({ label: "Day" })[0], /alt\.group/);
+  assert.match(map({ group: "a b", label: "Day" })[0], /alt\.group/);
+  assert.match(map({ group: "x".repeat(65), label: "Day" })[0], /alt\.group/);
+  assert.match(map({ group: "g" })[0], /alt\.label/);
+  assert.match(map({ group: "g", label: "x".repeat(41) })[0], /alt\.label/);
+  assert.match(map({ group: "g", label: "Day", icon: "../x.png" })[0], /alt\.icon/);
+  assert.match(map({ group: "g", label: "Day", icon: 3 })[0], /alt\.icon/);
+  assert.match(map({ group: "g", label: "Day", order: "1" })[0], /alt\.order/);
+});
+
 test("shipped example pack loads as authoritative with a version", () => {
   const reg = new PackRegistry(PACKS);
   const p = reg.get("example")!;

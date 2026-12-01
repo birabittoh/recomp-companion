@@ -11,8 +11,10 @@ import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
 import { onControl, usePanZoom } from "../panzoom";
 import { loadOverview, overviewSources, pickOverview } from "../overview";
+import { AltSwitch } from "./altswitch";
 import { WorldOverview } from "./mapoverview";
 import type { OverviewEntry } from "./mapoverview";
+import { altMembers, altView, collapseAlts, locOnSibling, rememberAlt, sameAltGroup } from "../alts";
 import { MAX_SCALE, centerOn, clampView, fitScale, fitView, parseAt, zoomAt } from "../viewport";
 import type { Size, View } from "../viewport";
 
@@ -163,6 +165,10 @@ function MapCanvas(props: {
   startView?: View | null;
   /** Set when the pack has an overview: a zoom out at fit opens it, given the current view. */
   onOverview?: (view: View) => void;
+  /** The alternates of this place in switch order; the switch shows from two. */
+  alts?: GameMap[];
+  /** Opens an alternate, given the view (box size included) to carry over. */
+  onAlt?: (m: GameMap, view: View, box: Size) => void;
 }) {
   const { map, points, pin } = props;
   const content: Size = { w: map.width, h: map.height };
@@ -395,6 +401,9 @@ function MapCanvas(props: {
           </div>
         )}
       </div>
+      {props.alts && props.alts.length > 1 && (
+        <AltSwitch gameId={props.gameId} members={props.alts} currentId={map.id} onPick={(m) => props.onAlt?.(m, viewRef.current, sizeRef.current)} />
+      )}
       <div class="map-ctl" onPointerDown={(e) => e.stopPropagation()}>
         <button class="icon-btn" aria-label={t("Zoom in")} disabled={atMax} onClick={() => zoomBy(1.6)}><Icon name="plus" /></button>
         <button class="icon-btn" aria-label={t("Zoom out")} onClick={() => zoomBy(1 / 1.6)}><Icon name="minus" /></button>
@@ -547,7 +556,9 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
     const now = loc?.map_id;
     hereRef.current = now;
     if (!prev || !now || prev === now || !maps.some((m) => m.id === now)) return;
-    if (curId === prev || follow) {
+    // Alternates of one place count as the same map.
+    const here = maps.find((m) => m.id === curId);
+    if (curId === prev || sameAltGroup(here, maps.find((m) => m.id === prev)) || follow) {
       setArrive(null);
       setMapId(now);
     }
@@ -560,6 +571,9 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
       live = false;
     };
   }, [gameId, curId]);
+
+  // The last member viewed is what a collapsed picker row and the overview fall back to.
+  useEffect(() => rememberAlt(map), [curId]);
 
   const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
   // The game reports the enemies and NPCs on the player's map: the pack's static markers then step aside.
@@ -640,12 +654,14 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
   if (!map) return <div class="empty">{t("This game has no maps.")}</div>;
 
   // Location is in world units when the map has a transform, in map pixels otherwise.
+  // The player on an alternate of this place is drawn here too, through world coordinates.
+  const playerMap = loc ? (loc.map_id === map.id ? map : maps.find((m) => m.id === loc.map_id)) : undefined;
+  const sibling = !!loc && !!playerMap && playerMap !== map && sameAltGroup(playerMap, map);
   const pin: Pin | null =
-    loc && loc.map_id === map.id
+    loc && playerMap && (playerMap === map || sibling)
       ? {
-          x: tf ? tf.sx * loc.x + tf.ox : loc.x,
-          y: tf ? tf.sz * loc.y + tf.oz : loc.y,
-          angle: typeof loc.heading === "number" && Number.isFinite(loc.heading) ? pinAngle(loc.heading, tf) : null,
+          ...(sibling ? locOnSibling(playerMap, map, loc.x, loc.y) : { x: tf ? tf.sx * loc.x + tf.ox : loc.x, y: tf ? tf.sz * loc.y + tf.oz : loc.y }),
+          angle: typeof loc.heading === "number" && Number.isFinite(loc.heading) ? pinAngle(loc.heading, sibling ? (tf && playerMap.transform ? tf : playerMap.transform) : tf) : null,
           label: pt(loc.label),
         }
       : null;
@@ -692,6 +708,11 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
   useEffect(() => {
     if (startView && startView.id !== curId) setStartView(null);
   }, [curId]);
+  const switchAlt = (m: GameMap, view: View, box: Size) => {
+    setStartView({ id: m.id, view: altView(view, box, map, m) });
+    setArrive(null);
+    setMapId(m.id);
+  };
   const pick = (id: string, view?: View) => {
     setStartView(view ? { id, view } : null);
     setOvOpen(null);
@@ -700,12 +721,16 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
     setMapId(id);
   };
 
+  // One row per alt group: the open member, else the player's, else the last chosen, else the first.
+  const rows = collapseAlts(maps, [map.id, loc?.map_id]);
+  const hereRow = loc ? rows.find((r) => r.id === loc.map_id || sameAltGroup(r, playerMap))?.id ?? null : null;
+
   return (
     <div>
-      {maps.length >= PICKER_MIN && <MapPicker maps={maps} current={map} hereId={loc?.map_id ?? null} onPick={pick} />}
-      {maps.length > 1 && maps.length < PICKER_MIN && (
+      {rows.length >= PICKER_MIN && <MapPicker maps={rows} current={map} hereId={hereRow} onPick={pick} />}
+      {rows.length > 1 && rows.length < PICKER_MIN && (
         <div class="chips" role="tablist">
-          {maps.map((m) => (
+          {rows.map((m) => (
             <button class="chip" role="tab" key={m.id} aria-selected={m.id === map.id} onClick={() => pick(m.id)}>
               {m.title ?? m.id}
             </button>
@@ -762,6 +787,8 @@ export function MapsTab({ data, gameId, params, spoilers, onSpoilers, online }: 
         onGo={go}
         onOverview={openOverview}
         startView={startView?.id === map.id ? startView.view : null}
+        alts={altMembers(maps, map)}
+        onAlt={switchAlt}
       />
       )}
       <div class="legend">

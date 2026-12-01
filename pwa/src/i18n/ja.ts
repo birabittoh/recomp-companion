@@ -34,6 +34,7 @@ const ja: Record<string, string> = {
   "Chests": "宝箱",
   "Choose a day": "日付を選択",
   "Choose a map": "マップを選択",
+  "Version of this place": "この場所のバージョン",
   "Close": "閉じる",
   "Community totals": "コミュニティ合計",
   "Community": "コミュニティ",

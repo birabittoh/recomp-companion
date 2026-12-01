@@ -230,6 +230,21 @@ A link may carry `at=<x>,<y>` (pack pixels, parsed by `parseAt` in
 marker within 2 px, when there is one. The equipment list uses it, since a
 marker there has no `focus` id.
 
+Alternates (`alt` in spec.md §4, `src/alts.ts`): the picker, chips and sheet show one
+row per `alt.group`, opening the member the viewer is on, else the player's, else the
+last one chosen this session, else the lowest `order`. A map with alternates shows a
+segmented switch (icon and label) at the top left; tapping a member opens it
+with the same view: the same world point and world scale when both maps have a
+`transform`, else the same relative position and zoom. `map?map=<id>`, `focus` and `at`
+still open that exact member. The player's pin is also drawn on a sibling of the
+player's map, converted through world coordinates (relative position when a
+transform is missing); live actors stay on the player's own map. Moving
+between members of a group counts as staying on the same map for the view that
+follows the player. The world overview draws one member per group (the player's, else the last
+chosen, else the lowest `order`), skips links and markers of the hidden ones,
+and the current and player outlines use the drawn member. The mock has `forte` (Day) and
+`forte_night` (Night).
+
 Live enemies and NPCs: `location.actors` are drawn on the player's map as small red
 triangles (a dot without heading), one `PinAnimator` per id inside
 `ActorAnimator` (`src/pin.ts`) with the pin's 150 ms render delay, so they

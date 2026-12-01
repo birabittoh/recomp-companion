@@ -80,7 +80,9 @@ const maps: GameMap[] = [
   { id: "world", title: "World", image: "maps/world.svg", width: 2000, height: 2000, markers: [{ id: "inn", title: "Hearth Inn", x: 1000, y: 1000, map_id: "world" }, { id: "port", title: "Harbour", x: 1700, y: 400, map_id: "world" }] },
   { id: "cave", title: "The Underlight", image: "maps/cave.svg", width: 1200, height: 800, markers: [] },
   // Region maps: lazy marker files, world coordinate location through a transform, one of each kind.
-  { id: "forte", title: "Forte Village", group: "Forte Village", image: "maps/forte.svg", width: 1600, height: 1200, markers_src: "maps/forte.json", transform: { sx: 2, ox: 800, sz: -2, oz: 600 } },
+  { id: "forte", title: "Forte Village", group: "Forte Village", image: "maps/forte.svg", width: 1600, height: 1200, markers_src: "maps/forte.json", transform: { sx: 2, ox: 800, sz: -2, oz: 600 }, alt: { group: "forte", label: "Day", icon: "sun", order: 1 } },
+  // Same place at night: its own picture, same transform and markers.
+  { id: "forte_night", title: "Forte Village", group: "Forte Village", image: "maps/forte_night.svg", width: 1600, height: 1200, markers_src: "maps/forte.json", transform: { sx: 2, ox: 800, sz: -2, oz: 600 }, alt: { group: "forte", label: "Night", icon: "moon", order: 2 } },
   { id: "forte_inn", title: "Forte Inn", group: "Forte Village", image: "maps/forte_inn.svg", width: 1000, height: 700, markers_src: "maps/forte_inn.json" },
   { id: "tide_keep", title: "Tidewater Keep", group: "Tidewater", image: "maps/tide_keep.svg", width: 1400, height: 1000, markers_src: "maps/tide_keep.json" },
   { id: "tide_vault", title: "Tidewater Vault", group: "Tidewater", image: "maps/tide_vault.svg", width: 900, height: 900, markers_src: "maps/tide_vault.json" },
@@ -242,7 +244,7 @@ export const mapSvg = (id: string) => {
   for (let y = 0; y <= m.height; y += 100) grid += `<path d="M0 ${y}H${m.width}" stroke="#ffffff" stroke-opacity=".07"/>`;
   const blobs = Array.from({ length: 14 }, (_, i) => {
     const r = 80 + ((i * 53) % 160);
-    return `<circle cx="${(i * 397) % m.width}" cy="${(i * 211) % m.height}" r="${r}" fill="hsl(${id === "cave" ? 260 : 165} 35% ${18 + (i % 4) * 4}%)"/>`;
+    return `<circle cx="${(i * 397) % m.width}" cy="${(i * 211) % m.height}" r="${r}" fill="hsl(${id === "cave" ? 260 : id.endsWith("_night") ? 225 : 165} 35% ${18 + (i % 4) * 4}%)"/>`;
   }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${m.width}" height="${m.height}" viewBox="0 0 ${m.width} ${m.height}"><rect width="100%" height="100%" fill="${m.group || m.id === "ember_gate" ? "#e6d5a8" : "#0f2a2e"}"/>${blobs}${grid}<text x="30" y="60" font-size="40" fill="#fff" opacity=".4" font-family="sans-serif">${m.title}</text></svg>`;
 };

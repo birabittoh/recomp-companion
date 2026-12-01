@@ -318,6 +318,17 @@ destination map id, the card offers a button to go there and frames the
 passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `flags` (numbers: done once every one is set, for an NPC with several rewards), `icon` (a pack relative image of what the marker holds, shown in its card and hidden with spoilers off), `challenge` (the id of a challenges entry, §4.3: `?focus=` frames it, and it stays on the map while live actors replace the other NPC markers), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
 map pixels.
 
+`alt` marks a map as one version of a place that other maps also show (a village by
+day and by night, with the same walk mesh): `{ "group": "tnt04", "label": "Night",
+"icon": "moon", "order": 2 }`. Maps whose `alt.group` is equal (after variant
+filtering) are the same place. `group` is an id (`[A-Za-z0-9_-]{1,64}`); `label` is the
+switch text (up to 40 characters), translated by exact English text like marker
+titles (�4.2 `text`); `icon` is optional, a built-in name (`sun`, `moon`, `sunset`) or a
+pack relative image; `order` sorts the switch ascending, ties by map id. Each member keeps its own
+image, `transform` and markers. The PWA lists one picker row per group and
+offers a switch between the members on the map; the validator rejects a bad
+`alt` like any other map field.
+
 `overview` (pack level, optional) lists world overview files: `[{ "variants"?, "src" }]`
 with `src` pack relative (§4.1 variants). A variant may have several, each covering
 its own maps (a dungeon apart from the world). The game reply carries `pack.overview`,
@@ -331,6 +342,9 @@ pin. A `link` is `edge` (maps touching: solid line) or anything else, drawn as a
 door line with end dots. Optional `markers: [{ x, y, kind, title?, map?, flag?, dest? }]`
 (overview units) draw like map markers, filtered by the same kind chips; `flag` ticks a chest. Ids missing from the variant's `maps` are skipped, titles and
 region labels (the `group`s) come from `maps`.
+Members of one `alt` group may share a rectangle (each with its own `k`, `ox`, `oy`);
+only one is drawn: the player's, else the last one the viewer opened, else the
+lowest `order`. Links and markers of the others are skipped.
 
 A milestone may carry `markers: [{ map_id, x, y, detail?, variants? }]` besides
 (or instead of) the single `marker`, for a goal that lives in several places or
