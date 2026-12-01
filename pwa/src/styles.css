@@ -357,6 +357,9 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .standing.s-none { background: #e0524f; }
 .standing.s-some { background: #e8c23a; }
 .standing.s-best { background: #3fbf6f; }
+.item .check.s-none { border-color: #e0524f; background: rgba(224, 82, 79, 0.3); }
+.item .check.s-some { border-color: #e8c23a; background: rgba(232, 194, 58, 0.3); }
+.item .check.s-best { border-color: #3fbf6f; background: rgba(63, 191, 111, 0.3); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 4px 10px; }
 .rewards { display: grid; gap: 10px; margin-top: 10px; }
 .reward .row { gap: 8px; align-items: center; }

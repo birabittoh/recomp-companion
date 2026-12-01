@@ -326,9 +326,9 @@ tile are hidden when the pack has no entries.
 
 ## Challenges
 
-`/games/:id/challenges` lists `pack.challenges` (spec 4.3): a coloured dot per
-entry (green, yellow or red by the items the loaded save holds, from the `held`
-flags), a done tick once every reward flag is set and a Map chip that opens the
+`/games/:id/challenges` lists `pack.challenges` (spec 4.3): a check circle per
+entry, coloured green, yellow or red by the items the loaded save holds (from the `held`
+flags; only with spoilers on, which also show the legend), a done tick once every reward flag is set and a Map chip that opens the
 entry's marker with `?focus=`. Filter chips split entries into Left (no reward
 flag set), Partial (some) and Done (all). With spoilers on, each reward shows its tick, its
 name and the items that earn it, greyed when not held. The view and its tile are

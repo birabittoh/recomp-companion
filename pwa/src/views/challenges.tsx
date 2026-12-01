@@ -121,7 +121,7 @@ export function ChallengesView({ data, gameId, spoilers }: { data: GameData; gam
   const held: Held = (id) => (ch.held && typeof ch.held[id] === "number" ? flag(ch.held[id]) : undefined);
   const titleOf = (id: string) => titles.get(id) ?? id;
   const maps = new Set((data.pack?.maps ?? []).map((m) => m.id));
-  const rows = ch.entries.map((e) => ({ e, done: entryDone(e, flag), p: entryProgress(e, flag), s: standing(e, held, flag) }));
+  const rows = ch.entries.map((e) => ({ e, done: entryDone(e, flag), p: entryProgress(e, flag), s: spoilers ? standing(e, held, flag) : undefined }));
   const shown = rows.filter((r) => filter === "all" || r.p === filter);
   const count = (p: Progress) => rows.filter((r) => r.p === p).length;
   const label: Record<Filter, () => string> = {
@@ -154,23 +154,27 @@ export function ChallengesView({ data, gameId, spoilers }: { data: GameData; gam
           </button>
         ))}
       </div>
-      <div class="legend muted small">
-        {(["best", "some", "none"] as const).map((s) => (
-          <span key={s}>
-            <Dot s={s} /> {STANDING_TEXT[s]()}
-          </span>
-        ))}
-      </div>
+      {spoilers && (
+        <div class="legend muted small">
+          {(["best", "some", "none"] as const).map((s) => (
+            <span key={s}>
+              <Dot s={s} /> {STANDING_TEXT[s]()}
+            </span>
+          ))}
+        </div>
+      )}
       {shown.length === 0 && <div class="empty">{t("Nothing here.")}</div>}
       <div class="list">
         {shown.map(({ e, done, s }) => {
           const mk = e.markers?.find((m) => m.map_id && maps.has(m.map_id));
           return (
             <div class={`item${done ? " done" : ""}`} key={e.id}>
-              <span class="check">{done && <Check />}</span>
+              <span class={`check${s && !done ? ` s-${s}` : ""}`} {...(s && !done ? { role: "img", "aria-label": STANDING_TEXT[s](), title: STANDING_TEXT[s]() } : {})}>
+                {done && <Check />}
+              </span>
               <div class="body">
                 <div class="title">
-                  {s && <Dot s={s} />} {e.title}
+                  {e.title}
                 </div>
                 {e.subtitle && <div class="muted small">{e.subtitle}</div>}
                 {spoilers && <Rewards e={e} ch={ch} flag={flag} held={held} titleOf={titleOf} gameId={gameId} pieceHref={pieceHref} gearHref={gearHref} />}
