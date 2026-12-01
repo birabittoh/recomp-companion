@@ -57,13 +57,17 @@ export function AlbumView({ data, gameId }: { data: GameData; gameId: string }) 
             class="print"
             key={e.key}
             style={{ ["--tilt" as string]: `${[-0.7, 0.5, -0.3, 0.8][i % 4]}deg` }}
-            aria-label={`${albumTitle(data)} ${i + 1}, ${percent(e.score)}`}
+            aria-label={isDeveloped(e) ? `${albumTitle(data)} ${i + 1}, ${percent(e.score)}` : `${albumTitle(data)} ${i + 1}`}
             onClick={() => setOpenKey(e.key)}
           >
             <DevelopedImage e={e} />
             <span class="caption">
-              <span class="pct">{percent(e.score)}</span>
-              <Grade e={e} data={data} />
+              {isDeveloped(e) && (
+                <>
+                  <span class="pct">{percent(e.score)}</span>
+                  <Grade e={e} data={data} />
+                </>
+              )}
             </span>
           </button>
         ))}
@@ -72,8 +76,8 @@ export function AlbumView({ data, gameId }: { data: GameData; gameId: string }) 
         <Lightbox
           url={open.image ?? ""}
           label={t("Photo")}
-          caption={`${percent(open.score)}`}
-          tag={<Grade e={open} data={data} />}
+          caption={isDeveloped(open) ? percent(open.score) : undefined}
+          tag={isDeveloped(open) ? <Grade e={open} data={data} /> : undefined}
           meta={open.taken_at ? formatDate(open.taken_at) : undefined}
           filename={albumFilename(gameId, open.key)}
           veil={open}
