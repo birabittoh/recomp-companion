@@ -67,7 +67,9 @@ describe("AlbumView", () => {
     const { container } = render(<AlbumView data={d} gameId="g" />);
     expect([0, 1, 2].map((i) => veilOf(container, i))).toEqual(["1", "0.4", "0"]);
     expect([...container.querySelectorAll(".print img")].map((i) => (i as HTMLImageElement).getAttribute("src"))).toEqual(["/a.jpg", "/b.jpg", "/c.jpg"]);
-    expect(container.textContent).toContain("88%");
+    // Only the developed photograph shows its score.
+    expect([...container.querySelectorAll(".print")].map((e) => e.querySelector(".pct")?.textContent ?? null)).toEqual([null, null, "50%"]);
+    expect(container.textContent).not.toContain("88%");
   });
 
   it("keeps the same elements when develop changes, so the CSS transition can run", () => {

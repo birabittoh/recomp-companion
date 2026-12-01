@@ -204,7 +204,6 @@ const ja: Record<string, string> = {
   "View map": "マップを見る",
   "Waiting for the game.": "ゲームの応答を待っています。",
   "Waiting for the game…": "ゲームの応答を待っています…",
-  "Where am I?": "現在地は？",
   "You are here": "現在地",
   "You are offline and not logged in.": "オフラインで、ログインしていません。",
   "You": "あなた",

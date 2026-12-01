@@ -1,14 +1,13 @@
 import { useState } from "preact/hooks";
 import { packUrl } from "../api";
-import { ask, askMessage } from "../ask";
-import { asLocation, partyMembers } from "../party";
+import { partyMembers } from "../party";
 import { usePartyAsk } from "../partyask";
 import { statTotal } from "../breakdown";
 import { achievementTotals, achievementViews, milestoneViews, milestoneTitle, overall } from "../catalogue";
 import { formatDate, formatStat } from "../format";
 import { t } from "../i18n";
 import { pt } from "../packstrings";
-import type { GameData, Location, PartyCharacter } from "../types";
+import type { GameData, PartyCharacter } from "../types";
 import { Bar, Ring } from "../ui";
 
 /** Convention path assets/portraits/<id>.webp; hidden when the pack lacks the file. */
@@ -63,35 +62,7 @@ export function PartyPanel({ gameId, page = false, characters }: { gameId: strin
   );
 }
 
-function WhereAmI({ gameId, onLocation }: { gameId: string; onLocation: (l: Location) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  return (
-    <div class="row">
-      <button
-        class="btn sm"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setErr("");
-          try {
-            const loc = asLocation(await ask(gameId, "location"));
-            if (loc) onLocation(loc);
-          } catch (e) {
-            setErr(askMessage(e));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {busy ? t("Asking the game…") : t("Where am I?")}
-      </button>
-      {err && <span class="small" style={{ color: "var(--danger)" }} role="alert">{err}</span>}
-    </div>
-  );
-}
-
-export function Overview({ data, gameId, onLocation }: { data: GameData; gameId: string; onLocation: (l: Location) => void }) {
+export function Overview({ data, gameId }: { data: GameData; gameId: string }) {
   const base = `/games/${encodeURIComponent(gameId)}`;
   const { catalogue: cat, state } = data;
   const prog = overall(data);
@@ -139,7 +110,6 @@ export function Overview({ data, gameId, onLocation }: { data: GameData; gameId:
         </a>
       )}
 
-      {data.presence?.online && <WhereAmI gameId={gameId} onLocation={onLocation} />}
       {data.presence?.online && <PartyPanel gameId={gameId} characters={data.pack?.party?.characters} />}
 
       {at.total > 0 && (

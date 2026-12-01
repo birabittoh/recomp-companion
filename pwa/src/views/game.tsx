@@ -101,9 +101,6 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
 
   onlineRef.current = !!data?.presence?.online && !stale;
 
-  const applyLocation = (loc: Location) =>
-    setData((d) => (d ? { ...d, state: { ...d.state, location: loc } } : d));
-
   const pack = data?.pack ?? null;
   useEffect(() => {
     applyTheme(pack?.theme, `/packs/${encodeURIComponent(gameId)}/`);
@@ -176,7 +173,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
         stale ? <div class="empty">{t("Offline and nothing saved for this game yet.")}</div> : <Spinner />
       ) : (
         <>
-          {view === "overview" && <Overview data={data} gameId={gameId} onLocation={applyLocation} />}
+          {view === "overview" && <Overview data={data} gameId={gameId} />}
           {view === "goals" && (
             <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} category={params.get("category")} focus={params.get("focus")} />
           )}

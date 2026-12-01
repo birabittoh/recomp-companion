@@ -204,7 +204,6 @@ const it: Record<string, string> = {
   "View map": "Vedi mappa",
   "Waiting for the game.": "In attesa del gioco.",
   "Waiting for the game…": "In attesa del gioco…",
-  "Where am I?": "Dove sono?",
   "You are here": "Sei qui",
   "You are offline and not logged in.": "Sei offline e non hai effettuato l'accesso.",
   "You": "Tu",

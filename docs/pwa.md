@@ -128,8 +128,7 @@ Nothing blocks the context menu, so long press works as well.
   for up to 60 s and rejects with an `AskError` (`offline` on 409, `expired`,
   `failed`, `timeout`). Used by: the Photos "Take screenshot" button (`type:
   screenshot`, `params.variant`; a picker appears only when the pack lists
-  `screenshot_variants`, default `full`), the overview "Where am I?" button
-  (`location`) and the optional Party panel (`party`; shown only if the game
+  `screenshot_variants`, default `full`), the optional Party panel (`party`; shown only if the game
   answers, and a refusal is remembered for 5 minutes). Members are `{id, name?,
   level, hp, hp_max, exp}`; the portrait is the pack file `assets/portraits/<id>.webp`
   (no schema field) and is hidden when missing. Add a new request type
