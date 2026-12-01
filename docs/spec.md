@@ -576,11 +576,14 @@ block or the game has reported photographs.
 ```json
 "album": {
   "title": "Photo album",
+  "in_photos": false,
   "grades": [ { "id": 0, "name": "Excellent", "icon": "assets/grades/0.png" },
               { "id": 1, "name": "Good" } ]
 }
 ```
 
+* `in_photos` (boolean, default false): show the album as a tab of the screenshots
+  view and leave it out of the default tiles, instead of a tile of its own.
 * `title` (up to 100 chars) names the tile and the view; the PWA falls back to a
   translated "Album".
 * `grades` lists the tiers an entry's `grade` can take: `id` an integer from 0

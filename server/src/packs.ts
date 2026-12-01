@@ -17,6 +17,8 @@ export interface Entry {
   unit?: string;
   gamerscore?: number;
   icon?: string;
+  /** Pack relative picture shown below a milestone. */
+  image?: string;
   /** Stat shown in the stats page Collection section. */
   collection?: boolean;
   source?: "pack" | "runtime";
@@ -173,6 +175,8 @@ export interface AlbumGrade {
 /** Title and grade tiers of an in-game photo album (§4.6). */
 export interface Album {
   title?: string;
+  /** Show the album as a tab of the screenshots view instead of its own tile. */
+  in_photos?: boolean;
   grades?: AlbumGrade[];
 }
 
@@ -181,6 +185,7 @@ export function albumOut(gameId: string, a: Album | undefined): Album | null {
   if (!a) return null;
   return {
     ...(a.title !== undefined ? { title: a.title } : {}),
+    ...(a.in_photos ? { in_photos: true } : {}),
     grades: (a.grades ?? []).map((g) => ({ id: g.id, name: g.name, ...(g.icon ? { icon: `/packs/${gameId}/${g.icon}` } : {}) })),
   };
 }
@@ -327,6 +332,11 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
       }
     }
   }
+  if (Array.isArray(raw.milestones)) {
+    raw.milestones.forEach((m, i) => {
+      if (isObj(m) && m.image !== undefined && !safeRel(m.image)) errors.push(`milestones[${i}]: bad image`);
+    });
+  }
   if (!Array.isArray(raw.stats)) return;
   raw.stats.forEach((s, i) => {
     if (!isObj(s)) return;
@@ -440,6 +450,7 @@ function validateAlbum(q: unknown, errors: string[]): void {
   if (q === undefined) return;
   if (!isObj(q)) return void errors.push("album must be an object");
   if (q.title !== undefined && (typeof q.title !== "string" || q.title.length > 100)) errors.push("album.title must be a string of at most 100 chars");
+  if (q.in_photos !== undefined && typeof q.in_photos !== "boolean") errors.push("album.in_photos must be a boolean");
   if (q.grades === undefined) return;
   if (!Array.isArray(q.grades) || q.grades.length > 32) return void errors.push("album.grades must be an array of at most 32");
   const ids = new Set<number>();

@@ -164,3 +164,16 @@ describe("UI layer", () => {
     }
   });
 });
+
+describe("album tab", () => {
+  const data = (inPhotos: boolean) =>
+    ({ pack: { album: { in_photos: inPhotos } }, state: { album: [] } }) as unknown as import("../src/types").GameData;
+  it("shows only when the pack puts the album in the photos view", async () => {
+    const { unmount } = render(<ShotsTab gameId="g" data={data(false)} />);
+    await screen.findByTestId("quota");
+    expect(screen.queryByRole("tab", { name: /Album/ })).toBeNull();
+    unmount();
+    render(<ShotsTab gameId="g" data={data(true)} />);
+    expect(await screen.findByRole("tab", { name: /Album/ })).toBeTruthy();
+  });
+});

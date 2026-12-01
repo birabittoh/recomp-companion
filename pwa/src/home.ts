@@ -2,7 +2,7 @@ import { t } from "./i18n";
 import { tileTitle } from "./packstrings";
 import type { GameData, Home, HomeTile } from "./types";
 import { effectiveVariant, matchesVariant } from "./variant";
-import { albumTitle, hasAlbum } from "./album";
+import { albumInPhotos, albumTitle, hasAlbum } from "./album";
 
 /** Home tile view name to the route segment under /games/:id (identical today; kept as the single place to change it). */
 export const VIEW_ROUTE: Record<string, string> = {
@@ -83,7 +83,7 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
     if (hasMaps) tiles.push({ view: "map" });
     if (hasChallenges) tiles.push({ view: "challenges" });
     if (hasEquipment) tiles.push({ view: "equipment" });
-    if (withAlbum) tiles.push({ view: "album" });
+    if (withAlbum && !albumInPhotos(data)) tiles.push({ view: "album" });
     tiles.push({ view: "settings" });
   }
   return tiles

@@ -3,10 +3,12 @@ import { ApiError, api } from "../api";
 import { ask, askMessage } from "../ask";
 import { formatBytes, formatDate } from "../format";
 import { locale, t } from "../i18n";
-import type { Quota, Shot } from "../types";
+import type { GameData, Quota, Shot } from "../types";
 import { shotFilename } from "../save";
 import { ErrorBanner, Spinner } from "../ui";
 import { Lightbox } from "./lightbox";
+import { AlbumView } from "./album";
+import { albumInPhotos, hasAlbum } from "../album";
 
 export const DEFAULT_MAX = 12;
 
@@ -34,14 +36,18 @@ interface TabProps {
   gameId: string;
   online?: boolean;
   variants?: Variant[];
+  /** With an album, the Photos tab shows it. */
+  data?: GameData;
   /** Request poll interval; tests shorten it. */
   pollMs?: number;
 }
 
-export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }: TabProps) {
+export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, data }: TabProps) {
   const [shots, setShots] = useState<Shot[] | null>(null);
   const [cap, setCap] = useState<Record<Kind, number>>({ auto: DEFAULT_MAX, manual: DEFAULT_MAX });
   const [kind, setKind] = useState<Kind>("auto");
+  const [photos, setPhotos] = useState(false);
+  const withPhotos = !!data && albumInPhotos(data) && hasAlbum(data);
   const [open, setOpen] = useState<Shot | null>(null);
   const [error, setError] = useState("");
 
@@ -57,7 +63,10 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
       known.current = new Set(shots.map((s) => s.id));
       setShots(shots);
       setCap(capacityOf(shots, quota));
-      if (fresh) setKind(fresh.kind);
+      if (fresh) {
+        setKind(fresh.kind);
+        setPhotos(false);
+      }
     } catch (e) {
       if (!alive.current) return;
       setShots((s) => s ?? []);
@@ -115,11 +124,17 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
       {error && <ErrorBanner>{error}</ErrorBanner>}
       <div class="chips" role="tablist">
         {(["auto", "manual"] as const).map((k) => (
-          <button class="chip" role="tab" key={k} aria-selected={kind === k} onClick={() => setKind(k)}>
+          <button class="chip" role="tab" key={k} aria-selected={!photos && kind === k} onClick={() => { setKind(k); setPhotos(false); }}>
             {k === "auto" ? t("Automatic") : t("Manual")} {byKind[k].length}
           </button>
         ))}
+        {withPhotos && (
+          <button class="chip" role="tab" aria-selected={photos} onClick={() => setPhotos(true)}>
+            {t("Album")} {data!.state.album?.length ?? 0}
+          </button>
+        )}
       </div>
+      {photos && withPhotos ? <AlbumView data={data!} gameId={gameId} /> : (<>
       <div class="row" style={{ margin: "0 0 12px" }}>
         <button class="btn primary sm" disabled={taking || !online} onClick={take}>
           {taking ? t("Waiting for the game…") : t("Take screenshot")}
@@ -152,6 +167,7 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
           ))}
         </div>
       )}
+      </>)}
       {open && (
         <Lightbox
           url={open.url}

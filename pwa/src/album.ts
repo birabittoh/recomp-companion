@@ -4,6 +4,9 @@ import { tileTitle } from "./packstrings";
 import type { AlbumEntry, AlbumGrade, GameData } from "./types";
 
 /** The tile and view exist when the pack describes an album or the game reported photographs. */
+/** The album lives in the screenshots view as a tab (pack `album.in_photos`). */
+export const albumInPhotos = (data: GameData): boolean => !!data.pack?.album?.in_photos;
+
 export const hasAlbum = (data: GameData): boolean => !!data.pack?.album || (data.state.album?.length ?? 0) > 0;
 
 /** Pack title, else a plain "Album". */

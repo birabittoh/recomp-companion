@@ -59,6 +59,8 @@ export interface Milestone {
   secret?: boolean;
   order?: number;
   marker?: Marker | null;
+  /** Pack relative picture shown below the entry. */
+  image?: string;
   /** More places, each shown only for its variants (a piece that lives elsewhere per release). */
   markers?: Marker[];
   variants?: string[];
@@ -311,6 +313,8 @@ export interface AlbumGrade {
 /** Title and grade tiers of the in-game photo album (spec 4.6). */
 export interface AlbumInfo {
   title?: string;
+  /** Album is a tab of the photos view, not a tile of its own. */
+  in_photos?: boolean;
   grades?: AlbumGrade[];
 }
 

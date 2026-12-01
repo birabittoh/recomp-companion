@@ -343,7 +343,7 @@ Score piece numbers and equipment rewards in Challenges link there.
 
 ## Album
 
-`/games/:id/album` (`src/views/album.tsx`, logic in `src/album.ts`) shows the
+`/games/:id/album` (`src/views/album.tsx`, logic in `src/album.ts`; also a tab of the screenshots view when the pack sets `album.in_photos`) shows the
 in-game photo album: `state.album` in album order as a grid of prints (white
 border, slight shadow and tilt, the pack theme for the rest), each with the score
 as a percent and the grade: the pack's `album.grades` name with its icon, or one
@@ -351,6 +351,8 @@ to three stars by rank when the pack does not name the tier. The tile and the vi
 exist when the pack has an `album` block or the game reported photographs; the
 tile title is `pack.album.title` (a `tiles.album` string wins), else a translated
 "Album", and the icon is a built-in print. An empty album reads "No photos yet".
+
+A milestone may carry a pack relative `image`, shown below its entry on the goals view while Spoilers is on.
 
 Development: every photograph has a white veil on top whose opacity is `develop`
 (1 all white, 0 clear), like the game's own album fading the picture in at full

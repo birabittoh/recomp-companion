@@ -3,11 +3,12 @@ import { counter, groupMilestones, milestoneMarkers, milestoneProgress, mileston
 import type { MilestoneView } from "../catalogue";
 import { t } from "../i18n";
 import type { GameData } from "../types";
+import { packUrl } from "../api";
 import { Bar, Check, SpoilerToggle, useFlash } from "../ui";
 
 type Filter = "all" | "left" | "done";
 
-export function MilestoneItem({ m, mapHref, flash }: { m: MilestoneView; mapHref?: string; flash?: boolean }) {
+export function MilestoneItem({ m, gameId, spoilers, mapHref, flash }: { m: MilestoneView; gameId: string; spoilers?: boolean; mapHref?: string; flash?: boolean }) {
   const c = counter(m);
   return (
     <div class={`item${m.done ? " done" : ""}${m.hidden ? " secret" : ""}${flash ? " flash" : ""}`} data-focus={m.id}>
@@ -15,6 +16,7 @@ export function MilestoneItem({ m, mapHref, flash }: { m: MilestoneView; mapHref
       <div class="body">
         <div class="title">{milestoneTitle(m)}{m.secret && !m.hidden && <span class="badge">{t("Secret")}</span>}</div>
         {!m.hidden && m.description && <div class="muted small">{m.description}</div>}
+        {spoilers && !m.hidden && m.image && <img class="milestone-image" src={packUrl(gameId, m.image)} alt="" loading="lazy" />}
         {c && (
           <div style={{ marginTop: "8px" }}>
             <Bar value={m.done ? m.total! : m.progress} max={m.total!} />
@@ -71,7 +73,7 @@ export function MilestonesTab({ data, gameId, spoilers, onSpoilers, category, fo
             </summary>
             <div class="list">
               {g.items.map((m) => (
-                <MilestoneItem m={m} key={m.id} flash={flash === m.id} mapHref={mapOf(m)} />
+                <MilestoneItem m={m} gameId={gameId} spoilers={spoilers} key={m.id} flash={flash === m.id} mapHref={mapOf(m)} />
               ))}
             </div>
           </details>

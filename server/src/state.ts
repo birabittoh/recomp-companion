@@ -110,7 +110,7 @@ export function publicState(s: StateDoc): PublicState {
   };
 }
 
-const DISPLAY = ["variants", "title", "description", "category", "order", "secret", "total", "marker", "markers", "unit", "gamerscore", "icon", "collection"] as const;
+const DISPLAY = ["variants", "title", "description", "category", "order", "secret", "total", "marker", "markers", "unit", "gamerscore", "icon", "image", "collection"] as const;
 
 function mergeList(pack: Entry[], runtime: Entry[]): Entry[] {
   const seen = new Set(pack.map((e) => e.id));
