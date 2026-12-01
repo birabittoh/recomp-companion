@@ -72,6 +72,9 @@ export interface Stat {
   order?: number;
   /** Pack relative image shown beside the title. */
   icon?: string;
+  /** Shown in the Collection section instead of its category; `total` adds "/ total". */
+  collection?: boolean;
+  total?: number;
   /** The value is an object of keys (optionally "group/key") instead of a number. */
   breakdown?: { labels?: string; groups?: Record<string, string> };
   /** Ascending thresholds ("to the next medal"). */
@@ -342,6 +345,8 @@ export interface Pack {
   /** Label tables referenced by stat breakdowns: { areas: { key: "Title" } }. */
   labels?: Record<string, Record<string, string>>;
   /** Variants the game can capture, e.g. ["full", "no_ui"]. */
+  /** Icons of the stats page Collection rows computed by the app. */
+  collection?: Record<string, string>;
   screenshot_variants?: (string | { id: string; label?: string })[];
   /** Language to the versioned URL of the pack's translations (spec 4.2). */
   strings?: Record<string, string>;

@@ -31,10 +31,18 @@ export function equipmentFound(data: GameData): Collected | undefined {
   return { done: entries.filter((e) => isDone(possession(e.id, held, seen))).length, total: entries.length };
 }
 
-function CollectionStats({ data }: { data: GameData }) {
+function CollectionStats({ data, gameId }: { data: GameData; gameId: string }) {
+  const icons = data.pack?.collection ?? {};
   const rows = [
-    { id: "session_rewards", title: t("Session rewards collected"), c: sessionRewards(data) },
-    { id: "equipment_found", title: t("Equipment found"), c: equipmentFound(data) },
+    { id: "session_rewards", title: t("Session rewards collected"), c: sessionRewards(data), icon: icons.session_rewards },
+    { id: "equipment_found", title: t("Equipment found"), c: equipmentFound(data), icon: icons.equipment_found },
+    ...data.catalogue.stats
+      .filter((s) => s.collection)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((s) => {
+        const v = statTotal(data.state.stats?.[s.id]);
+        return { id: s.id, title: s.title, c: v === undefined ? undefined : { done: v, total: s.total ?? 0 }, icon: s.icon };
+      }),
   ].filter((r) => r.c);
   if (rows.length === 0) return null;
   return (
@@ -43,8 +51,13 @@ function CollectionStats({ data }: { data: GameData }) {
       <div class="grid2">
         {rows.map((r) => (
           <div class="card stat" key={r.id} data-testid={`collected-${r.id}`}>
-            <div class="muted small">{r.title}</div>
-            <div class="v">{`${r.c!.done} / ${r.c!.total}`}</div>
+            <div class="stat-head">
+              {r.icon && <img class="stat-icon" src={packUrl(gameId, r.icon)} alt="" loading="lazy" />}
+              <div>
+                <div class="muted small">{r.title}</div>
+                <div class="v">{r.c!.total ? `${r.c!.done} / ${r.c!.total}` : r.c!.done}</div>
+              </div>
+            </div>
           </div>
         ))}
       </div>
@@ -85,7 +98,7 @@ export function StatsTab({ data, gameId }: { data: GameData; gameId: string }) {
           </div>
         </section>
       ))}
-      <CollectionStats data={data} />
+      <CollectionStats data={data} gameId={gameId} />
     </div>
   );
 }

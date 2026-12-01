@@ -58,7 +58,7 @@ export function groupMilestones(views: MilestoneView[], cat: Catalogue): Group<M
 }
 
 export function groupStats(cat: Catalogue): Group<Stat>[] {
-  return group([...cat.stats].sort(byOrder), cat, t("General"));
+  return group([...cat.stats].filter((s) => !s.collection).sort(byOrder), cat, t("General"));
 }
 
 export const counter = (m: MilestoneView): string | null =>
