@@ -16,6 +16,10 @@ export interface Theme {
   font?: string;
   /** Optional pack-relative font file (woff2) loaded under `font`. */
   font_url?: string;
+  /** Corner radius in px (0 for square corners). */
+  radius?: number;
+  /** Colour of the player's pin on maps. */
+  player?: string;
 }
 
 export interface Category {
@@ -501,7 +505,7 @@ export interface GameData {
   catalogue: Catalogue;
   state: GameState;
   summary?: Partial<GameSummary>;
-  /** The release the device reported ("360", "ps3"), null when unknown. */
+  /** The release the device reported ("pc", "console"), null when unknown. */
   variant?: string | null;
 }
 

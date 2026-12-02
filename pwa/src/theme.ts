@@ -7,6 +7,7 @@ const VARS: [keyof Theme, string][] = [
   ["background", "--bg"],
   ["surface", "--surface"],
   ["text", "--text"],
+  ["player", "--player"],
 ];
 
 let brandDisplay = "";
@@ -20,6 +21,9 @@ export function applyTheme(theme: Theme | null | undefined, packBase = ""): void
     if (typeof v === "string" && v) root.style.setProperty(cssVar, v);
     else root.style.removeProperty(cssVar);
   }
+  const r = theme?.radius;
+  if (typeof r === "number" && Number.isFinite(r) && r >= 0 && r <= 40) root.style.setProperty("--radius", `${r}px`);
+  else root.style.removeProperty("--radius");
   if (theme?.font) root.style.setProperty("--font-display", `"${theme.font.replace(/"/g, "")}", var(--font-base)`);
   else if (brandDisplay) root.style.setProperty("--font-display", brandDisplay);
   else root.style.removeProperty("--font-display");

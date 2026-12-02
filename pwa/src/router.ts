@@ -4,7 +4,7 @@ export interface Route {
   name: "home" | "pair" | "settings" | "game" | "notfound";
   gameId?: string;
   tab?: string;
-  /** Third segment, e.g. the character of /games/:id/party/:character. */
+  /** Third segment, e.g. the character of /games/:id/<roster page>/:character. */
   sub?: string;
   params: URLSearchParams;
 }

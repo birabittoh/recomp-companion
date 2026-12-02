@@ -196,7 +196,7 @@ RCOMP_API int rcomp_album_wants_image(const char* key);
    network. RCOMP_ERR_STATE when unpaired. */
 RCOMP_API int rcomp_submit_album_image_rgba(const char* key, const uint8_t* rgba, int w, int h, int stride);
 RCOMP_API int rcomp_set_session_label(const char* label);
-/* Which release of the game this is ("360", "ps3"): [a-z0-9_-], at most 16
+/* Which release of the game this is ("pc", "console"): [a-z0-9_-], at most 16
    chars, NULL or "" clears it. The pack's catalogue entries that carry
    `variants` show only for a matching one. Not the same as the screenshot
    capture variants below. ABI minor 6. */

@@ -44,7 +44,9 @@ login `?name=empty`) to see the "not enough players" state. State is in memory a
 * Default theme: CSS custom properties in `src/styles.css` (dark first, light
   under `prefers-color-scheme`).
 * Opening a game applies `pack.theme` (`primary`, `accent`, `background`,
-  `surface`, `text`, `font`, optional `font_url` for a pack relative font file)
+  `surface`, `text`, `font`, optional `font_url` for a pack relative font file,
+  `player` for the map pin colour and `radius`, the corner radius in px from 0
+  for square corners to 40; pill shapes scale from it)
   as inline custom properties on `<html>` (`src/theme.ts`), and restores the
   default when you leave. A themed game ignores the light variant because the
   pack supplies its own colours. Every other colour is derived with
@@ -188,6 +190,7 @@ optional `icons/` directory.
 | `font_body_family` | body text |
 | `font_css_url` | stylesheet that provides the fonts (the only optional external request) |
 | `community` | `false` hides the "Share my stats anonymously" preference |
+| `corner_radius` | corner radius in px (default 14, 0 for square corners); a pack `theme.radius` wins inside a game |
 
 A branded build derives its base palette from these colours (background,
 accent, text and surface from the background's brightness; primary is

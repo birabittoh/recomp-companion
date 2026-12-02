@@ -22,6 +22,8 @@ export interface Brand {
   font_family?: string;
   /** Body text. */
   font_body_family?: string;
+  /** Corner radius in px, 0 for square corners. */
+  corner_radius?: number;
   /** False hides the community sharing preference, for an instance whose games show no community numbers. */
   community?: boolean;
 }
@@ -76,7 +78,8 @@ export function brandCss(b: Brand): string {
   const text = b.text_color ?? (dark ? "#f3f1ea" : "#1b1d28");
   const surface = b.surface_color ?? (dark ? mix(bg, "#ffffff", 0.08) : mix(bg, "#ffffff", 0.65));
   const onPrimary = lum(primary) > 0.5 ? "#111111" : "#ffffff";
-  return `html[data-branded]{--primary:${primary};--accent:${accent};--bg:${bg};--surface:${surface};--text:${text};--on-primary:${onPrimary};color-scheme:${dark ? "dark" : "light"}}`;
+  const radius = typeof b.corner_radius === "number" && b.corner_radius >= 0 && b.corner_radius <= 40 ? `--radius:${b.corner_radius}px;` : "";
+  return `html[data-branded]{--primary:${primary};--accent:${accent};--bg:${bg};--surface:${surface};--text:${text};--on-primary:${onPrimary};${radius}color-scheme:${dark ? "dark" : "light"}}`;
 }
 
 const ICON_FILES = [

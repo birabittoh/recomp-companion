@@ -32,7 +32,7 @@ export interface Entry {
   /** Stats: false leaves it out of the daily data; `daily_total` shows the running total under the day's change. */
   daily?: boolean;
   daily_total?: boolean;
-  /** Shown only for these game variants ("360", "ps3"); absent means always. */
+  /** Shown only for these game variants ("pc", "console"); absent means always. */
   variants?: string[];
 }
 
@@ -47,7 +47,7 @@ export interface Pack {
   title: string;
   short_title?: string;
   icon?: string;
-  theme?: Record<string, string>;
+  theme?: Record<string, string | number>;
   categories: Entry[];
   milestones: Entry[];
   stats: Entry[];
@@ -55,7 +55,7 @@ export interface Pack {
   maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[]; variants?: string[]; group?: string; markers_src?: string; transform?: { sx: number; ox: number; sz: number; oz: number }; alt?: { group: string; label: string; icon?: string; order?: number } }[];
   /** Pack relative world overview files, one per variant set (spec 4). */
   overview?: { src: string; variants?: string[] }[];
-  /** Variant assumed when a device has not reported one (e.g. "360"). */
+  /** Variant assumed when a device has not reported one (e.g. "pc"). */
   default_variant?: string;
   /** Capture variants the game can produce on request, e.g. ["full", "no_ui"]. */
   screenshot_variants?: (string | { id: string; label?: string })[];

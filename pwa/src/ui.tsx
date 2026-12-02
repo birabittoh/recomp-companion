@@ -17,16 +17,6 @@ export function Bar({ value, max }: { value: number; max: number }) {
   );
 }
 
-/** HP bar as in the game: one red to green gradient over the whole track, the fill only reveals its left part. */
-export function HpBar({ value, max }: { value: number; max: number }) {
-  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
-  return (
-    <div class="bar hp" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}>
-      <i style={{ width: `${pct}%`, backgroundSize: `${pct > 0 ? 10000 / pct : 100}% 100%` }} />
-    </div>
-  );
-}
-
 export function Ring({ percent, label }: { percent: number; label: string }) {
   const r = 62;
   const c = 2 * Math.PI * r;

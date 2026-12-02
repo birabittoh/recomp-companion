@@ -33,7 +33,7 @@ export function ItemIcon({ gameId, icon, keepSpace = false }: { gameId: string; 
   ) : null;
 }
 
-/** Who can use an item; met characters out of the party are dimmed when named one by one. */
+/** Who can use an item; met characters not with the player are dimmed when named one by one. */
 function Owners({ owners, roster, cast }: { owners: string[]; roster: string[]; cast: Cast }) {
   const text = ownersText(owners, roster);
   if (text !== owners.map((n) => pt(n)).join(", ")) return <span class="muted small"> {text}</span>;

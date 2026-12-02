@@ -151,7 +151,7 @@ function KindGlyph({ kind, gameId }: { kind?: AbilityKind; gameId: string }) {
         <path d="M15 3a9 9 0 1 0 6 15A8 8 0 0 1 15 3z" />
       </svg>
     );
-  if (kind?.icon) return <img class="magic-icon" src={packUrl(gameId, kind.icon)} alt={pt(kind.title)} width={24} height={24} loading="lazy" />;
+  if (kind?.icon) return <img class="ability-icon" src={packUrl(gameId, kind.icon)} alt={pt(kind.title)} width={24} height={24} loading="lazy" />;
   return (
     <svg class="glyph" viewBox="0 0 24 24" role="img" aria-label={kind ? pt(kind.title) : ""}>
       <Shape kind={kind} x={12} y={12} r={7} />
@@ -173,7 +173,7 @@ function AbilityRow({ a, kind, gameId, learned, fieldText }: { a: Ability; kind?
       <div class="body">
         <div class="row" style={{ flexWrap: "nowrap" }}>
           {a.icon && !bad ? (
-            <img class="magic-icon" src={packUrl(gameId, a.icon)} alt="" width={28} height={28} loading="lazy" onError={() => setBad(true)} />
+            <img class="ability-icon" src={packUrl(gameId, a.icon)} alt="" width={28} height={28} loading="lazy" onError={() => setBad(true)} />
           ) : (
             <KindGlyph kind={kind} gameId={gameId} />
           )}
