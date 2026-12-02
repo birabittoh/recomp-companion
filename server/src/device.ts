@@ -1,7 +1,7 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { tx } from "./db.js";
 import {
-  type Ctx, type DeviceRow, authDevice, clientIp, defsFor, mergedState, readJson, loadBase, nowS, publicUser, removeDevice, saveBase, type UserRow,
+  type Ctx, type DeviceRow, authDevice, authFailure, clientIp, defsFor, mergedState, readJson, loadBase, nowS, publicUser, removeDevice, saveBase, type UserRow,
 } from "./ctx.js";
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
 import {
@@ -366,13 +366,13 @@ function applyBreakdown(out: StateDoc, id: string, raw: Record<string, unknown>,
 export function registerDevice(app: Hono, c: Ctx): void {
   
   app.post("/api/v1/device/pair/start", async (h) => {
-    if (!c.limiter.allow(`pairstart:${clientIp(c, h)}`, c.cfg.pairStartPerMin)) throw new HttpError(429, "rate_limited");
+    c.limiter.check(`pairstart:${clientIp(c, h)}`, c.cfg.pairStartPerMin);
     const b = await readJson(h);
     if (typeof b.game_id !== "string" || !GAME_RE.test(b.game_id)) throw new HttpError(400, "bad_game_id");
     const t = nowS(c);
     c.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NULL").run(t);
     const pending = (c.db.prepare("SELECT COUNT(*) AS n FROM pairs").get() as { n: number }).n;
-    if (pending >= MAX_PENDING_PAIRS) throw new HttpError(503, "busy");
+    if (pending >= MAX_PENDING_PAIRS) throw new HttpError(503, "busy", 30);
     const secret = randomHex(32);
     let code = "";
     for (let i = 0; i < 5; i++) {
@@ -397,7 +397,7 @@ export function registerDevice(app: Hono, c: Ctx): void {
   });
 
   app.post("/api/v1/device/pair/poll", async (h) => {
-    if (!c.limiter.allow(`pairpoll:${clientIp(c, h)}`, 240)) throw new HttpError(429, "rate_limited");
+    c.limiter.check(`pairpoll:${clientIp(c, h)}`, 240);
     const b = await readJson(h);
     const code = normalizePairCode(b.pair_code);
     if (!code || typeof b.pair_secret !== "string") throw new HttpError(400, "bad_request");
@@ -405,7 +405,7 @@ export function registerDevice(app: Hono, c: Ctx): void {
       | { secret_hash: string; expires_at: number; device_id: string | null }
       | undefined;
     if (!p) return h.json({ ok: true, status: "expired" });
-    if (!safeEqual(sha256Hex(b.pair_secret), p.secret_hash)) throw new HttpError(403, "forbidden");
+    if (!safeEqual(sha256Hex(b.pair_secret), p.secret_hash)) throw authFailure(c, clientIp(c, h), new HttpError(403, "forbidden"));
     if (!p.device_id) {
       if (p.expires_at < nowS(c)) {
         c.db.prepare("DELETE FROM pairs WHERE code = ?").run(code);
@@ -470,17 +470,19 @@ export function registerDevice(app: Hono, c: Ctx): void {
     return h.json({ ok: true, state: { ...rest, ...(location && { location: strip(location) }), ...(session && { session: strip(session) }) } });
   });
 
-  app.post("/api/v1/device/screenshot", async (h) => {
-    const b = await readJson(h);
-    const d = authDevice(c, h, b);
-    return h.json({ ok: true, ...(await storeShot(c, d, b)) });
-  });
-
-  app.post("/api/v1/device/album_image", async (h) => {
-    const b = await readJson(h);
-    const d = authDevice(c, h, b);
-    return h.json({ ok: true, ...(await storeAlbumImage(c, d, b)) });
-  });
+  // Uploads decode a large body and write a blob; only a few run at once.
+  const upload = (store: (c: Ctx, d: DeviceRow, b: Record<string, unknown>) => Promise<object>) => async (h: Context) => {
+    if (!c.uploads.enter()) throw new HttpError(503, "busy", 5);
+    try {
+      const b = await readJson(h);
+      const d = authDevice(c, h, b, false);
+      return h.json({ ok: true, ...(await store(c, d, b)) });
+    } finally {
+      c.uploads.leave();
+    }
+  };
+  app.post("/api/v1/device/screenshot", upload(storeShot));
+  app.post("/api/v1/device/album_image", upload(storeAlbumImage));
 
   app.post("/api/v1/device/unpair", async (h) => {
     const d: DeviceRow = authDevice(c, h, await readJson(h));

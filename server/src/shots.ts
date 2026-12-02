@@ -56,7 +56,7 @@ function uiLayer(c: Ctx, b: Record<string, unknown>, w: number, h: number): Buff
 }
 
 export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>) {
-  if (!c.limiter.allow(`shot:${d.id}`, c.cfg.shotRatePerMin)) throw new HttpError(429, "rate_limited");
+  c.limiter.check(`shot:${d.id}`, c.cfg.shotRatePerMin);
   const kind = b.kind;
   if (kind !== "auto" && kind !== "manual") throw new HttpError(400, "bad_kind");
   if (typeof b.data !== "string" || !b.data) throw new HttpError(400, "bad_request");

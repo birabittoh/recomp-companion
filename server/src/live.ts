@@ -100,8 +100,8 @@ export function registerLive(app: Hono, c: Ctx): void {
   // High rate location stream; the response tells the game whether to keep sending.
   app.post("/api/v1/device/live", async (h: Context) => {
     const b = await readJson(h);
-    const d = authDevice(c, h, b);
-    if (!c.limiter.allow(`live:${d.id}`, 20, 1000)) throw new HttpError(429, "rate_limited");
+    const d = authDevice(c, h, b, false);
+    c.limiter.check(`live:${d.id}`, 20, 1000);
     const loc = parseLocation({ map_id: b.map_id, x: b.x, y: b.y, heading: b.heading, label: b.label, actors: b.actors }, nowS(c));
     // Patch only the location: the device state document can be large.
     c.db.prepare("UPDATE devices SET state = json_set(state, '$.location', json(?)) WHERE id = ?").run(JSON.stringify(loc), d.id);
@@ -118,10 +118,10 @@ export function registerLive(app: Hono, c: Ctx): void {
     if (typeof b.type !== "string" || !ID_RE.test(b.type) || b.type.length > 32) throw new HttpError(400, "bad_type");
     const params = b.params === undefined ? {} : b.params;
     if (!isObj(params) || JSON.stringify(params).length > 1024) throw new HttpError(400, "bad_request");
-    if (!c.limiter.allow(`req:${u.id}`, 30)) throw new HttpError(429, "rate_limited");
+    c.limiter.check(`req:${u.id}`, 30);
     const t = nowS(c);
     const pend = (c.db.prepare("SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND status IN ('pending','sent') AND created_at > ?").get(u.id, t - REQUEST_TTL_S) as { n: number }).n;
-    if (pend >= MAX_PENDING) throw new HttpError(429, "too_many_pending");
+    if (pend >= MAX_PENDING) throw new HttpError(429, "too_many_pending", 5);
     const dev = c.db.prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL").get(u.id, gid);
     if (!dev) throw new HttpError(404, "not_found");
     if (!presence(c, u.id, gid).online) throw new HttpError(409, "offline");

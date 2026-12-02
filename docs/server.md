@@ -55,11 +55,40 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | `RCOMP_S3_CREATE_BUCKET` | `0` | `1` creates the bucket at startup if missing. Otherwise the bucket must exist. |
 | `RCOMP_AGG_MIN_PLAYERS` / `_TTL` / `_DEFAULT_SHARE` | `5` / `3600` / `1` | Aggregate stats privacy threshold, cache lifetime in seconds, default for the per-user `share_stats` setting. |
 | `RCOMP_LOG_LEVEL` | `info` | `silent` disables logging. |
+| `RCOMP_RATE_IP_PER_MIN` | `1200` | Requests per minute per client IP on every route but `/healthz` and `device/live`. |
+| `RCOMP_RATE_DEVICE_PER_MIN` | `120` | Per paired device on `sync`, `ping`, `catalogue`, `state`, `unpair`. |
+| `RCOMP_RATE_USER_PER_MIN` | `600` | Per signed in user on every cookie route. |
+| `RCOMP_RATE_USER_HEAVY_PER_MIN` | `120` | Per user on the routes that rebuild merged state or list blobs: `games`, `games/:id`, `aggregate`, `screenshots`, `timeline`, `days`. |
+| `RCOMP_RATE_LOGIN_PER_MIN` | `20` | Per IP on `GET /auth/*` (Discord login and callback). |
+| `RCOMP_AUTH_FAIL_MAX` / `_WINDOW` | `20` / `600` | Failed credentials an IP may send per window (seconds) before it gets 429: unknown device tokens, forged session cookies, wrong pair secrets, unknown pair codes. |
+| `RCOMP_LIMITER_MAX_KEYS` | `50000` | Keys kept per limiter; the least recently used goes first. |
+| `RCOMP_MAX_INFLIGHT` | `256` | Requests handled at once; more get 503 `busy`. |
+| `RCOMP_MAX_UPLOADS` | `8` | Screenshot and album uploads handled at once; more get 503 `busy`. |
+| `RCOMP_WS_PER_IP` | `16` | Open live sockets per IP. |
+| `RCOMP_HEADERS_TIMEOUT` / `RCOMP_REQUEST_TIMEOUT` | `15` / `30` | Seconds a client gets to send its headers and its whole request. |
+| `RCOMP_ALLOW_HTTP` | `0` | `1` lets a production server start with an `http://` public URL. |
+
+A budget of `0` turns it off. The budgets are token buckets: the full amount is
+available as a burst and refills evenly over the minute. Normal clients stay far
+below them (the game pings every 3 s and syncs every 15 s; the PWA polls every
+3 s). Every 429 carries `Retry-After` in seconds; the client library backs off
+at least 15 s on a failed sync or ping and 60 s on a limited upload, and the
+PWA waits out `Retry-After` before its next call.
+
+Failed credentials are counted per IP, never per account, and a valid
+credential is always accepted, so a stranger cannot lock out a real device.
+
+With `NODE_ENV=production` (the Docker image sets it) the server refuses to
+start when `RCOMP_DEV_LOGIN` is on, `RCOMP_SESSION_SECRET` is set but shorter
+than 32 characters or a placeholder, or `RCOMP_PUBLIC_URL` is not https without
+`RCOMP_ALLOW_HTTP=1`. It logs the effective limits once at startup.
 
 Hard limits that are not configurable: sync body 512 KiB, other JSON bodies
 64 KiB, screenshot body about 4/3 of `RCOMP_SHOT_MAX_BYTES` plus
 `RCOMP_SHOT_MAX_UI_BYTES` (the album picture upload shares the screenshot body cap), 6 screenshot and 12 album picture uploads per
-minute per device, 10 `pair/start` per minute per IP.
+minute per device, 10 `pair/start`, 240 `pair/poll` and 30 pair code lookups
+per minute per IP, 20 `device/live` per second per device, 30 game requests per
+minute per user, 8 live sockets per user and game.
 
 ## Endpoints
 
@@ -94,7 +123,7 @@ Error codes: `bad_request`, `bad_json`, `bad_id`, `unauthorized`, `unpaired`,
 `forbidden`, `game_mismatch`, `not_found`, `expired`, `already_claimed`,
 `too_large`, `too_many`, `quota_exceeded`, `rate_limited`, `bad_image`,
 `bad_dimensions`, `bad_mime`, `bad_kind`, `discord_disabled`,
-`storage_unavailable`.
+`storage_unavailable`, `busy` (503, with `Retry-After`).
 
 Secret milestones and achievements keep their `id` (the PWA keys state by
 it) but lose title and description until done, so pick opaque ids for them in
@@ -272,6 +301,24 @@ Terminate TLS in front, forward to the container, and set
 `RCOMP_PUBLIC_URL=https://companion.example.com` and `RCOMP_TRUST_PROXY=1`. The
 proxy must overwrite (not pass through) `X-Forwarded-For`. CORS is off; the PWA
 is same origin. Cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` under https.
+
+Responses carry a CSP, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
+a `Permissions-Policy` that turns off camera, microphone and geolocation, HSTS
+when the public URL is https, and `Cache-Control: no-store` on `/api` replies
+that set nothing else.
+
+The app's limits live in one process's memory: they reset on restart and do not
+add up across replicas. The proxy should still:
+
+* cap connections and request rate per IP (nginx `limit_conn`, `limit_req`), as
+  a first line that never reaches Node;
+* cap the body size a little above the largest upload (`client_max_body_size
+  1m` is plenty with the default screenshot sizes);
+* time out slow clients (`client_header_timeout`, `client_body_timeout`,
+  `send_timeout`, around 15 to 30 s), and keep `proxy_read_timeout` above
+  `RCOMP_REQUEST_TIMEOUT`;
+* pass WebSocket upgrades on `/api/v1/games/*/live` with a long read timeout
+  (the server pings every 25 s).
 
 ## Backups
 

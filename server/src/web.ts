@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { tx } from "./db.js";
 import {
-  type Ctx, type DeviceRow, SESSION_COOKIE, clearCookie, clientIp, defsFor, endSession, mergedState, nowS,
+  type Ctx, type DeviceRow, SESSION_COOKIE, authFailure, clearCookie, clientIp, heavy, defsFor, endSession, mergedState, nowS,
   publicUser, readJson, readTempCookie, removeDevice, requireUser, setTempCookie, startSession, userByDiscord,
 } from "./ctx.js";
 import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
@@ -161,13 +161,15 @@ export function registerWeb(app: Hono, c: Ctx): void {
   });
 
   const pairRow = (h: Context, raw: unknown) => {
-    if (!c.limiter.allow(`pairlookup:${clientIp(c, h)}`, 30)) throw new HttpError(429, "rate_limited");
+    const ip = clientIp(c, h);
+    c.limiter.check(`pairlookup:${ip}`, 30);
     const code = normalizePairCode(raw);
     if (!code) throw new HttpError(400, "bad_code");
     const p = c.db.prepare("SELECT * FROM pairs WHERE code = ?").get(code) as
       | { code: string; game_id: string; game_version: string; platform: string; device_name: string; expires_at: number; device_id: string | null }
       | undefined;
-    if (!p || p.expires_at < nowS(c)) throw new HttpError(404, "expired");
+    if (!p) throw authFailure(c, ip, new HttpError(404, "expired"));
+    if (p.expires_at < nowS(c)) throw new HttpError(404, "expired");
     return p;
   };
 
@@ -214,6 +216,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/games", async (h) => {
     const u = await user(h);
+    heavy(c, u);
     const rows = c.db
       .prepare(
         `SELECT game_id, MAX(last_seen) AS last_seen FROM devices WHERE user_id = ? AND token_hash IS NOT NULL GROUP BY game_id
@@ -263,6 +266,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/games/:game_id", async (h) => {
     const u = await user(h);
+    heavy(c, u);
     const gid = h.req.param("game_id");
     if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
     const known = c.db
@@ -286,6 +290,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/games/:game_id/aggregate", async (h) => {
     const u = await user(h);
+    heavy(c, u);
     const gid = h.req.param("game_id");
     if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
     const known = c.db.prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL").get(u.id, gid);
@@ -313,6 +318,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/games/:game_id/screenshots", async (h) => {
     const u = await user(h);
+    heavy(c, u);
     const rows = c.db
       .prepare("SELECT * FROM screenshots WHERE user_id = ? AND game_id = ? ORDER BY taken_at DESC, seq DESC")
       .all(u.id, h.req.param("game_id")) as unknown as {

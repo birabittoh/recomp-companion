@@ -33,7 +33,7 @@ export function albumMissing(c: Ctx, userId: string, gameId: string, entries: Al
 }
 
 export async function storeAlbumImage(c: Ctx, d: DeviceRow, b: Record<string, unknown>): Promise<{ id: string; evicted: string[] }> {
-  if (!c.limiter.allow(`album:${d.id}`, c.cfg.albumRatePerMin)) throw new HttpError(429, "rate_limited");
+  c.limiter.check(`album:${d.id}`, c.cfg.albumRatePerMin);
   if (typeof b.key !== "string" || !ID_RE.test(b.key)) throw new HttpError(400, "bad_id");
   if (typeof b.data !== "string" || !b.data) throw new HttpError(400, "bad_request");
   const mime = b.mime;

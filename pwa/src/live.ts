@@ -1,3 +1,5 @@
+import { cooldownMs } from "./api";
+
 // Matches the 3 s fast cadence the server hands the game while someone watches.
 export const LIVE_MS = 3_000;
 export const IDLE_MS = 60_000;
@@ -20,7 +22,7 @@ export function startPolling(fn: () => unknown, interval: () => number, doc: Doc
     try {
       await fn();
     } finally {
-      if (!stopped && visible()) timer = setTimeout(tick, interval());
+      if (!stopped && visible()) timer = setTimeout(tick, Math.max(interval(), cooldownMs()));
     }
   };
   const onVis = () => {

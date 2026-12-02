@@ -8,7 +8,7 @@ import type { Config } from "./config.js";
 import type { BlobStore } from "./blob.js";
 import type { PackRegistry } from "./packs.js";
 import { tx } from "./db.js";
-import { HttpError, RateLimiter, randomB64u, randomHex, sha256Hex } from "./util.js";
+import { type Gate, HttpError, RateLimiter, randomB64u, randomHex, rateLimited, sha256Hex } from "./util.js";
 import { emptyDefs, emptyState, mergeStates, type Defs, type StateDoc } from "./state.js";
 
 export const SESSION_COOKIE = "rcomp_sid";
@@ -22,6 +22,8 @@ export interface Ctx {
   now: () => number; // ms
   fetch: typeof fetch;
   limiter: RateLimiter;
+  /** Screenshot and album uploads being processed. */
+  uploads: Gate;
   secret: string;
   log: (level: "info" | "warn" | "error", msg: string) => void;
   /** user:game -> last time a PWA viewed it (ms); makes devices ping faster. */
@@ -99,24 +101,46 @@ export function userBySid(c: Ctx, sid: string | false | undefined | null): UserR
     : undefined;
 }
 
+/**
+ * Counts a failed credential against the IP and returns the error to throw: the
+ * given one, or a 429 once the IP is over budget. Keyed by IP, never by the
+ * account, so a stranger cannot lock out a real device; valid credentials are
+ * checked first and always pass.
+ */
+export function authFailure(c: Ctx, ip: string, err: HttpError): HttpError {
+  const w = c.limiter.take(`fail:${ip}`, c.cfg.authFailMax, c.cfg.authFailWindowS * 1000);
+  return w ? rateLimited(w) : err;
+}
+
 export async function requireUser(c: Ctx, h: Context): Promise<UserRow> {
-  const u = userBySid(c, await getSignedCookie(h, c.secret, SESSION_COOKIE));
-  if (!u) throw new HttpError(401, "unauthorized");
+  const sid = await getSignedCookie(h, c.secret, SESSION_COOKIE);
+  const u = userBySid(c, sid);
+  // A bad signature is forged or from a rotated secret; an expired session is not an attack.
+  if (!u) throw sid === false ? authFailure(c, clientIp(c, h), new HttpError(401, "unauthorized")) : new HttpError(401, "unauthorized");
+  c.limiter.budget(`user:${u.id}`, c.cfg.rateUserPerMin);
   return u;
 }
 
-/** Client IP; X-Forwarded-For is only believed behind a trusted proxy (last hop wins). */
-export function clientIp(c: Ctx, h: Context): string {
-  if (c.cfg.trustProxy) {
-    const xff = h.req.header("x-forwarded-for");
+/** Extra budget for the routes that rebuild merged state or list blobs. */
+export const heavy = (c: Ctx, u: UserRow): void => c.limiter.budget(`heavy:${u.id}`, c.cfg.rateUserHeavyPerMin);
+
+/** X-Forwarded-For is only believed behind a trusted proxy (last hop wins). */
+export function ipOf(cfg: Config, xff: string | undefined, remote: string | undefined): string {
+  if (cfg.trustProxy) {
     const last = xff?.split(",").pop()?.trim();
     if (last) return last;
   }
+  return remote || "unknown";
+}
+
+export function clientIp(c: Ctx, h: Context): string {
+  let remote: string | undefined;
   try {
-    return getConnInfo(h).remote.address ?? "unknown";
+    remote = getConnInfo(h).remote.address;
   } catch {
-    return "unknown";
+    /* no socket (tests) */
   }
+  return ipOf(c.cfg, h.req.header("x-forwarded-for"), remote);
 }
 
 export async function readJson(h: Context): Promise<Record<string, unknown>> {
@@ -132,13 +156,15 @@ export async function readJson(h: Context): Promise<Record<string, unknown>> {
   return v as Record<string, unknown>;
 }
 
-export function authDevice(c: Ctx, h: Context, body: Record<string, unknown>): DeviceRow {
+/** `metered` false for routes with their own per device limit. */
+export function authDevice(c: Ctx, h: Context, body: Record<string, unknown>, metered = true): DeviceRow {
   let tok: unknown = body.device_token;
   const ah = h.req.header("authorization");
   if (typeof tok !== "string" && ah && /^Bearer /i.test(ah)) tok = ah.slice(7).trim();
-  if (typeof tok !== "string" || !tok) throw new HttpError(401, "unauthorized");
+  if (typeof tok !== "string" || !tok) throw authFailure(c, clientIp(c, h), new HttpError(401, "unauthorized"));
   const d = c.db.prepare("SELECT * FROM devices WHERE token_hash = ?").get(sha256Hex(tok)) as DeviceRow | undefined;
-  if (!d) throw new HttpError(401, "unpaired");
+  if (!d) throw authFailure(c, clientIp(c, h), new HttpError(401, "unpaired"));
+  if (metered) c.limiter.budget(`dev:${d.id}`, c.cfg.rateDevicePerMin);
   c.db.prepare("UPDATE devices SET last_seen = ? WHERE id = ?").run(nowS(c), d.id);
   return d;
 }

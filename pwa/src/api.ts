@@ -18,7 +18,13 @@ export class ApiError extends Error {
 /** True when the request never reached the server (offline, DNS, CORS). */
 export const isNetworkError = (e: unknown) => !(e instanceof ApiError);
 
+// After a 429 every call waits out the server's Retry-After instead of retrying hot.
+let coolUntil = 0;
+/** Ms left before the server accepts calls again after a 429; 0 when it does. */
+export const cooldownMs = (now = Date.now()) => Math.max(0, coolUntil - now);
+
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (cooldownMs()) throw new ApiError(429, "rate_limited");
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -30,6 +36,10 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
     json = await res.json();
   } catch {
     /* empty body */
+  }
+  if (res.status === 429) {
+    const s = Number(res.headers.get("retry-after"));
+    coolUntil = Date.now() + 1000 * (Number.isFinite(s) && s > 0 ? Math.min(s, 300) : 10);
   }
   if (!res.ok || (json && json.ok === false)) {
     throw new ApiError(res.status, (json && json.error) || `http_${res.status}`);

@@ -37,6 +37,23 @@ export interface Config {
   s3AccessKey: string;
   s3SecretKey: string;
   logLevel: string;
+  /** Requests per minute (token buckets); 0 disables a budget. */
+  rateIpPerMin: number;
+  rateDevicePerMin: number;
+  rateUserPerMin: number;
+  rateUserHeavyPerMin: number;
+  rateLoginPerMin: number;
+  /** Failed credentials an IP may send per authFailWindowS before it gets 429s. */
+  authFailMax: number;
+  authFailWindowS: number;
+  limiterMaxKeys: number;
+  maxInflight: number;
+  maxUploads: number;
+  wsPerIp: number;
+  headersTimeoutS: number;
+  requestTimeoutS: number;
+  production: boolean;
+  allowHttp: boolean;
 }
 
 const num = (v: string | undefined, d: number): number => {
@@ -90,5 +107,42 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     s3AccessKey: env.RCOMP_S3_ACCESS_KEY ?? "",
     s3SecretKey: env.RCOMP_S3_SECRET_KEY ?? "",
     logLevel: env.RCOMP_LOG_LEVEL || "info",
+    // The game pings every 3 s and syncs every 15 s; the PWA polls every 3 s. These leave wide margins.
+    rateIpPerMin: num(env.RCOMP_RATE_IP_PER_MIN, 1200),
+    rateDevicePerMin: num(env.RCOMP_RATE_DEVICE_PER_MIN, 120),
+    rateUserPerMin: num(env.RCOMP_RATE_USER_PER_MIN, 600),
+    rateUserHeavyPerMin: num(env.RCOMP_RATE_USER_HEAVY_PER_MIN, 120),
+    rateLoginPerMin: num(env.RCOMP_RATE_LOGIN_PER_MIN, 20),
+    authFailMax: num(env.RCOMP_AUTH_FAIL_MAX, 20),
+    authFailWindowS: Math.max(1, num(env.RCOMP_AUTH_FAIL_WINDOW, 600)),
+    limiterMaxKeys: Math.max(100, num(env.RCOMP_LIMITER_MAX_KEYS, 50_000)),
+    maxInflight: num(env.RCOMP_MAX_INFLIGHT, 256),
+    maxUploads: num(env.RCOMP_MAX_UPLOADS, 8),
+    wsPerIp: num(env.RCOMP_WS_PER_IP, 16),
+    headersTimeoutS: Math.max(1, num(env.RCOMP_HEADERS_TIMEOUT, 15)),
+    requestTimeoutS: Math.max(1, num(env.RCOMP_REQUEST_TIMEOUT, 30)),
+    production: env.NODE_ENV === "production",
+    allowHttp: flag(env.RCOMP_ALLOW_HTTP),
   };
+}
+
+/** Settings that must not reach the public internet; returns one message per problem. */
+export function productionProblems(cfg: Config): string[] {
+  if (!cfg.production) return [];
+  const out: string[] = [];
+  if (cfg.devLogin) out.push("RCOMP_DEV_LOGIN is on");
+  // Empty is fine: a random secret is generated and kept in the data dir.
+  if (cfg.sessionSecret && (cfg.sessionSecret.length < 32 || /^(change.?me|secret|test.?secret|dev)$/i.test(cfg.sessionSecret)))
+    out.push("RCOMP_SESSION_SECRET is shorter than 32 characters or a placeholder");
+  if (!cfg.publicUrl.startsWith("https://") && !cfg.allowHttp) out.push("RCOMP_PUBLIC_URL is not https (set RCOMP_ALLOW_HTTP=1 to allow)");
+  return out;
+}
+
+export function describeLimits(cfg: Config): string {
+  return [
+    `per IP ${cfg.rateIpPerMin}/min`, `device ${cfg.rateDevicePerMin}/min`, `user ${cfg.rateUserPerMin}/min (heavy ${cfg.rateUserHeavyPerMin})`,
+    `login ${cfg.rateLoginPerMin}/min`, `auth failures ${cfg.authFailMax}/${cfg.authFailWindowS}s`, `in flight ${cfg.maxInflight}`,
+    `uploads ${cfg.maxUploads}`, `sockets per IP ${cfg.wsPerIp}`, `timeouts ${cfg.headersTimeoutS}s/${cfg.requestTimeoutS}s`,
+    `trust proxy ${cfg.trustProxy ? "on" : "off"}`,
+  ].join(", ");
 }

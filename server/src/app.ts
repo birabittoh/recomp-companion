@@ -11,8 +11,8 @@ import { loadConfig } from "./config.js";
 import { openDb } from "./db.js";
 import { type BlobStore, blobImgOrigins, createBlobStore } from "./blob.js";
 import { PackRegistry } from "./packs.js";
-import { type Ctx, resolveSecret } from "./ctx.js";
-import { HttpError, RateLimiter } from "./util.js";
+import { type Ctx, clientIp, resolveSecret } from "./ctx.js";
+import { Gate, HttpError, RateLimiter } from "./util.js";
 import { registerDevice } from "./device.js";
 import { registerWeb } from "./web.js";
 import { registerLive } from "./live.js";
@@ -32,7 +32,7 @@ export interface Built {
   close: () => void;
 }
 
-const fail = (h: Context, status: 400 | 403 | 404 | 413 | 500 | 502, error: string) => h.json({ ok: false, error }, status);
+const fail = (h: Context, status: 400 | 403 | 404 | 413 | 500 | 502 | 503, error: string) => h.json({ ok: false, error }, status);
 
 export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built {
   const app = new Hono();
@@ -48,7 +48,8 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
     packs: new PackRegistry(cfg.packsDir, log),
     now,
     fetch: deps.fetch ?? fetch,
-    limiter: new RateLimiter(now),
+    limiter: new RateLimiter(now, cfg.limiterMaxKeys),
+    uploads: new Gate(cfg.maxUploads),
     secret: resolveSecret(cfg),
     log,
     watch: new Map(),
@@ -91,6 +92,26 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   app.use("/api/*", async (h, next) => {
     await next();
     if (!h.res.headers.has("cache-control")) h.res.headers.set("cache-control", "no-store");
+  });
+
+  // Cheap per process guards before any parsing: requests in flight, then a budget per IP.
+  // The live stream runs at up to 10 Hz with its own per device limit, so it is left out.
+  const inflight = new Gate(cfg.maxInflight);
+  app.use("*", async (h, next) => {
+    const p = h.req.path;
+    if (p === "/healthz") return next();
+    if (!inflight.enter()) {
+      h.header("retry-after", "5");
+      return fail(h, 503, "busy");
+    }
+    try {
+      const ip = clientIp(ctx, h);
+      if (p !== "/api/v1/device/live") ctx.limiter.budget(`ip:${ip}`, cfg.rateIpPerMin);
+      if (p.startsWith("/auth/") && h.req.method === "GET") ctx.limiter.budget(`login:${ip}`, cfg.rateLoginPerMin);
+      await next();
+    } finally {
+      inflight.leave();
+    }
   });
 
   // Body caps by route; the device clients can send far more than the browser does.
@@ -147,7 +168,10 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
 
   app.notFound((h) => fail(h, 404, "not_found"));
   app.onError((err, h) => {
-    if (err instanceof HttpError) return h.json({ ok: false, error: err.code }, err.status as 400);
+    if (err instanceof HttpError) {
+      if (err.retryAfter) h.header("retry-after", String(err.retryAfter));
+      return h.json({ ok: false, error: err.code }, err.status as 400);
+    }
     if ("getResponse" in err && typeof err.getResponse === "function") return (err as { getResponse(): Response }).getResponse();
     log("error", err.stack ?? String(err));
     return fail(h, 500, "internal");

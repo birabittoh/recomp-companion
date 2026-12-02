@@ -1,5 +1,5 @@
 import type { Context, Hono } from "hono";
-import { type Ctx, type DeviceRow, defsFor, mergedState, nowS, requireUser } from "./ctx.js";
+import { type Ctx, type DeviceRow, defsFor, heavy, mergedState, nowS, requireUser } from "./ctx.js";
 import { GAME_RE, HttpError } from "./util.js";
 import { mergeCatalogue, redact, splitKey, type StateDoc } from "./state.js";
 import { settingsFor } from "./aggregate.js";
@@ -215,6 +215,7 @@ function tierOf(tiers: number[], value: number): { prev: number | null; next: nu
 export function registerHistory(app: Hono, c: Ctx): void {
   const known = async (h: Context) => {
     const u = await requireUser(c, h);
+    heavy(c, u);
     const gid = h.req.param("game_id") ?? "";
     if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
     const ok = c.db
