@@ -26,7 +26,7 @@ test("screenshot validation", async () => {
   assert.match(ok.json.id, /^s_/);
   assert.deepEqual(ok.json.evicted, []);
   assert.equal(blobFiles(t).length, 1);
-  assert.match(blobFiles(t)[0], /shots\/u_[0-9a-f]+\/example\/[^/]+\.jpg$/);
+  assert.match(blobFiles(t)[0].replaceAll(path.sep, "/"), /shots\/u_[0-9a-f]+\/example\/[^/]+\.jpg$/);
 
   assert.equal((await upload(t, token, {}, Buffer.from("not an image at all, definitely"))).status, 400);
   assert.equal((await upload(t, token, { width: 65 })).status, 400);
