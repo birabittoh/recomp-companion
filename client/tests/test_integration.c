@@ -406,12 +406,19 @@ int main(void) {
 
   /* screenshot: request, host polls, submits, worker uploads */
   CHECK(rcomp_request_screenshot(RCOMP_SHOT_AUTO, "achievement:12", "Unlocked: Prelude") == RCOMP_OK);
-  CHECK(rcomp_request_screenshot(RCOMP_SHOT_AUTO, "x", "y") == RCOMP_ERR_RATE);
-  int kind = -1;
-  char trig[64], cap[64];
+  /* Auto shots have no gap, so a second one queues behind the first. */
+  CHECK(rcomp_request_screenshot(RCOMP_SHOT_AUTO, "x", "y") == RCOMP_OK);
+  int kind = -1, kind2 = -1;
+  char trig[64], cap[64], trig2[64], cap2[64];
   CHECK(rcomp_poll_capture_request(&kind, trig, sizeof(trig), cap, sizeof(cap)) == 1);
   CHECK(kind == RCOMP_SHOT_AUTO && strcmp(trig, "achievement:12") == 0 && strcmp(cap, "Unlocked: Prelude") == 0);
-  CHECK(rcomp_poll_capture_request(&kind, trig, sizeof(trig), cap, sizeof(cap)) == 0);
+  CHECK(rcomp_poll_capture_request(&kind2, trig2, sizeof(trig2), cap2, sizeof(cap2)) == 1);
+  CHECK(kind2 == RCOMP_SHOT_AUTO && strcmp(trig2, "x") == 0);
+  CHECK(rcomp_poll_capture_request(&kind2, trig2, sizeof(trig2), cap2, sizeof(cap2)) == 0);
+  /* Manual shots keep their gap. */
+  CHECK(rcomp_request_screenshot(RCOMP_SHOT_MANUAL, "", "m") == RCOMP_OK);
+  CHECK(rcomp_request_screenshot(RCOMP_SHOT_MANUAL, "", "m") == RCOMP_ERR_RATE);
+  CHECK(rcomp_poll_capture_request(&kind2, trig2, sizeof(trig2), cap2, sizeof(cap2)) == 1 && kind2 == RCOMP_SHOT_MANUAL);
   const int W = 1280, H = 720;
   uint8_t* img = (uint8_t*)malloc((size_t)W * H * 4);
   for (int y = 0; y < H; y++)
@@ -658,7 +665,7 @@ int main(void) {
     /* a held catalogue is not needed for versions to be tracked: nothing fetched yet */
     set_fake_cat("aaaaaaaaaaaaaaaa");
     int from = rec_now();
-    CHECK(rcomp_set_stat_breakdown("area_time", "encore/forte_village", 12.5) == RCOMP_OK);
+    CHECK(rcomp_set_stat_breakdown("area_time", "replay/harbor", 12.5) == RCOMP_OK);
     CHECK(rcomp_set_stat_breakdown("area_time", "forte_village", 3) == RCOMP_OK);
     CHECK(rcomp_set_stat_i64("area_time", 1) == RCOMP_ERR_ARG);
     int r1 = wait_rec("/api/v1/device/sync", "\"area_time\"", from, 8000);
@@ -666,7 +673,7 @@ int main(void) {
     if (r1 >= 0) {
       rj* sj = parse_rec(r1);
       const rj* bd = rj_get(rj_get(rj_get(sj, "state"), "stats"), "area_time");
-      CHECK(bd && bd->t == RJ_OBJ && bd->n == 2 && rj_num(bd, "encore/forte_village", 0) == 12.5);
+      CHECK(bd && bd->t == RJ_OBJ && bd->n == 2 && rj_num(bd, "replay/harbor", 0) == 12.5);
       CHECK(rj_get(sj, "tz_offset_min") != NULL && rj_int(sj, "tz_offset_min", 9999) >= -1440 &&
             rj_int(sj, "tz_offset_min", 9999) <= 1440);
       rj_free(sj);
