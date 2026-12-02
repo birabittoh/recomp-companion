@@ -56,3 +56,13 @@ test("opted-out players are excluded and unauthenticated access is refused", asy
   assert.equal((await t.call("GET", "/api/v1/games/example/aggregate")).status, 401);
   t.close();
 });
+
+test("a pack can turn community numbers off", async () => {
+  const t = mk({ RCOMP_AGG_MIN_PLAYERS: "2" });
+  const a = await player(t, "a", { milestones: { cave: { done: true } } });
+  await player(t, "b", { milestones: { cave: { done: true } } });
+  t.ctx.packs.get("example")!.community = false;
+  assert.deepEqual((await t.call("GET", "/api/v1/games/example/aggregate", { cookie: a })).json, { ok: true, available: false, disabled: true });
+  assert.equal((await t.call("GET", "/api/v1/games/example", { cookie: a })).json.pack.community, false);
+  t.close();
+});

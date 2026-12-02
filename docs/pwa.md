@@ -17,7 +17,7 @@ npm run build        # tsc --noEmit, then vite build into pwa/dist
 ```
 
 The server serves `pwa/dist` same-origin. Routing uses real paths (`/`,
-`/games/:id` (home), `/games/:id/<view>` (`/games/:id/party/<character>` is a character page; `overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `party`, `challenges`, `equipment`, `album`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
+`/games/:id` (home), `/games/:id/<view>` (`/games/:id/party/<character>` is a character page; `overview`, `timeline`, `goals`, `stats`, `trophies`, `photos`, `map`, `community`, `party`, `challenges`, `equipment`, `album`; the older `milestones`, `achievements`, `shots`, `maps` still work), `/pair`, `/settings`), so the server must answer unknown
 non-API paths with `index.html` (the PWA's `/pair?code=` link depends on it).
 
 ## Screenshot harness
@@ -73,12 +73,12 @@ square framed `tiles`. Every field is optional:
 | `logo` | the title in the display font |
 | `tile_frame.<style>` | a CSS drawn frame (gold border, inner shadow, corner ornaments), parchment for `light`, dark for `dark` |
 | tile `icon` | built-in SVG icon for the view |
-| `tiles` | defaults from the views that have data (overview, goals, stats, trophies if any, photos, map if any, settings) |
+| `tiles` | defaults from the views that have data (overview, goals, stats, trophies if any, photos, map if any, community, settings) |
 
 Frame images are painted with `border-image` (slice 64, filled centre, corner
 width `--corner` in `styles.css`), so a full tile image or a frame with a
 transparent centre both work. Tile `view` values: `overview`, `goals`, `stats`,
-`trophies`, `photos`, `map`, `party`, `timeline`, `settings`; `goals` accepts
+`trophies`, `photos`, `map`, `community`, `party`, `timeline`, `settings`; `goals` accepts
 `params.category`. The header has a "Games" button (hidden for single game
 brands) and a kebab menu (settings, devices, log out). Each view shows a back
 arrow to the home. The server rewrites `home` paths to absolute `/packs/<id>/`
@@ -143,6 +143,18 @@ Nothing blocks the context menu, so long press works as well.
   may be same-origin `/api/v1/screenshots/:id/raw` (cookie auth); the service
   worker never handles `/api/*`.
 
+## Community numbers
+
+`GET /api/v1/games/:id/aggregate` is fetched once per game view, the first time
+the Goals, Trophies or Stats tab is opened, and cached client side for an hour
+(stale copy used offline). It adds "37% of players" lines, a "Rare" badge under
+10%, a you-versus-community bar per stat (band is p25 to p75, tick is the
+median), and a community totals card from `sum` on Stats. Below the server's
+privacy threshold the tabs show "Not enough players yet". The opt out toggle
+("Share my stats anonymously") is in settings (`share_stats`). A pack with
+`"community": false` gets none of this: no tile, no fetch, no lines; a brand
+with `"community": false` also hides the opt out toggle.
+
 ## Spoilers
 
 The setting lives on the server (`GET/PATCH /api/v1/me`). The toggle is an eye
@@ -171,6 +183,7 @@ optional `icons/` directory.
 | `font_family` | headings (a pack `theme.font` wins inside a game) |
 | `font_body_family` | body text |
 | `font_css_url` | stylesheet that provides the fonts (the only optional external request) |
+| `community` | `false` hides the "Share my stats anonymously" preference |
 
 A branded build derives its base palette from these colours (background,
 accent, text and surface from the background's brightness; primary is
@@ -219,7 +232,7 @@ A link may carry `at=<x>,<y>` (pack pixels, parsed by `parseAt` in
 marker within 2 px, when there is one. The equipment list uses it, since a
 marker there has no `focus` id.
 
-Alternates (`alt` in spec.md ง4, `src/alts.ts`): the picker, chips and sheet show one
+Alternates (`alt` in spec.md ยง4, `src/alts.ts`): the picker, chips and sheet show one
 row per `alt.group`, opening the member the viewer is on, else the player's, else the
 last one chosen this session, else the lowest `order`. A map with alternates shows a
 segmented switch (icon and label) at the top left; tapping a member opens it

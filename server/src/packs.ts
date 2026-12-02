@@ -73,6 +73,8 @@ export interface Pack {
   play_time_stat?: string;
   /** Icons of the stats page Collection rows the app computes itself (session_rewards, equipment_found). */
   collection?: Record<string, string>;
+  /** False turns off community numbers for this game. */
+  community?: boolean;
   /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
   catalogue_version: string;
 }
@@ -323,6 +325,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
 /** Breakdown, tier, label and flag checks (§8.1, §8.2). */
 function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
   if (raw.authoritative !== undefined && typeof raw.authoritative !== "boolean") errors.push("authoritative must be a boolean");
+  if (raw.community !== undefined && typeof raw.community !== "boolean") errors.push("community must be a boolean");
   if (raw.collection !== undefined && (!isObj(raw.collection) || Object.values(raw.collection).some((v) => !safeRel(v)))) errors.push("bad collection");
   if (raw.play_time_stat !== undefined && (typeof raw.play_time_stat !== "string" || !ID_RE.test(raw.play_time_stat))) errors.push("bad play_time_stat");
   let tables: Record<string, unknown> = {};

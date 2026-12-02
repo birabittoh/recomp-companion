@@ -221,6 +221,8 @@ snapshot callbacks.
 achievements: {id: percent unlocked}, stats: {id: {p25, median, p75, mean, sum, n}}}`.
 Stats are computed per stat id whatever the unit, so timers (seconds) and
 counters (count) both get a distribution, a mean and a community total.
+A pack with `"community": false` turns this off for its game: the endpoint
+answers `{ok, available: false, disabled: true}` without computing anything.
 
 It is deliberately cheap and conservative:
 

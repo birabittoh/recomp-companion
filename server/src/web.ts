@@ -262,7 +262,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({
       ok: true,
       pack: pack
-        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, ...(pack.collection ? { collection: pack.collection } : {}), icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, maps: mapsForVariant(pack.maps, effectiveVariant(pack, state.session?.variant)), overview: overviewForVariant(pack.overview, effectiveVariant(pack, state.session?.variant)), home: projectHomeFor(pack.home, gid, effectiveVariant(pack, state.session?.variant)), challenges: challengesForVariant(pack.challenges, effectiveVariant(pack, state.session?.variant)), equipment: equipmentForVariant(pack.equipment, effectiveVariant(pack, state.session?.variant)), party: partyForVariant(pack.party, effectiveVariant(pack, state.session?.variant)), album: albumOut(gid, pack.album), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)), strings: stringsInfo(gid) }
+        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, ...(pack.collection ? { collection: pack.collection } : {}), ...(pack.community === false ? { community: false } : {}), icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, maps: mapsForVariant(pack.maps, effectiveVariant(pack, state.session?.variant)), overview: overviewForVariant(pack.overview, effectiveVariant(pack, state.session?.variant)), home: projectHomeFor(pack.home, gid, effectiveVariant(pack, state.session?.variant)), challenges: challengesForVariant(pack.challenges, effectiveVariant(pack, state.session?.variant)), equipment: equipmentForVariant(pack.equipment, effectiveVariant(pack, state.session?.variant)), party: partyForVariant(pack.party, effectiveVariant(pack, state.session?.variant)), album: albumOut(gid, pack.album), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)), strings: stringsInfo(gid) }
         : null,
       catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
       state: withAlbumImages(c, u.id, gid, publicState(state)),
@@ -280,6 +280,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     if (!known) throw new HttpError(404, "not_found");
     const q = h.req.query("spoilers");
     const spoilers = q === undefined ? settingsOf(u.id).spoilers : q === "1" || q === "true";
+    if (c.packs.get(gid)?.community === false) return h.json({ ok: true, available: false, disabled: true });
     const agg = await aggregateFor(c, gid);
     const mine = mergedState(c, u.id, gid);
     const cat = mergeCatalogue(c.packs.get(gid), defsFor(c, u.id, gid));

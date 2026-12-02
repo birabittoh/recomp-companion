@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, api, isNetworkError } from "../api";
 import { cacheGet, cacheSet } from "../cache";
+import { loadAggregate } from "../community";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import { t, useLang } from "../i18n";
 import { openLive } from "../livesock";
 import { cachedPackStrings, loadPackStrings, localizeGame, setPackStrings } from "../packstrings";
 import type { PackStrings } from "../packstrings";
 import { applyTheme } from "../theme";
-import type { GameData, Location, User } from "../types";
+import type { Aggregate, GameData, Location, User } from "../types";
 import { applyVariant } from "../variant";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
 import { LEGACY_ROUTE, ROUTES, routeTitle } from "../home";
 import { AchievementsTab } from "./achievements";
 import { ChallengesView } from "./challenges";
 import { EquipmentView } from "./equipment";
+import { CommunityView } from "./community";
 import { GameHome } from "./gamehome";
 import { MapsTab } from "./maps";
 import { MilestonesTab } from "./milestones";
@@ -62,6 +64,20 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   const onlineRef = useRef(false);
   const sockLoc = useRef<{ gameId: string; loc: Location } | null>(null);
   const route = LEGACY_ROUTE[tab ?? ""] ?? tab ?? "";
+  const [agg, setAgg] = useState<Aggregate | null>(null);
+  // A pack can turn community numbers off for its game.
+  const wantsAgg = !!raw && raw.pack?.community !== false && ["goals", "trophies", "stats", "community"].includes(route);
+  // Community numbers are fetched once per game view, when a tab first needs them.
+  useEffect(() => {
+    setAgg(null);
+  }, [gameId, spoilers]);
+  useEffect(() => {
+    if (wantsAgg && !agg) {
+      let live = true;
+      loadAggregate(gameId).then((a) => live && a && setAgg(a));
+      return () => void (live = false);
+    }
+  }, [wantsAgg, gameId, spoilers, agg]);
 
   const load = useCallback(async () => {
     try {
@@ -109,7 +125,8 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
 
   const view =
     ROUTES.has(route) && !(route === "map" && data && !pack?.maps?.length) && !(route === "challenges" && data && !pack?.challenges?.entries.length) &&
-    !(route === "equipment" && data && !pack?.equipment?.entries.length) && !(route === "album" && data && !hasAlbum(data))
+    !(route === "equipment" && data && !pack?.equipment?.entries.length) && !(route === "album" && data && !hasAlbum(data)) &&
+    !(route === "community" && data && pack?.community === false)
       ? route
       : undefined;
   const base = `/games/${encodeURIComponent(gameId)}`;
@@ -175,15 +192,16 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
         <>
           {view === "overview" && <Overview data={data} gameId={gameId} />}
           {view === "goals" && (
-            <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} category={params.get("category")} focus={params.get("focus")} />
+            <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} agg={agg} category={params.get("category")} focus={params.get("focus")} />
           )}
-          {view === "stats" && <StatsTab data={data} gameId={gameId} spoilers={spoilers} />}
-          {view === "trophies" && <AchievementsTab data={data} gameId={gameId} />}
+          {view === "stats" && <StatsTab data={data} gameId={gameId} spoilers={spoilers} agg={agg} />}
+          {view === "trophies" && <AchievementsTab data={data} gameId={gameId} agg={agg} />}
           {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} online={onlineRef.current} />}
           {view === "photos" && <ShotsTab data={data} gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
           {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} online={pres ? pres.online : true} />}
           {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} spoilers={spoilers} /> : <PartyView data={data} gameId={gameId} spoilers={spoilers} />)}
           {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} />}
+          {view === "community" && <CommunityView data={data} agg={agg} />}
           {view === "album" && <AlbumView data={data} gameId={gameId} />}
           {view === "equipment" && <EquipmentView data={data} gameId={gameId} spoilers={spoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}
         </>

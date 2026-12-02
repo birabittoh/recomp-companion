@@ -357,7 +357,7 @@ day and by night, with the same walk mesh): `{ "group": "tnt04", "label": "Night
 "icon": "moon", "order": 2 }`. Maps whose `alt.group` is equal (after variant
 filtering) are the same place. `group` is an id (`[A-Za-z0-9_-]{1,64}`); `label` is the
 switch text (up to 40 characters), translated by exact English text like marker
-titles (ง4.2 `text`); `icon` is optional, a built-in name (`sun`, `moon`, `sunset`) or a
+titles (ยง4.2 `text`); `icon` is optional, a built-in name (`sun`, `moon`, `sunset`) or a
 pack relative image; `order` sorts the switch ascending, ties by map id. Each member keeps its own
 image, `transform` and markers. The PWA lists one picker row per group and
 offers a switch between the members on the map; the validator rejects a bad
@@ -856,7 +856,7 @@ A stat may carry `icon`, a pack relative image shown beside its title on the sta
   Encore, like childhood vs adulthood); `groups` titles them.
 * `tiers` are ascending thresholds; the PWA shows progress to the next one
   ("to the next medal").
-* `character` names the party character (ง4.5) a stat is about; with spoilers
+* `character` names the party character (ยง4.5) a stat is about; with spoilers
   off the PWA hides it until that character is met, and greys it while they are
   out of the party.
 * In a delta sync a breakdown stat carries only the changed keys.

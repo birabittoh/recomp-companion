@@ -6,6 +6,7 @@ export interface PublicBrand {
   landing: { title?: string; tagline?: string; body?: string; login_label?: string };
   font_family?: string;
   font_body_family?: string;
+  community?: boolean;
 }
 
 declare const __BRAND__: PublicBrand | undefined;

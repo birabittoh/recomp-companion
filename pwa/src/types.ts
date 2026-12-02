@@ -358,6 +358,8 @@ export interface Pack {
   screenshot_variants?: (string | { id: string; label?: string })[];
   /** Language to the versioned URL of the pack's translations (spec 4.2). */
   strings?: Record<string, string>;
+  /** False: the game shows no community numbers. */
+  community?: boolean;
 }
 
 export interface Catalogue {
@@ -501,6 +503,25 @@ export interface AppConfig {
   discord_enabled: boolean;
   dev_login: boolean;
   public_url?: string;
+}
+
+export interface StatDist {
+  p25: number;
+  median: number;
+  p75: number;
+  mean: number;
+  sum: number;
+  n: number;
+}
+
+export interface Aggregate {
+  available: boolean;
+  players?: number;
+  computed_at?: number;
+  min_players?: number;
+  milestones?: Record<string, number>;
+  achievements?: Record<string, number>;
+  stats?: Record<string, StatDist>;
 }
 
 export interface Day {

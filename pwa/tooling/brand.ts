@@ -22,6 +22,8 @@ export interface Brand {
   font_family?: string;
   /** Body text. */
   font_body_family?: string;
+  /** False hides the community sharing preference, for an instance whose games show no community numbers. */
+  community?: boolean;
 }
 
 export const DEFAULT_BRAND: Brand = {

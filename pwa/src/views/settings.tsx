@@ -64,6 +64,12 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
         <span class="grow"><b>{t("Show spoilers")}</b><span class="muted small desc">{t("Reveal secret milestones and achievements before you earn them.")}</span></span>
         <span class="switch"><input type="checkbox" role="switch" checked={!!user.settings?.spoilers} onChange={(e) => onSetting({ spoilers: (e.target as HTMLInputElement).checked })} /></span>
       </label>
+      {brand.community !== false && (
+        <label class="card pref" style={{ cursor: "pointer" }}>
+          <span class="grow"><b>{t("Share my stats anonymously")}</b><span class="muted small desc">{t("Include your progress in community numbers. Nobody sees who you are.")}</span></span>
+          <span class="switch"><input type="checkbox" role="switch" checked={user.settings?.share_stats !== false} onChange={(e) => onSetting({ share_stats: (e.target as HTMLInputElement).checked })} /></span>
+        </label>
+      )}
 
       <h2 class="section-title" id="devices">{t("Paired devices")}</h2>
       {devices === null ? (
