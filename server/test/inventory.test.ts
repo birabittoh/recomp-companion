@@ -85,11 +85,14 @@ test("the device state fetch carries the inventory", async () => {
   t.close();
 });
 
-const EQ = {
-  title: "Equipment",
+const ITEMS = {
+  id: "gear",
+  type: "items",
+  title: "Gear",
   groups: [{ id: "weapon", title: "Weapons" }],
+  kinds: { chest: "Chest" },
   entries: [
-    { id: "1", title: "Knife", group: "weapon", owners: ["A"], sources: [
+    { id: "1", title: "Knife", group: "weapon", owners: ["A"], variant_owners: { b: ["A", "Z"] }, sources: [
       { kind: "chest", title: "C", flag: 5, markers: [{ map_id: "m1", x: 1, y: 2 }, { map_id: "m1", x: 3, y: 4, variants: ["b"] }] },
       { kind: "shop", title: "S", variants: ["b"] },
     ] },
@@ -97,84 +100,88 @@ const EQ = {
   ],
 };
 
-test("equipment is validated and filtered by variant", async () => {
-  const base = { schema: 1, id: "epack", title: "E", default_variant: "a", authoritative: true, maps: [{ id: "m1", image: "a.webp" }], equipment: EQ };
-  assert.deepEqual(validatePack(base, "epack").errors, []);
-  const bad = validatePack({ ...base, equipment: { groups: [{ id: "w", title: "W" }], entries: [{ id: "x", title: "X", group: "nope", sources: [{ kind: "chest" }] }] } }, "epack").errors;
-  assert.ok(bad.some((e) => e.includes("unknown group")));
-  assert.ok(bad.some((e) => e.includes("title required")));
-  assert.ok(validatePack({ ...base, home: {}, equipment: { groups: [], entries: [{ id: "x", title: "X", group: "g" }, { id: "x", title: "X", group: "g" }] } }, "epack").errors.some((e) => e.includes("duplicate")));
-
-  const t = mk();
-  const dir = path.join(t.dir, "packs", "epack");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "pack.json"), JSON.stringify(base));
-  fs.writeFileSync(path.join(dir, "a.webp"), "x");
-  t.ctx.packs.load();
-  const cookie = await t.login();
-  const { token } = await t.pair(cookie, "epack");
-  const sync2 = (variant: string) =>
-    t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "epack", full: true, state: { session: { playing: false, variant } } } });
-  const game = async () => (await t.call("GET", "/api/v1/games/epack", { cookie })).json;
-  let g = await game();
-  assert.deepEqual(g.pack.equipment.entries.map((e: any) => e.id), ["1"]);
-  assert.equal(g.pack.equipment.entries[0].sources.length, 1);
-  assert.equal(g.pack.equipment.entries[0].sources[0].markers.length, 1);
-  await sync2("b");
-  g = await game();
-  assert.deepEqual(g.pack.equipment.entries.map((e: any) => e.id), ["1", "402"]);
-  assert.equal(g.pack.equipment.entries[0].sources.length, 2);
-  assert.equal(g.pack.equipment.entries[0].sources[0].markers.length, 2);
-  t.close();
-});
-
-const PARTY = {
-  title: "Party",
+const ROSTER = {
+  id: "crew",
+  type: "roster",
+  title: "Crew",
+  request: "party",
+  items: "gear",
+  ability_kinds: [{ id: "fire", title: "Fire", shape: "circle", color: "#e0a82e" }, { id: "ice", title: "Ice", icon: "moon" }],
+  ability_fields: [{ id: "cost", label: "Cost" }],
+  levels: [0, 100, 250, 450],
+  gauges: [{ value: "hp", max: "hp_max", label: "Health", colors: ["#f00", "#0f0"] }],
   characters: [
-    { id: "a", name: "A", portrait: "assets/portraits/a.webp", magic: [
-      { id: 1, name: "Light bolt", kind: "light", level: 12, echoes: 3 },
-      { id: 2, name: "Only b", kind: "dark", level: 40, variants: ["b"] },
+    { id: "a", name: "A", portrait: "assets/portraits/a.webp", abilities: [
+      { id: 1, name: "Spark", kind: "fire", level: 2, fields: { cost: 3 } },
+      { id: 2, name: "Only b", kind: "ice", level: 4, variants: ["b"] },
     ] },
-    { id: "z", name: "Z", portrait: "assets/portraits/z.webp", portrait_big: "assets/portraits/z_big.webp", variants: ["b"], magic: [] },
+    { id: "z", name: "Z", portrait: "assets/portraits/z.webp", portrait_big: "assets/portraits/z_big.webp", variants: ["b"], abilities: [] },
   ],
 };
 
-test("party is validated and filtered by variant", async () => {
-  const base = { schema: 1, id: "ppack", title: "P", default_variant: "a", authoritative: true, maps: [{ id: "m1", image: "a.webp" }], party: PARTY };
-  assert.deepEqual(validatePack(base, "ppack").errors, []);
-  const errs = (party: unknown) => validatePack({ ...base, party }, "ppack").errors.join("|");
-  const one = (c: object) => ({ characters: [{ id: "a", name: "A", portrait: "p.webp", magic: [], ...c }] });
-  const m = (x: object) => one({ magic: [{ id: 1, name: "M", kind: "light", level: 5, ...x }] });
-  assert.match(errs({ characters: [PARTY.characters[0], PARTY.characters[0]] }), /duplicate id a/);
+const base = (pages: unknown[]) => ({ schema: 1, id: "ppack", title: "P", default_variant: "a", authoritative: true, maps: [{ id: "m1", image: "a.webp" }], pages });
+const errs = (pages: unknown[]) => validatePack(base(pages), "ppack").errors.join("|");
+
+test("pages are validated", () => {
+  assert.equal(errs([ITEMS, ROSTER]), "");
+  assert.match(errs([{ ...ITEMS, id: "stats" }]), /built-in view/);
+  assert.match(errs([ITEMS, ITEMS]), /duplicate id gear/);
+  assert.match(errs([{ ...ITEMS, type: "shop" }]), /unknown type/);
+  assert.match(errs([{ ...ITEMS, entries: [{ id: "x", title: "X", group: "nope", sources: [{ kind: "chest" }] }] }]), /unknown group.*title required/);
+  assert.match(errs([{ ...ITEMS, entries: [{ id: "x", title: "X", group: "weapon", sources: [{ kind: "k", title: "T", link: { page: "nowhere", id: "1" } }] }] }]), /link needs an existing page/);
+  assert.match(errs([{ ...ROSTER, items: "nope" }]), /items: no such page/);
+  assert.match(errs([ITEMS, { ...ROSTER, events: { label: "X" } }]), /only checklist and items pages record events/);
+  assert.match(errs([{ ...ITEMS, events: { label: "A" } }, { id: "q", type: "checklist", entries: [], events: { kind: "gear", label: "B" } }]), /kind gear already used/);
+  assert.match(errs([{ ...ITEMS, events: { kind: "milestone", label: "A" } }]), /bad kind/);
+  const one = (c: object, extra: object = {}) => [ITEMS, { ...ROSTER, ...extra, characters: [{ id: "a", name: "A", portrait: "p.webp", abilities: [], ...c }] }];
+  const m = (x: object, extra: object = {}) => one({ abilities: [{ id: 1, name: "M", kind: "fire", level: 5, ...x }] }, extra);
+  assert.match(errs([ITEMS, { ...ROSTER, characters: [ROSTER.characters[0], ROSTER.characters[0]] }]), /duplicate id a/);
   assert.match(errs(one({ id: "Bad Id" })), /bad id/);
   assert.match(errs(one({ portrait: "../x.webp" })), /bad portrait/);
-  assert.match(errs(one({ variants: [] })), /bad variants/);
-  assert.match(errs(m({ kind: "grey" })), /kind must be light or dark/);
-  assert.match(errs(m({ level: 0 })), /level must be 1 to 99/);
-  assert.match(errs(m({ level: 100 })), /level must be 1 to 99/);
-  assert.match(errs(m({ echoes: -1 })), /bad echoes/);
+  assert.match(errs(m({ kind: "grey" })), /unknown kind/);
+  assert.equal(errs(m({ kind: "grey" }, { ability_kinds: undefined })), "");
+  assert.match(errs(m({ level: 0 })), /level must be a positive integer/);
+  assert.match(errs(m({ fields: { cost: {} } })), /fields must map/);
   assert.match(errs(m({ icon: "/abs.png" })), /bad icon/);
-  assert.equal(errs(m({ level: 99 })), "");
-  const rep = (...v: (string[] | undefined)[]) => one({ magic: v.map((variants) => ({ id: 1, name: "M", kind: "light", level: 5, ...(variants ? { variants } : {}) })) });
+  assert.match(errs(one({}, { levels: [5, 10] })), /levels must start at 0/);
+  assert.match(errs(one({}, { levels: [0, 10, 5] })), /never go down/);
+  assert.match(errs(one({}, { gauges: [{ value: "hp", max: "hp_max", label: "H", colors: ["red"] }] })), /hex colours/);
+  assert.match(errs(one({}, { ability_kinds: [{ id: "x", title: "X", shape: "blob" }] })), /bad shape/);
+  const rep = (...v: (string[] | undefined)[]) => one({ abilities: v.map((variants) => ({ id: 1, name: "M", kind: "fire", level: 5, ...(variants ? { variants } : {}) })) });
   assert.equal(errs(rep(["a"], ["b"])), "");
   assert.match(errs(rep(["a"], ["a"])), /duplicate id 1/);
   assert.match(errs(rep(undefined, ["b"])), /duplicate id 1/);
+  // The same id of another kind is another ability.
+  assert.equal(errs(one({ abilities: [{ id: 1, name: "M", kind: "fire", level: 5 }, { id: 1, name: "N", kind: "ice", level: 5 }] })), "");
+});
 
+test("pages are filtered by variant", async () => {
   const t = mk();
   const dir = path.join(t.dir, "packs", "ppack");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "pack.json"), JSON.stringify(base));
+  fs.writeFileSync(path.join(dir, "pack.json"), JSON.stringify(base([ITEMS, ROSTER, { id: "bonly", type: "album", variants: ["b"] }])));
   fs.writeFileSync(path.join(dir, "a.webp"), "x");
   t.ctx.packs.load();
   const cookie = await t.login();
   const { token } = await t.pair(cookie, "ppack");
   const game = async () => (await t.call("GET", "/api/v1/games/ppack", { cookie })).json;
+  const page = (g: any, id: string) => g.pack.pages.find((p: any) => p.id === id);
   let g = await game();
-  assert.deepEqual(g.pack.party.characters.map((c: any) => c.id), ["a"]);
-  assert.deepEqual(g.pack.party.characters[0].magic.map((x: any) => x.id), [1]);
+  assert.deepEqual(g.pack.pages.map((p: any) => p.id), ["gear", "crew"]);
+  assert.deepEqual(page(g, "gear").entries.map((e: any) => e.id), ["1"]);
+  assert.deepEqual(page(g, "gear").entries[0].owners, ["A"]);
+  assert.equal(page(g, "gear").entries[0].sources.length, 1);
+  assert.equal(page(g, "gear").entries[0].sources[0].markers.length, 1);
+  assert.deepEqual(page(g, "crew").characters.map((c: any) => c.id), ["a"]);
+  assert.deepEqual(page(g, "crew").characters[0].abilities.map((x: any) => x.id), [1]);
   await t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "ppack", full: true, state: { session: { playing: false, variant: "b" } } } });
   g = await game();
-  assert.deepEqual(g.pack.party.characters.map((c: any) => c.id), ["a", "z"]);
-  assert.deepEqual(g.pack.party.characters[0].magic.map((x: any) => x.id), [1, 2]);
+  assert.deepEqual(g.pack.pages.map((p: any) => p.id), ["gear", "crew", "bonly"]);
+  assert.deepEqual(page(g, "gear").entries.map((e: any) => e.id), ["1", "402"]);
+  assert.deepEqual(page(g, "gear").entries[0].owners, ["A", "Z"]);
+  assert.equal(page(g, "gear").entries[0].sources.length, 2);
+  assert.equal(page(g, "gear").entries[0].sources[0].markers.length, 2);
+  assert.deepEqual(page(g, "crew").characters.map((c: any) => c.id), ["a", "z"]);
+  assert.deepEqual(page(g, "crew").characters[0].abilities.map((x: any) => x.id), [1, 2]);
   t.close();
 });

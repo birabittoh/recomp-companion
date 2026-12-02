@@ -113,9 +113,11 @@ test("overview is validated and picked by variant", async () => {
   void cookie;
 });
 
-test("challenges are validated and filtered by variant", async () => {
+test("checklist pages are validated and filtered by variant", async () => {
   const challenges = {
-    title: "Sessions",
+    id: "quests",
+    type: "checklist",
+    title: "Quests",
     held: { common: 2049 },
     entries: [
       { id: "s1", title: "One", markers: [{ map_id: "m1", x: 1, y: 1 }, { map_id: "m1", x: 5, y: 5, variants: ["b"] }],
@@ -123,20 +125,20 @@ test("challenges are validated and filtered by variant", async () => {
       { id: "s2", title: "Two", variants: ["b"], rewards: [] },
     ],
   };
-  assert.deepEqual(validatePack({ ...PACK, challenges }, "vpack").errors, []);
-  const bad = validatePack({ ...PACK, challenges: { entries: [{ id: "x", title: "X", rewards: [{ tier: 0, items: [1] }] }] } }, "vpack").errors;
+  assert.deepEqual(validatePack({ ...PACK, pages: [challenges] }, "vpack").errors, []);
+  const bad = validatePack({ ...PACK, pages: [{ id: "q", type: "checklist", entries: [{ id: "x", title: "X", rewards: [{ tier: 0, items: [1] }] }] }] }, "vpack").errors;
   assert.equal(bad.length, 3);
   const { t, cookie, sync, game } = await setup();
-  fs.writeFileSync(path.join(t.dir, "packs", "vpack", "pack.json"), JSON.stringify({ ...PACK, challenges }));
+  fs.writeFileSync(path.join(t.dir, "packs", "vpack", "pack.json"), JSON.stringify({ ...PACK, pages: [challenges] }));
   t.ctx.packs.load();
   await sync({ milestones: {} });
-  let g = await game();
-  assert.deepEqual(ids(g.pack.challenges.entries), ["s1"]);
-  assert.equal(g.pack.challenges.entries[0].markers.length, 1);
-  assert.equal(g.pack.challenges.entries[0].rewards.length, 1);
+  let g = (await game()).pack.pages[0];
+  assert.deepEqual(ids(g.entries), ["s1"]);
+  assert.equal(g.entries[0].markers.length, 1);
+  assert.equal(g.entries[0].rewards.length, 1);
   await sync({ session: { playing: false, variant: "b" } });
-  g = await game();
-  assert.deepEqual(ids(g.pack.challenges.entries), ["s1", "s2"]);
-  assert.equal(g.pack.challenges.entries[0].rewards.length, 2);
+  g = (await game()).pack.pages[0];
+  assert.deepEqual(ids(g.entries), ["s1", "s2"]);
+  assert.equal(g.entries[0].rewards.length, 2);
   void cookie;
 });

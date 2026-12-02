@@ -18,8 +18,8 @@ export function flagReader(f: Pick<Flags, "first" | "bits">): (n: number) => boo
 }
 /** What the loaded save holds: loose item counts and what each holder wears. */
 export interface Inventory { items: Record<string, number>; worn: Record<string, string[]>; t: number }
-/** One photograph of an in-game album. develop: 1 is undeveloped (white), 0 fully developed. */
-export interface AlbumEntry { key: string; score: number; grade: number; develop: number; taken_at: number; image?: string }
+/** One picture of an in-game album with the numeric fields the game reports; the pack says what they mean. */
+export interface AlbumEntry { key: string; taken_at: number; fields: Record<string, number>; image?: string }
 export interface Sess { playing: boolean; label?: string; variant?: string; t: number }
 
 /** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */
@@ -207,46 +207,6 @@ export function mapsForVariant(maps: Pack["maps"], variant: string | undefined):
 /** The overview files for one variant. */
 export function overviewForVariant(ov: Pack["overview"], variant: string | undefined): string[] {
   return (ov ?? []).filter((e) => matchesVariant(e.variants, variant)).map((e) => e.src);
-}
-
-/** The challenges, entries, markers and rewards meant for one variant. */
-export function challengesForVariant(c: Pack["challenges"], variant: string | undefined): Pack["challenges"] | null {
-  if (!c) return null;
-  const ok = (v: string[] | undefined) => matchesVariant(v, variant);
-  return {
-    ...c,
-    entries: c.entries
-      .filter((e) => ok(e.variants))
-      .map((e) => ({
-        ...e,
-        ...(e.markers ? { markers: e.markers.filter((m) => ok(m.variants)) } : {}),
-        rewards: e.rewards.filter((r) => ok(r.variants)),
-      })),
-  };
-}
-
-/** The equipment list, entries, sources and markers meant for one variant. */
-export function equipmentForVariant(q: Pack["equipment"], variant: string | undefined): Pack["equipment"] | null {
-  if (!q) return null;
-  const ok = (v: string[] | undefined) => matchesVariant(v, variant);
-  return {
-    ...q,
-    entries: q.entries
-      .filter((e) => ok(e.variants))
-      .map((e) => ({
-        ...e,
-        ...(e.sources
-          ? { sources: e.sources.filter((s) => ok(s.variants)).map((s) => (s.markers ? { ...s, markers: s.markers.filter((m) => ok(m.variants)) } : s)) }
-          : {}),
-      })),
-  };
-}
-
-/** The roster, characters and their magic meant for one variant. */
-export function partyForVariant(q: Pack["party"], variant: string | undefined): Pack["party"] | null {
-  if (!q) return null;
-  const ok = (v: string[] | undefined) => matchesVariant(v, variant);
-  return { ...q, characters: q.characters.filter((c) => ok(c.variants)).map((c) => ({ ...c, magic: c.magic.filter((m) => ok(m.variants)) })) };
 }
 
 export function forVariant(cat: Catalogue, variant: string | undefined): Catalogue {

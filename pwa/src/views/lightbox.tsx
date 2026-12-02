@@ -3,8 +3,6 @@ import { useEffect, useState } from "preact/hooks";
 import { Icon } from "../icons";
 import { t } from "../i18n";
 import { compositeLayers, saveBlob, saveImage } from "../save";
-import { useSnap, veilOpacity } from "../album";
-import type { AlbumEntry } from "../types";
 
 export function SaveButton({ url, uiUrl, filename, class: cls = "icon-btn" }: { url: string; uiUrl?: string; filename: string; class?: string }) {
   const [note, setNote] = useState("");
@@ -38,8 +36,8 @@ export function Lightbox(props: {
   tag?: ComponentChildren;
   /** Dialog name; screenshots by default. */
   label?: string;
-  /** An album photograph: drawn under its development veil. */
-  veil?: AlbumEntry;
+  /** Drawn in place of the plain image (an album picture with its effects). */
+  stage?: ComponentChildren;
   /** False hides the save button. */
   canSave?: boolean;
   onClose: () => void;
@@ -49,7 +47,6 @@ export function Lightbox(props: {
   const [sure, setSure] = useState(false);
   const [showUi, setShowUi] = useState(true);
   const ui = props.uiUrl && showUi ? props.uiUrl : undefined;
-  const snap = useSnap(props.veil ? veilOpacity(props.veil) : 0);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -58,13 +55,7 @@ export function Lightbox(props: {
   return (
     <div class="lightbox" role="dialog" aria-modal="true" aria-label={props.label ?? t("Screenshot")}>
       <div class="stage" onClick={onClose}>
-        {props.veil ? (
-          <span class={`dev lb${snap ? " snap" : ""}`} onClick={(e) => e.stopPropagation()}>
-            {props.url ? <img src={props.url} alt={props.caption ?? ""} /> : <span class="blank" />}
-            <span class="veil" style={{ opacity: veilOpacity(props.veil) }} />
-            {!props.url && <span class="developing">{t("Developing")}</span>}
-          </span>
-        ) : (
+        {props.stage ?? (
           <>
             <img src={props.url} alt={props.caption ?? ""} onClick={(e) => e.stopPropagation()} />
             {ui && <img class="ui-layer" src={ui} alt="" onClick={(e) => e.stopPropagation()} />}

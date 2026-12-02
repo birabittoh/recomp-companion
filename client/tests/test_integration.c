@@ -666,7 +666,7 @@ int main(void) {
     set_fake_cat("aaaaaaaaaaaaaaaa");
     int from = rec_now();
     CHECK(rcomp_set_stat_breakdown("area_time", "replay/harbor", 12.5) == RCOMP_OK);
-    CHECK(rcomp_set_stat_breakdown("area_time", "forte_village", 3) == RCOMP_OK);
+    CHECK(rcomp_set_stat_breakdown("area_time", "harbor_village", 3) == RCOMP_OK);
     CHECK(rcomp_set_stat_i64("area_time", 1) == RCOMP_ERR_ARG);
     int r1 = wait_rec("/api/v1/device/sync", "\"area_time\"", from, 8000);
     CHECK(r1 >= 0);
@@ -681,13 +681,13 @@ int main(void) {
     /* delta carries only the changed key */
     rc_sleep_ms(1200);
     from = rec_now();
-    CHECK(rcomp_add_stat_breakdown("area_time", "forte_village", 2) == RCOMP_OK);
+    CHECK(rcomp_add_stat_breakdown("area_time", "harbor_village", 2) == RCOMP_OK);
     r1 = wait_rec("/api/v1/device/sync", "\"area_time\"", from, 8000);
     CHECK(r1 >= 0);
     if (r1 >= 0) {
       rj* sj = parse_rec(r1);
       const rj* bd = rj_get(rj_get(rj_get(sj, "state"), "stats"), "area_time");
-      CHECK(rj_bool(sj, "full", 1) == 0 && bd && bd->n == 1 && rj_num(bd, "forte_village", 0) == 5);
+      CHECK(rj_bool(sj, "full", 1) == 0 && bd && bd->n == 1 && rj_num(bd, "harbor_village", 0) == 5);
       rj_free(sj);
     }
     CHECK(count_path("/api/v1/device/catalogue") == 0); /* no refetch without a held catalogue */
@@ -768,7 +768,7 @@ int main(void) {
       if (rf >= 0) {
         rj* sj = parse_rec(rf);
         const rj* bd = rj_get(rj_get(rj_get(sj, "state"), "stats"), "area_time");
-        CHECK(bd && bd->n == 2 && rj_num(bd, "forte_village", 0) == 5);
+        CHECK(bd && bd->n == 2 && rj_num(bd, "harbor_village", 0) == 5);
         rj_free(sj);
       }
     }

@@ -1,65 +1,12 @@
-import { useState } from "preact/hooks";
-import { packUrl } from "../api";
-import { partyMembers } from "../party";
-import { usePartyAsk } from "../partyask";
 import { statTotal } from "../breakdown";
 import { achievementTotals, achievementViews, milestoneViews, milestoneTitle, overall } from "../catalogue";
 import { formatDate, formatStat } from "../format";
 import { t } from "../i18n";
+import { rosterOf } from "../pages";
 import { pt } from "../packstrings";
-import type { GameData, PartyCharacter } from "../types";
-import { Bar, HpBar, Ring } from "../ui";
-
-/** Convention path assets/portraits/<id>.webp; hidden when the pack lacks the file. */
-function Portrait({ gameId, id }: { gameId: string; id?: string }) {
-  const [bad, setBad] = useState(false);
-  if (!id || bad || !/^[a-z0-9_-]+$/i.test(id)) return null;
-  return (
-    <img class="portrait" src={packUrl(gameId, `assets/portraits/${id}.webp`)} alt="" width="48" height="48"
-      loading="lazy" draggable={false} onError={() => setBad(true)} />
-  );
-}
-
-/** The member's name in the selected language when the pack knows the character. */
-const displayName = (m: { id?: string; name: string }, characters?: PartyCharacter[]): string => {
-  const id = m.id?.toLowerCase();
-  const c = id ? characters?.find((x) => x.id === id) : undefined;
-  return c ? pt(c.name) : m.name;
-};
-
-export function PartyPanel({ gameId, page = false, characters }: { gameId: string; page?: boolean; characters?: PartyCharacter[] }) {
-  const { live: data, note } = usePartyAsk(gameId, true);
-
-  if (data === undefined) {
-    if (!page) return null;
-    return <div class="card empty">{note || t("Waiting for the game.")}</div>;
-  }
-  const members = partyMembers(data);
-  return (
-    <div class="card">
-      <div class="row" style={{ marginBottom: "10px" }}>
-        <b class="grow">{t("Party")}</b>
-      </div>
-      {members ? (
-        <div class="list">
-          {members.map((m) => (
-            <div key={m.id ?? m.name}>
-              <div class="row">
-                <Portrait gameId={gameId} id={m.id} />
-                <b class="grow">{displayName(m, characters)}</b>
-                {m.level !== undefined && <span class="counter">{t("Lv {n}", { n: m.level })}</span>}
-                {m.hp !== undefined && m.hp_max ? <span class="counter">{t("{hp}/{max} HP", { hp: m.hp, max: m.hp_max })}</span> : null}
-              </div>
-              {m.hp !== undefined && m.hp_max ? <HpBar value={m.hp} max={m.hp_max} /> : null}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <pre class="small" style={{ margin: 0, overflow: "auto" }}>{JSON.stringify(data, null, 2)}</pre>
-      )}
-    </div>
-  );
-}
+import type { GameData } from "../types";
+import { Bar, Ring } from "../ui";
+import { RosterPanel } from "./roster";
 
 export function Overview({ data, gameId }: { data: GameData; gameId: string }) {
   const base = `/games/${encodeURIComponent(gameId)}`;
@@ -68,7 +15,9 @@ export function Overview({ data, gameId }: { data: GameData; gameId: string }) {
   const mv = milestoneViews(cat, state);
   const av = achievementViews(cat, state);
   const at = achievementTotals(av);
-  const time = cat.stats.find((s) => s.unit === "seconds");
+  // The pack's play time stat, else the first timer.
+  const time = cat.stats.find((s) => s.id === data.pack?.play_time_stat) ?? cat.stats.find((s) => s.unit === "seconds");
+  const roster = rosterOf(data);
   const recent = [
     ...mv.filter((m) => m.done && m.at).map((m) => ({ at: m.at!, title: milestoneTitle(m), kind: t("Milestone") })),
     ...av.filter((a) => a.unlocked && a.at).map((a) => ({ at: a.at!, title: a.title || a.id, kind: t("Achievement") })),
@@ -109,7 +58,7 @@ export function Overview({ data, gameId }: { data: GameData; gameId: string }) {
         </a>
       )}
 
-      {data.presence?.online && <PartyPanel gameId={gameId} characters={data.pack?.party?.characters} />}
+      {data.presence?.online && roster?.request && <RosterPanel gameId={gameId} page={roster} />}
 
       {at.total > 0 && (
         <a class="card" href={`${base}/trophies`}>

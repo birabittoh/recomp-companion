@@ -97,7 +97,8 @@ const BKEY_RE = /^(?:[a-z0-9_.:-]{1,32}\/)?[a-z0-9_.:-]{1,64}$/;
 const MAX_BREAKDOWN_KEYS = 1000;
 
 export interface Ignored { milestones: number; stats: number; achievements: number }
-export interface Touched { milestones: string[]; achievements: string[]; equipment: string[]; rewards: number[] }
+/** What a sync changed: ids done or unlocked, item ids held for the first time and flags that went from clear to set. */
+export interface Touched { milestones: string[]; achievements: string[]; items: string[]; flags: number[] }
 
 /** Applies a state payload; with an authoritative pack anything it does not list is dropped and counted. */
 function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: Pack): { doc: StateDoc; ignored: Ignored; touched: Touched } {
@@ -105,7 +106,7 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
     ? { ...emptyState(), ...(cur.inventory_seen ? { inventory_seen: { ...cur.inventory_seen } } : {}) }
     : { ...cur, milestones: { ...cur.milestones }, stats: { ...cur.stats }, achievements: { ...cur.achievements }, breakdowns: cloneBreakdowns(cur.breakdowns), ...(cur.inventory_seen ? { inventory_seen: { ...cur.inventory_seen } } : {}) };
   const ignored: Ignored = { milestones: 0, stats: 0, achievements: 0 };
-  const touched: Touched = { milestones: [], achievements: [], equipment: [], rewards: [] };
+  const touched: Touched = { milestones: [], achievements: [], items: [], flags: [] };
   if (v === undefined || v === null) return { doc: out, ignored, touched };
   if (!isObj(v)) throw new HttpError(400, "bad_request");
   const auth = pack?.authoritative === true ? pack : undefined;
@@ -170,15 +171,14 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
   else if (v.flags !== undefined) {
     out.flags = parseFlags(v.flags, t);
     // The first flags a device reports are its baseline, not news.
-    if (cur.flags) touched.rewards = newRewards(pack, cur.flags, out.flags);
+    if (cur.flags) touched.flags = newFlags(watchedFlags(pack), cur.flags, out.flags);
   }
   if (v.inventory === null) delete out.inventory;
   else if (v.inventory !== undefined) {
     out.inventory = parseInventory(v.inventory, t);
     const hadSeen = Object.keys(cur.inventory_seen ?? {}).length > 0;
     const added = markSeen(out, out.inventory, t);
-    const gear = new Set(pack?.equipment?.entries.map((e) => e.id));
-    if (hadSeen) touched.equipment = added.filter((id) => gear.has(id));
+    if (hadSeen) touched.items = added;
   }
   if (v.album === null) delete out.album;
   else if (v.album !== undefined) out.album = { entries: parseAlbum(v.album), t };
@@ -258,20 +258,30 @@ function markSeen(doc: StateDoc, inv: Inventory, t: number): string[] {
   return added;
 }
 
-/** Reward flags of the pack's challenges that were clear before and are set now. Score pieces have milestones of their own. */
-function newRewards(pack: Pack | undefined, before: Flags, after: Flags): number[] {
+/** Flags whose change is an event: rewards of checklist pages that record events, except rewards a milestone names. */
+function watchedFlags(pack: Pack | undefined): Set<number> {
+  const out = new Set<number>();
+  for (const p of pack?.pages ?? [])
+    if (p.type === "checklist" && p.events) for (const e of p.entries) for (const r of e.rewards) if (typeof r.flag === "number" && !r.milestone) out.add(r.flag);
+  return out;
+}
+
+/** Watched flags that were clear before and are set now. */
+function newFlags(watched: Set<number>, before: Flags, after: Flags): number[] {
   const was = flagReader(before);
   const is = flagReader(after);
-  const out = new Set<number>();
-  for (const e of pack?.challenges?.entries ?? [])
-    for (const r of e.rewards) if (typeof r.flag === "number" && !r.milestone && was(r.flag) === false && is(r.flag) === true) out.add(r.flag);
-  return [...out];
+  return [...watched].filter((f) => was(f) === false && is(f) === true);
 }
 
 const MAX_ALBUM = 64;
-const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
-/** The photo album, in display order; numbers are clamped and a repeated key keeps its first entry. */
+const MAX_FIELDS = 16;
+
+/**
+ * The album, in display order: each entry is a key, a capture time and numeric fields. A repeated
+ * key keeps its first entry. Numeric keys other than key and taken_at count as fields when
+ * `fields` is absent, which is how a client before ABI minor 10 sent them.
+ */
 function parseAlbum(v: unknown): AlbumEntry[] {
   if (!Array.isArray(v)) throw new HttpError(400, "bad_request");
   if (v.length > MAX_ALBUM) throw new HttpError(413, "too_many");
@@ -280,14 +290,19 @@ function parseAlbum(v: unknown): AlbumEntry[] {
   for (const e of v) {
     if (!isObj(e)) throw new HttpError(400, "bad_request");
     const key = checkId(e.key);
-    for (const f of ["score", "develop"] as const) if (typeof e[f] !== "number" || !Number.isFinite(e[f])) throw new HttpError(400, "bad_request");
-    if (e.grade !== undefined && (typeof e.grade !== "number" || !Number.isFinite(e.grade))) throw new HttpError(400, "bad_request");
+    const raw = e.fields === undefined ? Object.fromEntries(Object.entries(e).filter(([k, x]) => k !== "key" && k !== "taken_at" && typeof x === "number")) : e.fields;
+    if (!isObj(raw)) throw new HttpError(400, "bad_request");
+    const ent = Object.entries(raw);
+    if (ent.length > MAX_FIELDS) throw new HttpError(413, "too_many");
+    const fields: Record<string, number> = {};
+    for (const [k, x] of ent) {
+      checkId(k);
+      if (typeof x !== "number" || !Number.isFinite(x)) throw new HttpError(400, "bad_request");
+      fields[k] = x;
+    }
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({
-      key, score: clamp(e.score as number, 0, 1), grade: clamp(Math.floor(num(e.grade)), 0, 99), develop: clamp(e.develop as number, 0, 1),
-      taken_at: Math.max(0, Math.floor(num(e.taken_at))),
-    });
+    out.push({ key, taken_at: Math.max(0, Math.floor(num(e.taken_at))), fields });
   }
   return out;
 }

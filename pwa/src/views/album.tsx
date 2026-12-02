@@ -1,88 +1,110 @@
+import type { CSSProperties } from "preact";
 import { useState } from "preact/hooks";
-import { albumTitle, gradeOf, isDeveloped, scorePercent, starCount, useSnap, veilOpacity } from "../album";
+import { packUrl } from "../api";
+import { imageLook, lookKey, meets, shownFields, useSnap } from "../album";
 import { formatDate } from "../format";
 import { locale, t } from "../i18n";
+import { pageTitle } from "../pages";
+import { pt } from "../packstrings";
 import { albumFilename } from "../save";
-import type { AlbumEntry, GameData } from "../types";
+import type { AlbumEntry, AlbumField, AlbumPage, GameData } from "../types";
 import { Lightbox } from "./lightbox";
 
-const percent = (score: number): string => new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 0 }).format(scorePercent(score) / 100);
+/** One field as the page formats it: a percent, a named label with its icon, or a number. */
+function FieldValue({ f, v, gameId }: { f: AlbumField; v: number; gameId: string }) {
+  if (f.format === "label") {
+    const l = f.labels?.[String(v)];
+    if (l)
+      return (
+        <span class="grade">
+          {l.icon && <img src={packUrl(gameId, l.icon)} alt="" width={18} height={18} draggable={false} />}
+          <span>{pt(l.name)}</span>
+        </span>
+      );
+  }
+  const text =
+    f.format === "percent"
+      ? new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 0 }).format(v)
+      : new Intl.NumberFormat(locale(), { maximumFractionDigits: 2 }).format(v);
+  return <span class="pct">{f.label && f.format !== "percent" ? `${pt(f.label)} ${text}` : text}</span>;
+}
 
-function Grade({ e, data }: { e: AlbumEntry; data: GameData }) {
-  const grades = data.pack?.album?.grades;
-  const g = gradeOf(grades, e.grade);
-  if (g)
-    return (
-      <span class="grade">
-        {g.icon && <img src={g.icon} alt="" width={18} height={18} draggable={false} />}
-        <span>{g.name}</span>
-      </span>
-    );
-  const n = starCount(e.grade, grades, data.state.album ?? []);
+function Fields({ page, e, gameId }: { page: AlbumPage; e: AlbumEntry; gameId: string }) {
   return (
-    <span class="grade stars" role="img" aria-label={t("{n} of 3 stars", { n })}>
-      {[1, 2, 3].map((i) => (
-        <span key={i} class={i <= n ? "on" : ""} aria-hidden="true">★</span>
+    <>
+      {shownFields(page, e).map((f) => (
+        <FieldValue key={f.id} f={f} v={e.fields[f.id]} gameId={gameId} />
       ))}
-    </span>
+    </>
   );
 }
 
-/** The picture under a white veil whose opacity is `develop`; the long linear transition makes a live update look like development. */
-export function DevelopedImage({ e, alt = "", class: cls }: { e: AlbumEntry; alt?: string; class?: string }) {
-  const snap = useSnap(veilOpacity(e));
+/** Spoken summary of the shown fields. */
+const fieldsText = (page: AlbumPage, e: AlbumEntry): string =>
+  shownFields(page, e)
+    .map((f) => {
+      const v = e.fields[f.id];
+      const name = f.format === "label" ? pt(f.labels?.[String(v)]?.name) : undefined;
+      const val = name ?? (f.format === "percent" ? new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 0 }).format(v) : String(v));
+      return f.label ? `${pt(f.label)} ${val}` : val;
+    })
+    .join(", ");
+
+/** The picture drawn with the page's effects; a long transition makes a live change look gradual. */
+export function AlbumImage({ page, e, alt = "", class: cls, onClick }: { page: AlbumPage; e: AlbumEntry; alt?: string; class?: string; onClick?: (ev: MouseEvent) => void }) {
+  const look = imageLook(page, e);
+  const snap = useSnap(lookKey(page, e));
+  const style: CSSProperties = { ["--fx-s" as string]: `${page.image?.transition_s ?? 0}s` };
   return (
-    <span class={`dev${snap ? " snap" : ""}${cls ? ` ${cls}` : ""}`}>
+    <span class={`dev${snap ? " snap" : ""}${cls ? ` ${cls}` : ""}`} style={style} onClick={onClick}>
       {e.image ? (
-        <img src={e.image} alt={alt} draggable={false} referrerpolicy="no-referrer" />
+        <img src={e.image} alt={alt} draggable={false} referrerpolicy="no-referrer" style={look.filter ? { filter: look.filter } : undefined} />
       ) : (
         <span class="blank" />
       )}
-      <span class="veil" style={{ opacity: veilOpacity(e) }} />
-      {!e.image && <span class="developing">{t("Developing")}</span>}
+      {look.veil && <span class="veil" style={{ background: look.veil.color, opacity: look.veil.opacity }} />}
+      {!e.image && <span class="developing">{pt(page.image?.pending_label) ?? t("No picture yet")}</span>}
     </span>
   );
 }
 
-export function AlbumView({ data, gameId }: { data: GameData; gameId: string }) {
+export function AlbumView({ data, gameId, page }: { data: GameData; gameId: string; page: AlbumPage }) {
   const album = data.state.album ?? [];
   const [openKey, setOpenKey] = useState<string | null>(null);
   const open = album.find((e) => e.key === openKey);
   if (album.length === 0) return <div class="empty">{t("No photos yet")}</div>;
+  const title = pageTitle(page);
   return (
     <div>
       <div class="album">
-        {album.map((e, i) => (
-          <button
-            class="print"
-            key={e.key}
-            style={{ ["--tilt" as string]: `${[-0.7, 0.5, -0.3, 0.8][i % 4]}deg` }}
-            aria-label={isDeveloped(e) ? `${albumTitle(data)} ${i + 1}, ${percent(e.score)}` : `${albumTitle(data)} ${i + 1}`}
-            onClick={() => setOpenKey(e.key)}
-          >
-            <DevelopedImage e={e} />
-            <span class="caption">
-              {isDeveloped(e) && (
-                <>
-                  <span class="pct">{percent(e.score)}</span>
-                  <Grade e={e} data={data} />
-                </>
-              )}
-            </span>
-          </button>
-        ))}
+        {album.map((e, i) => {
+          const said = fieldsText(page, e);
+          return (
+            <button
+              class="print"
+              key={e.key}
+              style={{ ["--tilt" as string]: `${[-0.7, 0.5, -0.3, 0.8][i % 4]}deg` }}
+              aria-label={said ? `${title} ${i + 1}, ${said}` : `${title} ${i + 1}`}
+              onClick={() => setOpenKey(e.key)}
+            >
+              <AlbumImage page={page} e={e} />
+              <span class="caption">
+                <Fields page={page} e={e} gameId={gameId} />
+              </span>
+            </button>
+          );
+        })}
       </div>
       {open && (
         <Lightbox
           url={open.image ?? ""}
           label={t("Photo")}
-          caption={isDeveloped(open) ? percent(open.score) : undefined}
-          tag={isDeveloped(open) ? <Grade e={open} data={data} /> : undefined}
+          caption={fieldsText(page, open) || undefined}
           meta={open.taken_at ? formatDate(open.taken_at) : undefined}
           filename={albumFilename(gameId, open.key)}
-          veil={open}
-          // Saving writes the finished picture, so it waits until the photograph is developed.
-          canSave={!!open.image && isDeveloped(open)}
+          stage={<AlbumImage page={page} e={open} class="lb" alt={fieldsText(page, open)} onClick={(ev) => ev.stopPropagation()} />}
+          // Saving writes the picture as stored, so a page can hold it back until the effects are done.
+          canSave={!!open.image && meets(open, page.image?.save_when)}
           onClose={() => setOpenKey(null)}
         />
       )}

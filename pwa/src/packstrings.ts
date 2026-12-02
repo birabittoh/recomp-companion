@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { cacheGet, cacheSet } from "./cache";
 import type { Lang } from "./i18n";
-import type { Catalogue, GameData, GameMap, Home, Pack } from "./types";
+import type { Catalogue, GameData, GameMap, Home, Pack, Page } from "./types";
 
 type Fields = Record<string, { title?: string; description?: string; unit?: string }>;
 
@@ -82,6 +82,56 @@ function localizeHome(h: Home | null | undefined, s: PackStrings): Home | null |
   };
 }
 
+/** A page's own text, translated by its English source; character names stay English (item owners use them) and are translated where shown. */
+function localizePage(p: Page, s: PackStrings): Page {
+  const base = { title: pt(p.title, s), ...(p.events && { events: { ...p.events, label: pt(p.events.label, s) } }), ...(p.collection && { collection: { ...p.collection, title: pt(p.collection.title, s) } }) };
+  switch (p.type) {
+    case "checklist":
+      return {
+        ...p,
+        ...base,
+        description: pt(p.description, s),
+        items_title: pt(p.items_title, s),
+        labels: p.labels && Object.fromEntries(Object.entries(p.labels).map(([k, v]) => [k, pt(v, s)])),
+        entries: p.entries.map((e) => ({
+          ...e,
+          title: pt(e.title, s),
+          subtitle: pt(e.subtitle, s),
+          rewards: e.rewards.map((r) => ({ ...r, title: pt(r.title, s), instead: pt(r.instead, s) })),
+        })),
+      };
+    case "items":
+      return {
+        ...p,
+        ...base,
+        groups: p.groups.map((g) => ({ ...g, title: pt(g.title, s) })),
+        kinds: p.kinds && Object.fromEntries(Object.entries(p.kinds).map(([k, v]) => [k, pt(v, s)])),
+        entries: p.entries.map((e) => ({ ...e, title: pt(e.title, s), sources: e.sources?.map((x) => ({ ...x, title: pt(x.title, s) })) })),
+      };
+    case "roster":
+      return {
+        ...p,
+        ...base,
+        abilities_title: pt(p.abilities_title, s),
+        ability_kinds: p.ability_kinds?.map((k) => ({ ...k, title: pt(k.title, s) })),
+        ability_fields: p.ability_fields?.map((f) => ({ ...f, label: pt(f.label, s) })),
+        gauges: p.gauges?.map((g) => ({ ...g, label: pt(g.label, s) })),
+        characters: p.characters.map((c) => ({ ...c, abilities: c.abilities.map((a) => ({ ...a, name: pt(a.name, s) })) })),
+      };
+    case "album":
+      return {
+        ...p,
+        ...base,
+        fields: p.fields?.map((f) => ({
+          ...f,
+          label: pt(f.label, s),
+          labels: f.labels && Object.fromEntries(Object.entries(f.labels).map(([k, l]) => [k, { ...l, name: pt(l.name, s) }])),
+        })),
+        image: p.image && { ...p.image, pending_label: pt(p.image.pending_label, s) },
+      };
+  }
+}
+
 const labelTables = (t: Record<string, Record<string, string>> | undefined, s: PackStrings) =>
   t && Object.fromEntries(Object.entries(t).map(([n, tbl]) => [n, Object.fromEntries(Object.entries(tbl).map(([k, v]) => [k, pt(v, s)]))]));
 
@@ -117,39 +167,8 @@ export function localizeGame(data: GameData, s: PackStrings | null): GameData {
     ...data.pack,
     maps: data.pack.maps?.map((m) => localizeMap(m, s)),
     home: localizeHome(data.pack.home, s),
-    challenges: data.pack.challenges && {
-      ...data.pack.challenges,
-      title: pt(data.pack.challenges.title, s),
-      description: pt(data.pack.challenges.description, s),
-      items_title: pt(data.pack.challenges.items_title, s),
-      entries: data.pack.challenges.entries.map((e) => ({
-        ...e,
-        title: pt(e.title, s),
-        subtitle: pt(e.subtitle, s),
-        rewards: e.rewards.map((r) => ({ ...r, title: pt(r.title, s), instead: pt(r.instead, s) })),
-      })),
-    },
-    equipment: data.pack.equipment && {
-      ...data.pack.equipment,
-      title: pt(data.pack.equipment.title, s),
-      groups: data.pack.equipment.groups.map((g) => ({ ...g, title: pt(g.title, s) })),
-      entries: data.pack.equipment.entries.map((e) => ({
-        ...e,
-        title: pt(e.title, s),
-        sources: e.sources?.map((x) => ({ ...x, title: pt(x.title, s) })),
-      })),
-    },
-    // Character names stay English (they key the equipment owners) and are translated where shown.
-    party: data.pack.party && {
-      ...data.pack.party,
-      title: pt(data.pack.party.title, s),
-      characters: data.pack.party.characters.map((c) => ({ ...c, magic: c.magic.map((m) => ({ ...m, name: pt(m.name, s) })) })),
-    },
-    album: data.pack.album && {
-      ...data.pack.album,
-      title: pt(data.pack.album.title, s),
-      grades: data.pack.album.grades?.map((g) => ({ ...g, name: pt(g.name, s) })),
-    },
+    pages: data.pack.pages?.map((p) => localizePage(p, s)),
+    screenshot_variants: data.pack.screenshot_variants,
     labels: labelTables(data.pack.labels, s),
   };
   return { ...data, catalogue, pack };

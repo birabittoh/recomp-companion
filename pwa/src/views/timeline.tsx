@@ -17,28 +17,19 @@ import { Lightbox, SaveButton } from "./lightbox";
 
 type Tab = "timeline" | "data";
 
-// Still in the catalogue for the Stats view, just noise as a daily delta.
-const HIDDEN_DATA = new Set(["scenario", "chapter", "encore_count", "highest_level", "photos_in_album"]);
-export const dataStat = (id: string) => !HIDDEN_DATA.has(id) && !id.startsWith("level_");
-// Cumulative counters that also show their running total under the day's delta.
-const RUNNING_TOTAL = new Set(["photos_taken"]);
-
 export function dayNeighbours(days: Day[], date: string): { older?: Day; newer?: Day } {
   const i = days.findIndex((d) => d.date === date);
   if (i < 0) return {};
   return { older: days[i + 1], newer: days[i - 1] };
 }
 
-const KIND_LABEL: Record<TimelineEvent["kind"], () => string> = {
-  milestone: () => t("Milestone"),
-  achievement: () => t("Achievement"),
-  equipment: () => t("Equipment"),
-  reward: () => t("Session reward"),
-};
+/** Built-in kinds say what they are; a page's events carry the label the pack gave them. */
+const kindLabel = (e: TimelineEvent): string =>
+  e.kind === "achievement" ? t("Achievement") : e.kind === "milestone" ? t("Milestone") : (pt(e.label) ?? e.kind);
 
-/** Equipment and reward titles come from the pack's own sections, translated by their text. */
+/** Catalogue titles translate by id; a page's event titles come from its entries, translated by their text. */
 function eventText(e: TimelineEvent, field: "title" | "description"): string | undefined {
-  if (e.kind === "equipment" || e.kind === "reward") return pt(e[field]);
+  if (e.kind !== "milestone" && e.kind !== "achievement") return pt(e[field]);
   return ptEntry(e.kind === "achievement" ? "achievements" : "milestones", e.id, field, e[field]);
 }
 
@@ -50,7 +41,7 @@ function EventRow({ e, gameId, onOpen }: { e: TimelineEvent; gameId: string; onO
     <li class="tl-item">
       <div class="tl-time">{formatClock(e.at)}</div>
       <div class="tl-title">{title}</div>
-      <div class="muted small">{(KIND_LABEL[e.kind] ?? KIND_LABEL.milestone)()}{description ? ` · ${description}` : ""}</div>
+      <div class="muted small">{kindLabel(e)}{description ? ` · ${description}` : ""}</div>
       {e.shot && (
         <div class="tl-shot">
           <button onClick={() => onOpen(e)} aria-label={t("Open screenshot: {title}", { title })}>
@@ -186,11 +177,11 @@ export function TimelineView({ gameId, data, params, online = true }: { gameId: 
             {[...tl.events].sort((a, b) => b.at - a.at).map((e) => <EventRow key={`${e.kind}:${e.id}`} e={e} gameId={gameId} onOpen={setOpen} />)}
           </ol>
         )
-      ) : tl.stats.filter((s) => dataStat(s.id)).length === 0 ? (
+      ) : tl.stats.length === 0 ? (
         <div class="empty">{t("No stats changed on this day.")}</div>
       ) : (
         <div class="stack">
-          {tl.stats.filter((s) => dataStat(s.id)).map((s) => {
+          {tl.stats.map((s) => {
             const def = data.catalogue.stats.find((x) => x.id === s.id);
             const p = deltaParts(s.delta, s.unit);
             const name = ptEntry("stats", s.id, "title", s.title);
@@ -200,7 +191,7 @@ export function TimelineView({ gameId, data, params, online = true }: { gameId: 
                   <h3 class="grow">{name}</h3>
                   <span class="delta-num">{p.num}{p.unit && <small> {p.unit}</small>}</span>
                 </div>
-                {RUNNING_TOTAL.has(s.id) && <div class="muted">{t("Total {n}", { n: s.value.toLocaleString(locale()) })}</div>}
+                {s.daily_total && <div class="muted">{t("Total {n}", { n: s.value.toLocaleString(locale()) })}</div>}
                 {s.breakdown && s.breakdown.length > 0 && (
                   <Breakdown rows={s.breakdown.map((r) => ({ ...r, label: pt(r.label) }))} unit={s.unit} delta groupTitles={def?.breakdown?.groups} />
                 )}

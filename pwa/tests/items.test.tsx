@@ -1,29 +1,34 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it } from "vitest";
-import { groupEntries, groupOwners, heldIds, isDone, matchesFilter, possession } from "../src/equipment";
+import { groupEntries, groupOwners, heldIds, isDone, matchesFilter, possession } from "../src/items";
 import { resolveTiles } from "../src/home";
-import type { Equipment, GameData } from "../src/types";
+import type { ChecklistPage, GameData, ItemsPage } from "../src/types";
 import { applyVariant } from "../src/variant";
 import { parseAt } from "../src/viewport";
-import { EquipmentView } from "../src/views/equipment";
+import { ItemsView } from "../src/views/items";
 
-const equipment: Equipment = {
+const gear: ItemsPage = {
+  id: "gear",
+  type: "items",
+  title: "Gear",
+  kinds: { chest: "Chest", quest: "Quest reward" },
   groups: [{ id: "weapon", title: "Weapons" }, { id: "armor", title: "Armor" }],
   entries: [
     {
-      id: "1", title: "Knife", group: "weapon", owners: ["Allegretto"], order: 1,
+      id: "1", title: "Knife", group: "weapon", owners: ["Ada"], order: 1,
       sources: [
         { kind: "chest", title: "Swamp", flag: 8, markers: [{ map_id: "m1", x: 10, y: 20 }, { map_id: "gone", x: 1, y: 1 }] },
-        { kind: "session", title: "Marcato", challenge: "session_01" },
+        { kind: "quest", title: "Harbor", link: { page: "quests", id: "q1" } },
       ],
     },
-    { id: "2", title: "Sword", group: "weapon", owners: ["Polka"], order: 2, sources: [{ kind: "shop", title: "Shop, Ritardando" }] },
+    { id: "2", title: "Sword", group: "weapon", owners: ["Bo"], order: 2, sources: [{ kind: "shop", title: "Shop, Harbor" }] },
     { id: "3", title: "Coat", group: "armor", order: 3, variants: ["ps3"] },
   ],
 };
+const quests: ChecklistPage = { id: "quests", type: "checklist", title: "Quests", entries: [{ id: "q1", title: "Q", rewards: [] }] };
 const data = (state: GameData["state"], variant: string | null = null): GameData => ({
   variant,
-  pack: { id: "g", title: "G", equipment, maps: [{ id: "m1", image: "a.webp", width: 100, height: 100 }] },
+  pack: { id: "g", title: "G", pages: [gear, quests], maps: [{ id: "m1", image: "a.webp", width: 100, height: 100 }] },
   catalogue: { categories: [], milestones: [], stats: [], achievements: [] },
   state,
 });
@@ -48,9 +53,9 @@ describe("possession", () => {
     expect(possession("1", undefined, { "1": 5 })).toBe("seen");
   });
   it("narrows a group by character and lists its owners", () => {
-    expect(groupEntries(equipment.entries, "weapon", "Polka").map((e) => e.id)).toEqual(["2"]);
-    expect(groupEntries(equipment.entries, "weapon", null).map((e) => e.id)).toEqual(["1", "2"]);
-    expect(groupOwners(equipment.entries, "weapon")).toEqual(["Allegretto", "Polka"]);
+    expect(groupEntries(gear.entries, "weapon", "Bo").map((e) => e.id)).toEqual(["2"]);
+    expect(groupEntries(gear.entries, "weapon", null).map((e) => e.id)).toEqual(["1", "2"]);
+    expect(groupOwners(gear.entries, "weapon")).toEqual(["Ada", "Bo"]);
   });
 });
 
@@ -65,17 +70,21 @@ describe("map link", () => {
 
 describe("variant and home", () => {
   it("drops entries for other variants", () => {
-    expect(applyVariant(data({}, "360")).pack!.equipment!.entries.map((e) => e.id)).toEqual(["1", "2"]);
-    expect(applyVariant(data({}, "ps3")).pack!.equipment!.entries).toHaveLength(3);
+    const items = (d: GameData) => (d.pack!.pages![0] as ItemsPage).entries;
+    expect(items(applyVariant(data({}, "360"))).map((e) => e.id)).toEqual(["1", "2"]);
+    expect(items(applyVariant(data({}, "ps3")))).toHaveLength(3);
   });
-  it("adds a tile only when the pack has equipment", () => {
-    expect(resolveTiles("g", null, data({})).map((t) => t.view)).toContain("equipment");
-    expect(resolveTiles("g", null, { ...data({}), pack: { id: "g", title: "G" } }).map((t) => t.view)).not.toContain("equipment");
+  it("adds a tile only when the page has entries", () => {
+    expect(resolveTiles("g", null, data({})).map((t) => t.view)).toContain("gear");
+    expect(resolveTiles("g", null, { ...data({}), pack: { id: "g", title: "G", pages: [{ ...gear, entries: [] }] } }).map((t) => t.view)).not.toContain("gear");
   });
 });
 
-describe("EquipmentView", () => {
-  const view = (d: GameData, spoilers = false) => render(<EquipmentView data={applyVariant(d)} gameId="g" spoilers={spoilers} />);
+describe("ItemsView", () => {
+  const view = (d: GameData, spoilers = false) => {
+    const v = applyVariant(d);
+    return render(<ItemsView data={v} gameId="g" page={v.pack!.pages![0] as ItemsPage} spoilers={spoilers} />);
+  };
 
   it("ticks held now and seen before, and filters by done and left", () => {
     view(data({ inventory: { items: { "1": 3 }, worn: {} }, inventory_seen: { "1": 5, "2": 5 } }, "360"));
@@ -104,19 +113,21 @@ describe("EquipmentView", () => {
     expect(screen.getByText("Swamp")).toBeTruthy();
   });
 
-  it("links each marker to the map with at= and sessions to challenges", () => {
+  it("names source kinds from the page, links each marker to the map with at= and a linked source to its page", () => {
     view(data({ inventory: { items: { "1": 1 }, worn: {} }, flags: { first: 0, bits: "AAE=" } }, "360"), true);
     fireEvent.click(screen.getByText("Knife"));
     const maps = screen.getAllByText("Map") as HTMLAnchorElement[];
     expect(maps).toHaveLength(1);
     expect(maps[0].getAttribute("href")).toBe("/games/g/map?map=m1&at=10,20");
-    expect((screen.getByText("Challenges") as HTMLAnchorElement).getAttribute("href")).toBe("/games/g/challenges?focus=session_01");
+    expect((screen.getByText("Quests") as HTMLAnchorElement).getAttribute("href")).toBe("/games/g/quests?focus=q1");
+    expect(screen.getByText("Chest")).toBeTruthy();
+    expect(screen.getByText("Quest reward")).toBeTruthy();
     expect(screen.getByText("Already collected")).toBeTruthy();
   });
 
   it("filters by character", () => {
     view(data({ inventory: { items: {}, worn: {} } }, "360"));
-    fireEvent.change(screen.getByLabelText("Character"), { target: { value: "Polka" } });
+    fireEvent.change(screen.getByLabelText("Character"), { target: { value: "Bo" } });
     expect(screen.queryByText("Knife")).toBeNull();
     expect(screen.getByText("Sword")).toBeTruthy();
   });

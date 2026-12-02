@@ -20,10 +20,10 @@ describe("ask", () => {
     const calls = script(
       [200, { ok: true, id: "r_1", expires_in: 60 }],
       [200, { ok: true, status: "sent" }],
-      [200, { ok: true, status: "done", data: { label: "Forte" } }],
+      [200, { ok: true, status: "done", data: { label: "Harbor" } }],
     );
     const data = await ask("g", "location", { a: 1 }, { intervalMs: 1 });
-    expect(data).toEqual({ label: "Forte" });
+    expect(data).toEqual({ label: "Harbor" });
     expect(calls).toEqual([
       "POST /api/v1/games/g/requests",
       "GET /api/v1/games/g/requests/r_1",

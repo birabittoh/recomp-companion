@@ -169,10 +169,10 @@ test("shipped example pack loads as authoritative with a version", () => {
 
 test("catalogue for the PWA has breakdown, tiers and only the used labels", async () => {
   const { t, cookie, token } = await setup();
-  await sync(t, token, { full: true, state: { stats: { area_time: { "first/harbor": 4, "encore/village": 2 } } } });
+  await sync(t, token, { full: true, state: { stats: { area_time: { "first/harbor": 4, "replay/village": 2 } } } });
   const g = (await t.call("GET", "/api/v1/games/auth", { cookie })).json;
   assert.deepEqual(g.catalogue.labels, { areas: { harbor: "Harbor", village: "Starting village" } });
-  assert.equal(g.catalogue.stats.find((s: any) => s.id === "area_time").breakdown.groups.encore, "Encore");
+  assert.equal(g.catalogue.stats.find((s: any) => s.id === "area_time").breakdown.groups.replay, "Replay");
   assert.deepEqual(g.catalogue.stats.find((s: any) => s.id === "battles_won").tiers, [10, 50, 100, 250, 500]);
   t.close();
 });
@@ -230,12 +230,14 @@ test("auto shots attach to their event in both orders; manual and other triggers
   t.close();
 });
 
-test("new equipment and session rewards become events after a baseline; one shot links every goal it names", async () => {
+test("new items and checklist rewards become events after a baseline; one shot links every goal it names", async () => {
   const { t, cookie, token } = await setup();
   const f = path.join(t.dir, "packs", "auth", "pack.json");
   const pack = JSON.parse(fs.readFileSync(f, "utf8"));
-  pack.equipment = { groups: [{ id: "w", title: "Weapons" }], entries: ["1", "2", "3"].map((id) => ({ id, title: `Blade ${id}`, group: "w" })) };
-  pack.challenges = { entries: [{ id: "s1", title: "First session", rewards: [{ tier: 1, items: [], title: "Ring", flag: 9 }, { tier: 2, items: [], milestone: "intro_done", flag: 10 }] }] };
+  pack.pages = [
+    { id: "loot", type: "items", events: { label: "Item" }, groups: [{ id: "w", title: "Weapons" }], entries: ["1", "2", "3"].map((id) => ({ id, title: `Blade ${id}`, group: "w" })) },
+    { id: "quests", type: "checklist", events: { kind: "prize", label: "Quest prize" }, entries: [{ id: "s1", title: "First quest", rewards: [{ tier: 1, items: [], title: "Ring", flag: 9 }, { tier: 2, items: [], milestone: "intro_done", flag: 10 }] }] },
+  ];
   fs.writeFileSync(f, JSON.stringify(pack));
   t.ctx.packs.load();
   const flags = (...set: number[]) => {
@@ -245,41 +247,39 @@ test("new equipment and session rewards become events after a baseline; one shot
   };
   const inv = (...ids: string[]) => ({ items: Object.fromEntries(ids.map((id) => [id, 1])), worn: {} });
   const up = (trigger: string) => t.call("POST", "/api/v1/device/screenshot", { body: shotBody(token, { kind: "auto", trigger }) });
-  const events = async () => (await timeline(t, cookie, `?date=${day()}`)).json.events.map((e: any) => [e.kind, e.id, e.title, e.description, e.shot?.id ?? null]);
+  const events = async () => (await timeline(t, cookie, `?date=${day()}`)).json.events.map((e: any) => [e.kind, e.id, e.title, e.description, e.label, e.shot?.id ?? null]);
 
   // The first report is the baseline: what is already held or collected stays quiet.
   await sync(t, token, { state: { inventory: inv("1", "50"), flags: flags(10) } });
   assert.deepEqual(await events(), []);
   // The batch's shot lands first; both of its goals pick it up when their syncs arrive.
-  const shot = await up("reward:9|equipment:2|milestone:ghost");
+  const shot = await up("prize:9|loot:2|milestone:ghost");
   await sync(t, token, { state: { inventory: inv("2", "51") } });
   await sync(t, token, { state: { flags: flags(9, 10) } });
-  // Sync first, shot later; the score piece reward has a milestone of its own.
+  // Sync first, shot later; a reward a milestone names is left to that milestone.
   await sync(t, token, { state: { inventory: inv("1", "2", "3"), flags: flags(9) } });
   await sync(t, token, { state: { flags: flags(9, 10) } });
-  const later = await up("equipment:3");
+  const later = await up("loot:3");
   // Seen before stays quiet even when held again.
   await sync(t, token, { state: { inventory: inv("1") } });
   const ev = (await events()).sort((a: any, b: any) => (a[1] < b[1] ? -1 : 1));
   assert.deepEqual(ev, [
-    ["equipment", "2", "Blade 2", "", shot.json.id],
-    ["equipment", "3", "Blade 3", "", later.json.id],
-    ["reward", "9", "Ring", "First session", shot.json.id],
+    ["loot", "2", "Blade 2", "", "Item", shot.json.id],
+    ["loot", "3", "Blade 3", "", "Item", later.json.id],
+    ["prize", "9", "Ring", "First quest", "Quest prize", shot.json.id],
   ]);
   t.close();
 });
 
-test("gear a session gives is one reward row, whichever of item and flag syncs first", async () => {
+test("an item a reward gives is one reward row, whichever of item and flag syncs first", async () => {
   const { t, cookie, token } = await setup();
   const f = path.join(t.dir, "packs", "auth", "pack.json");
   const pack = JSON.parse(fs.readFileSync(f, "utf8"));
-  const gift = (flag: number) => ({ kind: "session", title: "S", challenge: "s1", flag });
-  pack.equipment = { groups: [{ id: "w", title: "Weapons" }], entries: [
-    { id: "4", title: "Blade 4", group: "w", sources: [gift(11)] },
-    { id: "5", title: "Blade 5", group: "w", sources: [gift(12)] },
-    { id: "6", title: "Blade 6", group: "w", sources: [{ kind: "chest", title: "C", flag: 600 }, gift(13)] },
-  ] };
-  pack.challenges = { entries: [{ id: "s1", title: "First session", rewards: [11, 12, 13].map((flag) => ({ tier: 1, items: [], title: `Gift ${flag}`, flag })) }] };
+  const gives = { 11: "4", 12: "5", 13: "6" } as Record<number, string>;
+  pack.pages = [
+    { id: "loot", type: "items", events: { label: "Item" }, groups: [{ id: "w", title: "Weapons" }], entries: ["4", "5", "6"].map((id) => ({ id, title: `Blade ${id}`, group: "w" })) },
+    { id: "quests", type: "checklist", events: { kind: "prize", label: "Quest prize", merge_s: 120 }, entries: [{ id: "s1", title: "First quest", rewards: [11, 12, 13].map((flag) => ({ tier: 1, items: [], title: `Gift ${flag}`, flag, link: { page: "loot", id: gives[flag] } })) }] },
+  ];
   fs.writeFileSync(f, JSON.stringify(pack));
   t.ctx.packs.load();
   const flags = (...set: number[]) => {
@@ -295,19 +295,19 @@ test("gear a session gives is one reward row, whichever of item and flag syncs f
   await sync(t, token, { state: { inventory: inv("4"), flags: flags(11) } });
   // Item first with its shot, flag a sync later: the reward takes the row and the shot.
   await sync(t, token, { state: { inventory: inv("4", "5") } });
-  const shot = await up("equipment:5|reward:12");
+  const shot = await up("loot:5|prize:12");
   t.clock.t += 10_000;
   await sync(t, token, { state: { flags: flags(11, 12) } });
-  // Found in a chest long before the session gives it again: both rows stay.
+  // Found long before the reward gives it again: both rows stay.
   await sync(t, token, { state: { inventory: inv("4", "5", "6") } });
   t.clock.t += 600_000;
   await sync(t, token, { state: { flags: flags(11, 12, 13) } });
   const ev = (await timeline(t, cookie, `?date=${day()}`)).json.events.map((e: any) => [e.kind, e.id, e.shot?.id ?? null]);
   assert.deepEqual(ev.sort((a: any, b: any) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1)), [
-    ["equipment", "6", null],
-    ["reward", "11", null],
-    ["reward", "12", shot.json.id],
-    ["reward", "13", null],
+    ["loot", "6", null],
+    ["prize", "11", null],
+    ["prize", "12", shot.json.id],
+    ["prize", "13", null],
   ]);
   t.close();
 });
@@ -344,7 +344,7 @@ test("days and timeline shapes, tiers, zero deltas, breakdown order, play second
   const { t, cookie, token } = await setup();
   await sync(t, token, { full: true, tz_offset_min: 0, state: { stats: { play_time: 100, steps: 50, gold: 7, battles_won: 48, area_time: { "first/harbor": 10, "first/village": 5 } } } });
   t.clock.t += 600_000;
-  await sync(t, token, { tz_offset_min: 0, state: { stats: { play_time: 700, steps: 50, battles_won: 52, area_time: { "first/harbor": 20, "encore/village": 400, "first/lighthouse": 6 } } } });
+  await sync(t, token, { tz_offset_min: 0, state: { stats: { play_time: 700, steps: 50, battles_won: 52, area_time: { "first/harbor": 20, "replay/village": 400, "first/lighthouse": 6 } } } });
   const days = (await t.call("GET", "/api/v1/games/auth/days?limit=5", { cookie })).json;
   assert.deepEqual(days.days, [{ date: day(), events: 0, play_seconds: 600 }]);
   const tl = (await timeline(t, cookie)).json;
@@ -358,7 +358,7 @@ test("days and timeline shapes, tiers, zero deltas, breakdown order, play second
   const at = tl.stats.find((s: any) => s.id === "area_time");
   assert.equal(at.unit, "seconds");
   assert.deepEqual(at.breakdown.map((b: any) => [b.key, b.group, b.label, b.delta, b.value]), [
-    ["village", "encore", "Starting village", 400, 400],
+    ["village", "replay", "Starting village", 400, 400],
     ["harbor", "first", "Harbor", 10, 20],
     // Keys first seen later in the day count from zero.
     ["lighthouse", "first", "Lighthouse", 6, 6],

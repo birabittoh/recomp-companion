@@ -4,12 +4,10 @@ import { ask, askMessage } from "../ask";
 import { formatBytes, formatDate } from "../format";
 import { locale, t } from "../i18n";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
-import type { GameData, Quota, Shot } from "../types";
+import type { Quota, Shot } from "../types";
 import { shotFilename } from "../save";
 import { ErrorBanner, Spinner } from "../ui";
 import { Lightbox } from "./lightbox";
-import { AlbumView } from "./album";
-import { albumInPhotos, hasAlbum } from "../album";
 
 export const DEFAULT_MAX = 12;
 
@@ -31,24 +29,25 @@ export interface Variant {
   label: string;
 }
 
-const tag = (s: Shot) => (s.variant === "no_ui" ? <em class="badge">{t("No UI")}</em> : null);
 
 interface TabProps {
   gameId: string;
   online?: boolean;
+  /** Capture variants the pack declares; the first one is the default, the others are tagged with their label. */
   variants?: Variant[];
-  /** With an album, the Photos tab shows it. */
-  data?: GameData;
   /** Request poll interval; tests shorten it. */
   pollMs?: number;
 }
 
-export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, data }: TabProps) {
+export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }: TabProps) {
   const [shots, setShots] = useState<Shot[] | null>(null);
   const [cap, setCap] = useState<Record<Kind, number>>({ auto: DEFAULT_MAX, manual: DEFAULT_MAX });
   const [kind, setKind] = useState<Kind>("auto");
-  const [photos, setPhotos] = useState(false);
-  const withPhotos = !!data && albumInPhotos(data) && hasAlbum(data);
+  // A shot taken in a variant other than the default carries that variant's label.
+  const tag = (s: Shot) => {
+    const v = s.variant && s.variant !== (variants[0]?.id ?? "full") ? variants.find((x) => x.id === s.variant) : undefined;
+    return v ? <em class="badge">{v.label}</em> : null;
+  };
   const [open, setOpen] = useState<Shot | null>(null);
   const [error, setError] = useState("");
 
@@ -66,10 +65,7 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, 
       setShots(shots);
       setError("");
       setCap(capacityOf(shots, quota));
-      if (fresh && follow) {
-        setKind(fresh.kind);
-        setPhotos(false);
-      }
+      if (fresh && follow) setKind(fresh.kind);
     } catch (e) {
       if (!alive.current) return;
       setShots((s) => s ?? []);
@@ -83,7 +79,7 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, 
   useEffect(() => startPolling(() => refresh(false), () => (onlineRef.current ? LIVE_MS : IDLE_MS)), [refresh]);
 
   const [picked, setPicked] = useState<string | null>(null);
-  const variant = picked ?? (variants.some((v) => v.id === "full") ? "full" : variants[0]?.id ?? "full");
+  const variant = picked ?? variants[0]?.id ?? "full";
   const [taking, setTaking] = useState(false);
   const [note, setNote] = useState("");
 
@@ -128,17 +124,11 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, 
       {error && <ErrorBanner>{error}</ErrorBanner>}
       <div class="chips" role="tablist">
         {(["auto", "manual"] as const).map((k) => (
-          <button class="chip" role="tab" key={k} aria-selected={!photos && kind === k} onClick={() => { setKind(k); setPhotos(false); }}>
+          <button class="chip" role="tab" key={k} aria-selected={kind === k} onClick={() => setKind(k)}>
             {k === "auto" ? t("Automatic") : t("Manual")} {byKind[k].length}
           </button>
         ))}
-        {withPhotos && (
-          <button class="chip" role="tab" aria-selected={photos} onClick={() => setPhotos(true)}>
-            {t("Album")} {data!.state.album?.length ?? 0}
-          </button>
-        )}
       </div>
-      {photos && withPhotos ? <AlbumView data={data!} gameId={gameId} /> : (<>
       <div class="row" style={{ margin: "0 0 12px" }}>
         <button class="btn primary sm" disabled={taking || !online} onClick={take}>
           {taking ? t("Waiting for the game…") : t("Take screenshot")}
@@ -171,7 +161,6 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, 
           ))}
         </div>
       )}
-      </>)}
       {open && (
         <Lightbox
           url={open.url}

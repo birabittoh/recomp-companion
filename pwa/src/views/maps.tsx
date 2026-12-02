@@ -31,8 +31,8 @@ interface Pt {
   flag?: number;
   opened?: boolean;
   objectId?: number;
-  /** Stays when live actors replace the static NPC markers: it carries a done tick. */
-  challenge?: boolean;
+  /** Stays when live actors replace the static NPC markers: it stands for a page entry and carries a done tick. */
+  linked?: boolean;
   /** Pack relative image of what it holds. */
   icon?: string;
 }
@@ -136,7 +136,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
       key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: pt(m.title) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
       ...(typeof m.flag === "number" ? { flag: m.flag, opened: flag(m.flag) } : {}),
       ...(Array.isArray(m.flags) && m.flags.length ? { opened: allSet(m.flags, flag) } : {}),
-      ...(m.challenge ? { focusId: m.challenge, challenge: true } : {}),
+      ...(m.focus ? { focusId: m.focus, linked: true } : {}),
       ...(m.icon ? { icon: m.icon } : {}),
       ...(typeof m.object_id === "number" ? { objectId: m.object_id } : {}),
     }));
@@ -434,7 +434,7 @@ function MapCanvas(props: {
           {cur.detail && <div class="detail">{cur.detail}</div>}
           {cur.opened !== undefined && (
             <div class="muted small">
-              {cur.challenge
+              {cur.linked
                 ? cur.opened ? t("Done") : t("Not done yet")
                 : cur.opened ? (cur.kind === "chest" ? t("Opened") : t("Found")) : cur.kind === "chest" ? t("Not opened yet") : t("Not found yet")}
             </div>
@@ -580,7 +580,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
 
   const all = useMemo<Pt[]>(() => {
     if (!map) return [];
-    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag).filter((p) => p.challenge || !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
+    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag).filter((p) => p.linked || !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
     for (const m of milestoneViews(data.catalogue, data.state)) {
       milestoneMarkers(m).forEach((k, n) => {
         if ((k.map_id ?? map.id) === map.id)
@@ -597,10 +597,10 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
     const names = new Map<string, string>();
     for (const p of packPoints(map, fetched.id === map.id ? fetched.list : []))
       if (p.objectId !== undefined && (p.kind === "npc" || p.kind === "enemy")) names.set(`${p.kind}:${p.objectId}`, p.title);
-    // An NPC with a challenge marker keeps that marker instead of a live pin.
+    // An NPC that stands for a page entry keeps its marker instead of a live pin.
     const kept = new Set<string>();
     for (const p of packPoints(map, fetched.id === map.id ? fetched.list : []))
-      if (p.challenge && p.objectId !== undefined) kept.add(String(p.objectId));
+      if (p.linked && p.objectId !== undefined) kept.add(String(p.objectId));
     return loc.actors
       .filter((a) => Number.isFinite(a.x) && Number.isFinite(a.y))
       .filter((a) => (a.kind ?? "enemy") !== "npc" || !kept.has(a.id))

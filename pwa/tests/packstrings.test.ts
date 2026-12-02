@@ -7,14 +7,14 @@ const data = (): GameData => ({
   pack: {
     id: "g",
     title: "Game",
-    labels: { areas: { forte: "Forte Village" } },
+    labels: { areas: { harbor: "Harbor Town" } },
     home: { tiles: [{ view: "goals", title: "Story", params: { category: "story" } }, { view: "map" }] },
     maps: [
       { id: "w", title: "World", group: "Overworld", image: "w.webp", width: 1, height: 1, markers: [{ x: 1, y: 2, title: "Old Chest", detail: "Holds a key" }] },
     ],
   },
   catalogue: {
-    labels: { areas: { forte: "Forte Village" } },
+    labels: { areas: { harbor: "Harbor Town" } },
     categories: [{ id: "story", title: "Story" }],
     milestones: [
       { id: "m1", title: "First step", description: "Leave town", category: "story" },
@@ -37,7 +37,7 @@ const it: PackStrings = {
     maps: { w: "Mondo" },
     groups: { Overworld: "Superficie" },
   },
-  text: { "Old Chest": "Vecchio forziere", "Holds a key": "Contiene una chiave", "Forte Village": "Villaggio Forte", "First play": "Prima partita" },
+  text: { "Old Chest": "Vecchio forziere", "Holds a key": "Contiene una chiave", "Harbor Town": "Villaggio Harbor", "First play": "Prima partita" },
 };
 
 describe("localizeGame", () => {
@@ -66,7 +66,7 @@ describe("localizeGame", () => {
     expect(m.markers![0]).toMatchObject({ title: "Vecchio forziere", detail: "Contiene una chiave" });
     expect(d.pack!.home!.tiles![0].title).toBe("La storia");
     expect(d.pack!.home!.tiles![1].title).toBe("Mappa del mondo");
-    expect(d.catalogue.labels!.areas.forte).toBe("Villaggio Forte");
+    expect(d.catalogue.labels!.areas.harbor).toBe("Villaggio Harbor");
     expect(d.catalogue.stats[0].breakdown!.groups!.first).toBe("Prima partita");
   });
 

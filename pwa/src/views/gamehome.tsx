@@ -4,7 +4,8 @@ import { resolveTiles } from "../home";
 import type { Tile } from "../home";
 import { Icon } from "../icons";
 import { t } from "../i18n";
-import type { GameData } from "../types";
+import { pageById } from "../pages";
+import type { GameData, Page } from "../types";
 import { KebabMenu, PresencePill } from "../ui";
 
 const TILE_ICON: Record<string, Parameters<typeof Icon>[0]["name"]> = {
@@ -16,12 +17,12 @@ const TILE_ICON: Record<string, Parameters<typeof Icon>[0]["name"]> = {
   photos: "photo",
   map: "map",
   community: "community",
-  party: "party",
-  album: "album",
   settings: "settings",
 };
+/** A page tile without a pack icon shows one for its type. */
+const PAGE_ICON: Record<Page["type"], Parameters<typeof Icon>[0]["name"]> = { roster: "star", album: "album", checklist: "list", items: "gem" };
 
-function TileLink({ tile, gameId, frames }: { tile: Tile; gameId: string; frames?: { light?: string; dark?: string } }) {
+function TileLink({ tile, gameId, frames, type }: { tile: Tile; gameId: string; frames?: { light?: string; dark?: string }; type?: Page["type"] }) {
   const frame = frames?.[tile.style];
   const style: CSSProperties | undefined = frame ? { ["--frame" as string]: `url("${packUrl(gameId, frame)}")` } : undefined;
   return (
@@ -30,7 +31,7 @@ function TileLink({ tile, gameId, frames }: { tile: Tile; gameId: string; frames
         {tile.icon ? (
           <img src={packUrl(gameId, tile.icon)} alt="" loading="lazy" draggable={false} />
         ) : (
-          <Icon name={TILE_ICON[tile.view] ?? "gem"} />
+          <Icon name={TILE_ICON[tile.view] ?? (type && PAGE_ICON[type]) ?? "gem"} />
         )}
       </span>
       <span class="tile-label">{tile.title}</span>
@@ -83,7 +84,7 @@ export function GameHome(props: {
 
       <nav class="tiles" aria-label={t("Sections")}>
         {tiles.map((t, i) => (
-          <TileLink key={`${t.view}${i}`} tile={t} gameId={gameId} frames={home?.tile_frame} />
+          <TileLink key={`${t.view}${i}`} tile={t} gameId={gameId} frames={home?.tile_frame} type={pageById(data, t.view)?.type} />
         ))}
       </nav>
     </div>

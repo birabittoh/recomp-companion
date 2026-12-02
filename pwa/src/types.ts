@@ -40,8 +40,8 @@ export interface Marker {
   flag?: number;
   /** Several flags: done once every one is set (an NPC with several rewards). */
   flags?: number[];
-  /** Id of the pack challenge entry this marker is, so ?focus= can frame it. */
-  challenge?: string;
+  /** Id of the page entry this marker stands for, so ?focus= can frame it. */
+  focus?: string;
   /** Pack relative image of what the marker holds (a chest's item), shown in its card. */
   icon?: string;
   /** Enemy markers: the game's object id, matches a live actor id. */
@@ -81,8 +81,12 @@ export interface Stat {
   breakdown?: { labels?: string; groups?: Record<string, string> };
   /** Ascending thresholds ("to the next medal"). */
   tiers?: number[];
-  /** Party character id the stat is about; hidden with that character. */
+  /** Roster character id the stat is about; hidden with that character. */
   character?: string;
+  /** False leaves it out of the daily data. */
+  daily?: boolean;
+  /** Shows the running total under the day's change. */
+  daily_total?: boolean;
   variants?: string[];
 }
 
@@ -203,7 +207,23 @@ export interface Home {
   tiles?: HomeTile[];
 }
 
-export interface ChallengeReward {
+/** Another page's entry. */
+export interface PageLink {
+  page: string;
+  id: string;
+}
+
+interface PageBase {
+  id: string;
+  title?: string;
+  variants?: string[];
+  /** The page records timeline events of this kind, shown with `label`. */
+  events?: { kind?: string; label: string; merge_s?: number };
+  /** Adds a "done / total" row to the stats page Collection section. */
+  collection?: { title: string; icon?: string };
+}
+
+export interface ChecklistReward {
   title?: string;
   /** Named by this milestone's title instead of `title`. */
   milestone?: string;
@@ -215,129 +235,163 @@ export interface ChallengeReward {
   flag?: number;
   /** Rank of the result that earns it, 1 the best. */
   tier: number;
-  /** Milestone ids of the items that earn it. */
+  /** Milestone ids of what earns it. */
   items: string[];
+  /** The page entry this reward is, linked from its name. */
+  link?: PageLink;
   variants?: string[];
 }
 
-export interface ChallengeEntry {
+export interface ChecklistEntry {
   id: string;
   title: string;
   subtitle?: string;
   variants?: string[];
   markers?: Marker[];
-  rewards: ChallengeReward[];
+  rewards: ChecklistReward[];
 }
 
-/** Things to do somewhere whose rewards depend on the items the player holds (spec 4.3). */
-export interface Challenges {
-  title?: string;
+/** Things to do somewhere whose rewards depend on what the player holds (spec 4.3). */
+export interface ChecklistPage extends PageBase {
+  type: "checklist";
   description?: string;
-  /** Heading over the items that earn a reward. */
+  /** Heading over the milestones that earn a reward. */
   items_title?: string;
-  /** Short display text per item milestone id. */
+  /** Short display text per milestone id. */
   labels?: Record<string, string>;
-  /** Item milestone id to the flag that says the loaded save holds it. */
+  /** Milestone id to the flag that says the loaded save holds it. */
   held?: Record<string, number>;
-  entries: ChallengeEntry[];
+  entries: ChecklistEntry[];
 }
 
-export interface EquipmentSource {
-  /** chest, hidden, unison, session, shop, give or start; others show their raw name. */
+export interface ItemSource {
+  /** Shown through the page's `kinds` text; the raw kind otherwise. */
   kind: string;
   title: string;
   /** Game flag set once this source was looted. */
   flag?: number;
-  /** Id of the challenges entry of a session reward. */
-  challenge?: string;
+  link?: PageLink;
   markers?: Marker[];
   variants?: string[];
 }
 
-export interface EquipmentEntry {
-  /** The item id, matched against the game's inventory. */
+export interface ItemEntry {
+  /** Matched against the game's inventory. */
   id: string;
   title: string;
   group: string;
   icon?: string;
-  /** Names of the characters that can use it. */
+  /** Names of the roster characters that can use it. */
   owners?: string[];
   /** Owners for a release whose list differs from `owners`, keyed by variant. */
   variant_owners?: Record<string, string[]>;
   order?: number;
-  sources?: EquipmentSource[];
+  sources?: ItemSource[];
   variants?: string[];
 }
 
-/** Every weapon, armor piece and accessory with where to find it (spec 4.4). */
-export interface Equipment {
-  title?: string;
+/** Every item of a kind with where to find it, ticked from the inventory (spec 4.3). */
+export interface ItemsPage extends PageBase {
+  type: "items";
   groups: { id: string; title: string }[];
-  entries: EquipmentEntry[];
+  kinds?: Record<string, string>;
+  entries: ItemEntry[];
 }
 
-export interface PartyMagic {
+export interface Ability {
   id: number;
   name: string;
-  kind: "light" | "dark";
-  /** Character level at which it is learned. */
+  kind?: string;
+  /** Level at which it is learned. */
   level: number;
-  echoes?: number;
   icon?: string;
+  fields?: Record<string, number | string>;
   variants?: string[];
 }
 
-export interface PartyCharacter {
-  /** Matches the id the game's party answer uses. */
+export interface RosterCharacter {
+  /** Matches the id the game's answer uses. */
   id: string;
   /** English name; display through pt(). */
   name: string;
   portrait: string;
   portrait_big?: string;
-  /** Milestone done once the character has joined; makes them known without a party answer. */
+  /** Milestone done once the character has joined; makes them known without an answer. */
   joined?: string;
   variants?: string[];
-  magic: PartyMagic[];
+  abilities: Ability[];
 }
 
-/** Every character of the release with the magic they learn (spec 4.5). */
-export interface PartyRoster {
-  title?: string;
-  characters: PartyCharacter[];
-}
-
-/** One grade tier of the in-game photo album; 0 is the best. */
-export interface AlbumGrade {
-  id: number;
-  name: string;
-  /** Absolute pack URL. */
+export interface AbilityKind {
+  id: string;
+  title: string;
   icon?: string;
+  shape?: "circle" | "diamond" | "square" | "triangle";
+  color?: string;
 }
 
-/** Title and grade tiers of the in-game photo album (spec 4.6). */
-export interface AlbumInfo {
-  title?: string;
-  /** Album is a tab of the photos view, not a tile of its own. */
-  in_photos?: boolean;
-  grades?: AlbumGrade[];
+export interface Gauge {
+  value: string;
+  max: string;
+  label: string;
+  colors?: string[];
 }
 
-/** One photograph; develop 1 is undeveloped (white), 0 fully developed. */
+/** Characters with what they learn, and the running game's answer about them (spec 4.3). */
+export interface RosterPage extends PageBase {
+  type: "roster";
+  request?: string;
+  items?: string;
+  characters: RosterCharacter[];
+  ability_kinds?: AbilityKind[];
+  ability_fields?: { id: string; label: string }[];
+  abilities_title?: string;
+  levels?: number[];
+  gauges?: Gauge[];
+}
+
+export interface Cond {
+  field: string;
+  min?: number;
+  max?: number;
+}
+
+export interface AlbumField {
+  id: string;
+  label?: string;
+  format?: "number" | "percent" | "label";
+  labels?: Record<string, { name: string; icon?: string }>;
+  show_when?: Cond;
+}
+
+export interface AlbumEffect {
+  field: string;
+  kind: "veil" | "desaturate" | "blur";
+  color?: string;
+  invert?: boolean;
+}
+
+/** Pictures the game keeps, with the fields it reports for each (spec 4.3). */
+export interface AlbumPage extends PageBase {
+  type: "album";
+  fields?: AlbumField[];
+  image?: { effects?: AlbumEffect[]; transition_s?: number; save_when?: Cond; pending_label?: string };
+}
+
+export type Page = ChecklistPage | ItemsPage | RosterPage | AlbumPage;
+
+/** One picture of the game's album: numeric fields the pack's album page labels. */
 export interface AlbumEntry {
   key: string;
-  score: number;
-  grade: number;
-  develop: number;
   taken_at: number;
+  fields: Record<string, number>;
   /** Absent until the game has uploaded the picture. */
   image?: string;
 }
 
 export interface Pack {
-  album?: AlbumInfo | null;
-  party?: PartyRoster | null;
-  challenges?: Challenges | null;
-  equipment?: Equipment | null;
+  /** Pages the pack registers, already narrowed to the effective variant. */
+  pages?: Page[];
   home?: Home | null;
   schema?: number;
   id: string;
@@ -352,10 +406,10 @@ export interface Pack {
   default_variant?: string | null;
   /** Label tables referenced by stat breakdowns: { areas: { key: "Title" } }. */
   labels?: Record<string, Record<string, string>>;
-  /** Variants the game can capture, e.g. ["full", "no_ui"]. */
-  /** Icons of the stats page Collection rows computed by the app. */
-  collection?: Record<string, string>;
+  /** Capture variants the game can produce, e.g. ["full", {"id": "no_ui", "label": "No UI"}]. */
   screenshot_variants?: (string | { id: string; label?: string })[];
+  /** Id of the stat holding play time in seconds. */
+  play_time_stat?: string;
   /** Language to the versioned URL of the pack's translations (spec 4.2). */
   strings?: Record<string, string>;
   /** False: the game shows no community numbers. */
@@ -547,8 +601,9 @@ export interface Tier {
 
 export interface TimelineEvent {
   at: number;
-  /** equipment: id is the item id; reward: id is the session reward's flag, description the session. */
-  kind: "milestone" | "achievement" | "equipment" | "reward";
+  /** "milestone", "achievement", or the kind of a page's events (`label` says what it is). */
+  kind: string;
+  label?: string;
   id: string;
   title: string;
   description?: string;
@@ -557,6 +612,7 @@ export interface TimelineEvent {
 
 export interface TimelineStat {
   id: string;
+  daily_total?: boolean;
   title: string;
   unit?: string;
   value: number;

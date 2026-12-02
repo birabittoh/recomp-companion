@@ -28,7 +28,7 @@ docs/       this spec, protocol.md, integration guides
 
 ## 1. Concepts
 
-* **game_id**: stable lowercase slug (`eternalsonata`, `dq9`, `nocturne`).
+* **game_id**: stable lowercase slug (`mygame`, `dq9`, `nocturne`).
 * **Game pack**: static `pack.json` + assets served by the server under
   `/packs/<game_id>/`. Holds the full catalogue (so the PWA can show what is
   *left*), the theme, and maps. Optional: a game can run with no pack, using
@@ -38,7 +38,7 @@ docs/       this spec, protocol.md, integration guides
   merged into the catalogue (`source: "runtime"`). Pack entries win on display
   fields; runtime-only entries are appended.
 * **Milestone**: something done or not done, optionally with a counter
-  (`progress`/`total`, e.g. "Score Pieces 12/48"). May be `secret` (title
+  (`progress`/`total`, e.g. "Star Shards 12/48"). May be `secret` (title
   hidden in the PWA until done). May point at a map marker.
 * **Stat**: a number with a unit: `count`, `seconds`, `currency`, `percent`,
   `distance`, `raw`. Shown, not judged.
@@ -49,7 +49,7 @@ docs/       this spec, protocol.md, integration guides
   When the map has a `transform`, `x`/`y` are world coordinates instead (see
   §4). `heading` is optional, a finite number in radians: the facing as the
   direction vector `(sin h, cos h)` in the location's own `(x, y)` space (so
-  Eternal Sonata sends its yaw as is). With a heading the pin is an arrow; a
+  a game whose yaw is measured from the +y axis sends it as is). With a heading the pin is an arrow; a
   location without one is a dot. The server rejects a non finite heading with
   400 and drops it for label-only locations.
 * **Actors**: optional `location.actors: [{id, x, y, heading?, kind?, label?}]`,
@@ -72,8 +72,8 @@ docs/       this spec, protocol.md, integration guides
   the loaded save holds. `items` maps an item id to the count held loose
   (1 to 2^31, an entry below 1 is dropped); `worn` maps a holder id (a
   character) to its slot list in order, `""` or `"0"` being an empty slot.
-  Every id matches `^[a-z0-9_.:-]{1,64}$` (Eternal Sonata uses decimal item
-  ids), so other games can use names. At most 2048 `items`, 64 holders and 16
+  Every id matches `^[a-z0-9_.:-]{1,64}$`, so a game can use decimal item
+  ids or names. At most 2048 `items`, 64 holders and 16
   slots each, else 413; a bad shape or id is a 400. It follows the loaded
   save, so it is replaced wholesale: newest device wins, `null` removes it,
   absent keeps it. It goes with the normal sync only, never in the live
@@ -82,15 +82,15 @@ docs/       this spec, protocol.md, integration guides
   `items` or `worn` (`"0"` and `""` excluded) to the time it was first seen. It
   is never lowered, not by a `null`, a full sync or an older save, and it merges
   across devices like milestones. At most 8192 ids are kept.
-* **Album** (ABI minor 9): optional `state.album`, an in-game photo album as an
-  array in display order of `{key, score, grade, develop, taken_at}`. `key` is the
-  host's stable id of the photograph (`^[a-z0-9_.:-]{1,64}$`, unique in the
-  array), `score` 0 to 1 (shown as a percent), `grade` a small tier (0 best,
-  named by the pack, 4.6), `develop` 0 to 1 where 1 is completely undeveloped
-  (white) and 0 fully developed, `taken_at` Unix seconds or 0. At most 64
-  entries (413 past that); a bad shape, key or number is a 400, `score` and
-  `develop` are clamped to 0..1 and `grade` to 0..99, a repeated key keeps its
-  first entry. It is replaced as a whole: newest device wins, `null` removes
+* **Album** (ABI minor 9): optional `state.album`, pictures the game keeps (a
+  photo album, a gallery, a bestiary), as an array in display order of
+  `{key, taken_at, fields}`. `key` is the host's stable id of the picture
+  (`^[a-z0-9_.:-]{1,64}$`, unique in the array), `taken_at` Unix seconds or 0,
+  `fields` up to 16 numbers keyed like ids. The module gives fields no meaning:
+  an album page (4.3) says how to label, format and hide them and which ones
+  drive effects on the picture. At most 64 entries (413 past that, also past 16
+  fields); a bad shape, key or number is a 400, a repeated key keeps its first
+  entry. An entry without `fields` takes its other numeric keys as fields. It is replaced as a whole: newest device wins, `null` removes
   it, absent keeps it. Sync only, never in the live stream, and only when it
   changed. The pictures travel apart (3.4a).
 * **Screenshot**: kind `manual` (user pressed the bind) or `auto` (taken on
@@ -127,7 +127,7 @@ headers still work. Every response has `"ok": true` or
 
 ### 3.1 `POST /api/v1/device/pair/start`
 ```json
-{ "game_id": "eternalsonata", "game_version": "1.2.0", "platform": "win-amd64",
+{ "game_id": "mygame", "game_version": "1.2.0", "platform": "win-amd64",
   "device_name": "DESKTOP-ABC", "client_version": "1.0.0" }
 ```
 → `{ ok, pair_code, pair_secret, pair_url, expires_in, poll_interval }`
@@ -141,7 +141,7 @@ The token is returned exactly once; the pair record is deleted after.
 ```json
 {
   "device_token": "...",
-  "game_id": "eternalsonata",
+  "game_id": "mygame",
   "game_version": "1.2.0",
   "full": true,
   "definitions": {
@@ -157,11 +157,11 @@ The token is returned exactly once; the pair record is deleted after.
     "milestones":   { "ch1_clear": { "done": true, "progress": 0, "at": 1764400000 } },
     "stats":        { "play_time": 12345 },
     "achievements": { "1": { "unlocked": true, "at": 1764400000 } },
-    "location":     { "map_id": "world", "x": 512, "y": 300, "heading": 1.57, "label": "Forte Village",
+    "location":     { "map_id": "world", "x": 512, "y": 300, "heading": 1.57, "label": "Harbor",
                       "actors": [{ "id": "41", "x": 520, "y": 310, "heading": 0.3, "kind": "enemy" }] },
     "flags":        { "first": 512, "bits": "KA==" },
-    "inventory":    { "items": { "1": 1, "209": 4 }, "worn": { "allegretto": ["5", "162", "0", "0"] } },
-    "session":      { "playing": true, "label": "Chapter 2", "variant": "ps3" }
+    "inventory":    { "items": { "1": 1, "209": 4 }, "worn": { "ada": ["5", "162", "0", "0"] } },
+    "session":      { "playing": true, "label": "Chapter 2", "variant": "console" }
   }
 }
 ```
@@ -246,7 +246,8 @@ per device (429). The key does not have to be in the synced album yet.
   stored picture's id. A request whose `v` equals the current id is immutable for
   a year; any other revalidates through the `ETag`, so a re-uploaded key gets a
   new URL. The pictures are always proxied, whatever `RCOMP_S3_PROXY` says. The
-  games reply also carries `pack.album` (4.6).
+  games reply also carries the pack's pages for the effective variant as
+  `pack.pages` (4.3).
 * `GET  /api/v1/devices`, `DELETE /api/v1/devices/:id`
 * `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
   `{ discord_enabled, dev_login, public_url }`.
@@ -300,9 +301,9 @@ per device (429). The key does not have to be in the synced album yet.
 ```json
 {
   "schema": 1,
-  "id": "eternalsonata",
-  "title": "Eternal Sonata",
-  "short_title": "Sonata",
+  "id": "mygame",
+  "title": "My Game",
+  "short_title": "MyGame",
   "icon": "icon-512.png",
   "theme": { "primary": "#3b4ea8", "accent": "#f3c969", "background": "#0f1226",
              "surface": "#1a1f3d", "text": "#eef0ff", "font": "Cormorant Garamond" },
@@ -314,8 +315,8 @@ per device (429). The key does not have to be in the synced album yet.
                       "category": "general", "order": 0 } ],
   "achievements": [ { "id": "1", "title": "...", "description": "...",
                       "gamerscore": 10, "secret": false, "icon": "ach/1.png" } ],
-  "default_variant": "360",
-  "screenshot_variants": ["full", "no_ui"],
+  "default_variant": "pc",
+  "screenshot_variants": ["full", { "id": "no_ui", "label": "No UI" }],
   "home": {
     "background": "assets/home_bg.webp",
     "logo": "assets/logo.png",
@@ -328,11 +329,11 @@ per device (429). The key does not have to be in the synced album yet.
 }
 ```
 `home` describes the PWA's landing screen: a full-bleed background, a logo and
-a grid of tiles. `tiles[].view` is one of `overview`, `goals`, `stats`,
-`trophies`, `photos`, `map`, `community`, `party`, `settings`, `album` (4.6), `challenges` (§4.3),
-`equipment` (§4.4);
+a grid of tiles. `tiles[].view` is a built-in view (`overview`, `timeline`,
+`goals`, `stats`, `trophies`, `photos`, `map`, `community`, `settings`) or the id
+of one of the pack's pages (§4.3);
 `params.category` opens `goals` filtered to that category; a tile may carry
-`variants` like a milestone (§4.1), so a PS3 only section has no tile on 360; `style` is `light`
+`variants` like a milestone (§4.1), so a section one release lacks has no tile there; `style` is `light`
 or `dark`. Every `home` field is optional and the PWA falls back to the theme,
 the title, a CSS frame, built-in icons and a default tile set. The server
 rewrites `home` paths to absolute `/packs/<id>/...` URLs and drops any that
@@ -349,7 +350,7 @@ stays in pixels. A heading maps the same way: the pixel direction is
 (`chest`, `npc`, `save`, `shop`, `interact`, `passage`, `enemy`; other values render
 as a generic marker), `detail` (text in the marker card), `dest` (passages:
 destination map id, the card offers a button to go there and frames the
-passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `flags` (numbers: done once every one is set, for an NPC with several rewards), `icon` (a pack relative image of what the marker holds, shown in its card and hidden with spoilers off), `challenge` (the id of a challenges entry, §4.3: `?focus=` frames it, and it stays on the map while live actors replace the other NPC markers), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
+passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `flags` (numbers: done once every one is set, for an NPC with several rewards), `icon` (a pack relative image of what the marker holds, shown in its card and hidden with spoilers off), `focus` (the id of a page entry the marker stands for, §4.3: `?focus=` frames it, it reads done or not done, and it stays on the map while live actors replace the other NPC markers), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
 map pixels.
 
 `alt` marks a map as one version of a place that other maps also show (a village by
@@ -393,13 +394,12 @@ developer. Translations live in `strings/` (section 4.2).
 
 ### 4.1 Variants (releases of one game)
 
-A game can ship in releases that differ in content (Eternal Sonata: `360` and
-`ps3`). The device reports its release as `state.session.variant` (`[a-z0-9_-]`,
+A game can ship in releases that differ in content (say `pc` and `console`). The device reports its release as `state.session.variant` (`[a-z0-9_-]`,
 1 to 16 chars; `rcomp_set_variant`). It is stored with the session, so the newest
 device wins, and the game reply carries it as top level `variant` (null when
 unknown). Not to be confused with `screenshot_variants`, which are capture modes.
 
-* `variants: ["ps3"]` may sit on a milestone, stat or achievement (pack or
+* `variants: ["console"]` may sit on a milestone, stat or achievement (pack or
   runtime definition), on a `maps[]` entry and on an individual marker. It is a
   non empty array of variant ids; absent means every variant.
 * The effective variant is the reported one, else the pack's optional
@@ -411,7 +411,8 @@ unknown). Not to be confused with `screenshot_variants`, which are capture modes
 * Hiding is display only: the server never rejects or drops state ids of a
   restricted entry, whatever the variant, and the game's `catalogue` reply is
   unfiltered.
-* `party.characters[]` and their `magic[]` entries (§4.5) take `variants` too, and are filtered the same way.
+* Pages (§4.3), and the entries, rewards, sources, markers, characters and
+  abilities in them, take `variants` too and are filtered the same way.
 * A map id may appear in several `maps[]` entries when their `variants` are
   disjoint (one image and marker set per release, for example). An entry without
   `variants` cannot share its id. Map lookups by id are made after filtering, so
@@ -451,8 +452,9 @@ unknown). Not to be confused with `screenshot_variants`, which are capture modes
   formatting and are never replaced.
 * `text` is a lookup by exact English string for everything that has no id: map
   marker `title` and `detail`, `location.label`, live actor labels, session
-  labels, breakdown label tables (`labels`), breakdown `groups` titles and
-  untranslated category, tile, map and group titles.
+  labels, breakdown label tables (`labels`), breakdown `groups` titles, every
+  text of a page (§4.3) and untranslated category, tile, map and group titles.
+  A page's own title also takes a `tiles` entry under its id.
 * Anything not translated stays English. Redacted secrets (`"Secret"` stubs) are
   never translated by id, so a title cannot leak.
 * The PWA's own interface strings are not part of a pack.
@@ -465,137 +467,143 @@ JSON; a request whose `v` equals the current hash is immutable for a year, any
 other request revalidates through the `ETag`, so edits show up after a reload of
 the packs despite the one hour cache of pack files.
 
-### 4.3 Challenges
+### 4.3 Pages
 
-Optional `challenges`: things to do at a place whose rewards depend on which
-items the player holds (Eternal Sonata's score piece sessions).
+A pack registers its own pages in `pages`, an array of at most 32. Each page has
+an `id` (`[a-z0-9_-]`, 1 to 32 chars, unique, not a built-in view name), a
+`type` that picks one of the mechanisms below, an optional `title` and
+`variants`. A page is routed at `/games/<game_id>/<id>`, a home tile opens it by
+`view: "<id>"`, and with no `tiles` every page gets one. The module only defines
+what a type does; what a page is called, what its entries are and how its
+numbers read is the pack's. A bad page rejects the pack like any other invalid
+field, and the server returns the pages for the effective variant as
+`pack.pages`.
 
-```json
-"challenges": {
-  "title": "Score piece sessions", "description": "...", "items_title": "Score Pieces",
-  "held": { "score_piece_01": 2049 },
-  "labels": { "score_piece_01": "1" },
-  "entries": [ { "id": "session_01", "title": "Celebrity Marcato", "subtitle": "Baroque Castle",
-                 "markers": [{ "map_id": "bqj16", "x": 596, "y": 292 }],
-                 "rewards": [ { "title": "EZI String Phone", "flag": 1733, "tier": 1, "items": ["score_piece_01"] },
-                              { "milestone": "score_piece_31", "instead": "Snowpuff Cookie", "flag": 1756,
-                                "tier": 2, "items": ["score_piece_03"] } ] } ]
-}
-```
+Two fields are shared by `checklist` and `items` pages:
 
-* Items are milestone ids; `held` maps each to the flag (in `state.flags`) that
-  says the loaded save holds it now, which a latched milestone cannot say.
-  `labels` is optional short text per item.
-* A reward is named by `title` or by a `milestone`'s title, with an optional
-  pack relative `icon`; `instead` is what is given when it cannot be. `flag` is set once it is collected, `tier` ranks
-  the result that earns it (1 the best) and `items` are the items that earn it.
-* An entry is done when every reward flag is set. Against the rewards not yet
-  collected, the PWA colours an entry green when the player holds an item of
-  their best tier, yellow when they hold any item that earns one, red
-  otherwise, and no colour once all are collected. It shows rewards and items
-  only with spoilers on, greying the items not held.
-* `variants` may sit on an entry, a marker and a reward; the server returns
-  the block for the effective variant as `pack.challenges`.
+* `events: {label, kind?, merge_s?}` records timeline events (§8.3) under
+  `kind` (default the page id; `[a-z0-9_]`, not `milestone` or `achievement`,
+  unique across pages), shown with `label`.
+* `collection: {title, icon?}` adds a "done / total" row to the Collection
+  section of the stats page.
 
-### 4.4 Equipment
+A `link: {page, id}` names another page's entry; the PWA links it as
+`/games/<game_id>/<page>?focus=<id>`, which scrolls to and flags that entry.
 
-Optional `equipment`: a collection list of things the player can hold, with
-where each is found (Eternal Sonata's weapons, armor and accessories). An entry
-is matched to `state.inventory` by its `id`.
+**`checklist`**: things to do somewhere whose rewards depend on what the player
+holds.
 
 ```json
-"equipment": {
-  "title": "Equipment",
-  "groups": [ { "id": "weapon", "title": "Weapons" }, { "id": "armor", "title": "Armor" },
-              { "id": "accessory", "title": "Accessories" } ],
-  "entries": [ { "id": "1", "title": "Hunting Knife", "group": "weapon", "icon": "assets/items/12.png",
-                 "owners": ["Allegretto"], "order": 1,
-                 "sources": [
-                   { "kind": "start", "title": "Allegretto's starting gear" },
-                   { "kind": "chest", "title": "Adagio Swamp: West Side", "flag": 1313,
-                     "markers": [ { "map_id": "adg01", "x": 762, "y": 324 } ] },
-                   { "kind": "session", "title": "Celebrity Marcato", "challenge": "session_01", "flag": 1733 } ] } ]
-}
+{ "id": "quests", "type": "checklist", "title": "Side quests", "description": "...",
+  "items_title": "Relics", "held": { "relic_01": 2049 }, "labels": { "relic_01": "1" },
+  "events": { "kind": "prize", "label": "Quest prize", "merge_s": 120 },
+  "collection": { "title": "Quest prizes", "icon": "assets/icons/quests.png" },
+  "entries": [ { "id": "q01", "title": "The ferryman", "subtitle": "Harbor",
+                 "markers": [ { "map_id": "harbor", "x": 120, "y": 340 } ],
+                 "rewards": [ { "title": "Brass Ring", "flag": 1733, "tier": 1, "items": ["relic_01"],
+                                "link": { "page": "gear", "id": "418" } },
+                              { "milestone": "relic_31", "instead": "Cookie", "flag": 1756,
+                                "tier": 2, "items": ["relic_03"] } ] } ] }
 ```
 
-* `groups` are unique ids with a title; an entry names one. `owners` are the
-  display names of the characters that can use it (`variant_owners` replaces them for a variant whose list differs), `order` sorts, `icon` is a
-  pack relative image.
-* A source has a `kind` (an id; the PWA knows `chest`, `hidden`, `unison`,
-  `session`, `shop`, `give`, `drop` and `start`, and shows any other as its raw name), a
-  `title`, an optional `flag` (the game flag set once that source was looted)
-  and optional `markers` (`map_id`, `x`, `y` in map pixels, like §4.1). A
-  `challenge` is the id of a challenges entry (§4.3), for a session reward.
-* `variants` may sit on an entry, a source and a marker; the server returns
-  the block for the effective variant as `pack.equipment`, and the PWA filters
-  again.
-* An entry is done once its id was ever held: in `state.inventory` now (held)
-  or in `inventory_seen` (seen before). A game that reports no inventory leaves
-  the entry unknown, which is not the same as not held.
+* A reward needs `title` or `milestone` (named by that milestone's title).
+  `tier` (1 the best) ranks the result that earns it, `items` are the milestone
+  ids that earn it, `flag` is set once it is collected, `instead` is what is
+  given when it cannot be, `icon` a pack image.
+* `held` maps a milestone to the flag that says the loaded save holds it; with
+  spoilers on, each entry's check is coloured by how the held items do against
+  the rewards still to collect. `labels` gives short text per milestone id,
+  `items_title` heads them.
+* An entry is done once every reward flag is set; the view filters all, left,
+  partial and done. Markers give it a map link (and `focus` markers, §4, frame
+  it).
 
-### 4.5 Party
-
-Optional `party`: every character of the release with the magic they learn, for
-the Party screen. It lists the whole roster so the screen works with the game
-closed; who is in the party now comes from the game's `party` answer.
+**`items`**: everything of a kind the player can hold, with where to find it,
+ticked from `state.inventory`.
 
 ```json
-"party": {
-  "title": "Party",
-  "characters": [ { "id": "allegretto", "name": "Allegretto",
-                    "portrait": "assets/portraits/allegretto.webp",
-                    "portrait_big": "assets/portraits/allegretto_big.webp",
-                    "variants": ["ps3"],
-                    "magic": [ { "id": 1, "name": "Light Shot", "kind": "light", "level": 12,
-                                 "echoes": 3, "icon": "assets/magic/1.png", "variants": ["ps3"] } ] } ]
-}
+{ "id": "gear", "type": "items", "title": "Gear",
+  "groups": [ { "id": "weapon", "title": "Weapons" } ],
+  "kinds": { "chest": "Chest", "quest": "Quest reward" },
+  "events": { "label": "New gear" },
+  "entries": [ { "id": "418", "title": "Brass Ring", "group": "weapon", "icon": "assets/items/418.png",
+                 "owners": ["Ada"], "variant_owners": { "console": ["Ada", "Bo"] }, "order": 3,
+                 "sources": [ { "kind": "chest", "title": "Harbor", "flag": 905,
+                                "markers": [ { "map_id": "harbor", "x": 8, "y": 9 } ] },
+                              { "kind": "quest", "title": "The ferryman", "flag": 1733,
+                                "link": { "page": "quests", "id": "q01" } } ] } ] }
 ```
 
-* `id` is a unique id, the same one the game's party answer uses; `name` is the
-  English display name. It also keys equipment `owners` (§4.4), so the two
-  must spell a name alike. Names and magic names are English source text
-  translated through `strings.text` (§4.2) when shown.
-* `joined` is an optional milestone id, done once the character has joined; the
-  PWA then counts them as met even without a party answer (spoilers).
-* `portrait` and `portrait_big` are pack relative images (the big one falls back
-  to `portrait`). Magic is in display order: `kind` is `light` or `dark`,
-  `level` (1 to 99) is where the character learns it, `echoes` its cost,
-  `icon` an optional pack relative image (the PWA draws a light or dark glyph
-  without one).
-* `variants` may sit on a character and on a magic entry; the server returns the
-  block for the effective variant as `pack.party`, and the PWA filters again.
-* The `party` answer's members are `{id, name?, level, hp, hp_max, exp}`, `exp`
-  being the total EXP. EXP maps to a level by the game's curve (`pwa/src/exp.ts`):
-  the first level costs 200; then `cost += inc; inc += step; step += 9` from
-  `inc = 10`, `step = 45`, each cost truncated; level 99 and 99,999,999 EXP cap it.
+* `id` is matched against the inventory's item ids. An entry is held now (loose
+  or worn), held before (in `inventory_seen`), not held, or unknown while the
+  game reports no inventory. `group` must be one of `groups`.
+* `owners` names characters of the pack's first roster page by English name;
+  `variant_owners` replaces it for one variant. Items only unmet characters use
+  are hidden like secrets with spoilers off.
+* A source shows its `kind` through `kinds` (the raw kind when missing), a map
+  link per marker, a link chip titled by the linked page, and "already
+  collected" once `flag` is set.
 
-### 4.6 Album
-
-Optional `album`: the title and grade tiers of an in-game photo album (`state.album`,
-section 1). The view and its home tile show when the pack has the
-block or the game has reported photographs.
+**`roster`**: characters with what they learn, and the running game's answer
+about who is with the player now.
 
 ```json
-"album": {
-  "title": "Photo album",
-  "in_photos": false,
-  "grades": [ { "id": 0, "name": "Excellent", "icon": "assets/grades/0.png" },
-              { "id": 1, "name": "Good" } ]
-}
+{ "id": "crew", "type": "roster", "title": "Crew", "request": "members", "items": "gear",
+  "ability_kinds": [ { "id": "fire", "title": "Fire", "icon": "sun", "shape": "circle", "color": "#e0a82e" } ],
+  "ability_fields": [ { "id": "cost", "label": "Cost" } ],
+  "abilities_title": "Spells",
+  "levels": [0, 200, 410, 675],
+  "gauges": [ { "value": "hp", "max": "hp_max", "label": "Health", "colors": ["#e0301e", "#5fb52a"] } ],
+  "characters": [ { "id": "ada", "name": "Ada", "portrait": "assets/portraits/ada.webp",
+                    "portrait_big": "assets/portraits/ada_big.webp", "joined": "joined_ada",
+                    "abilities": [ { "id": 1, "name": "Spark", "kind": "fire", "level": 5,
+                                     "icon": "assets/spells/1.png", "fields": { "cost": 3 } } ] } ] }
 ```
 
-* `in_photos` (boolean, default false): show the album as a tab of the screenshots
-  view and leave it out of the default tiles, instead of a tile of its own.
-* `title` (up to 100 chars) names the tile and the view; the PWA falls back to a
-  translated "Album".
-* `grades` lists the tiers an entry's `grade` can take: `id` an integer from 0
-  (best) to 99, unique; `name` required (up to 100 chars); `icon` an optional
-  pack relative image. The server rewrites icons to absolute `/packs/<id>/...`
-  URLs in `pack.album`. A grade the pack does not name shows as one to three
-  stars by rank.
-* `title` and grade names are translated through `strings.text` (4.2) by exact
-  English text; a `tiles.album` string overrides the title.
-* A bad `album` block rejects the pack like any other invalid field.
+* `request` is the live request kind (3.7) the game answers with
+  `{members: [{id, name?, level?, exp?, ...numbers}]}` (or the bare list). The
+  answer is asked for while the game is online and remembered per browser, so
+  the page works with the game closed; characters missing from it are greyed.
+  Every other number a member carries is kept by key for `gauges`.
+* `id` matches the answer's member id; `name` is English source text that also
+  keys item `owners`. A done `joined` milestone, or any answer naming the
+  character, counts them as met (spoilers).
+* `abilities` are in display order; `kind` picks one of `ability_kinds` (title,
+  a built-in `sun` or `moon` glyph or a pack image, a `shape` of `circle`,
+  `diamond`, `square` or `triangle` for the level graph, and a `color`).
+  `fields` are shown as "<label>: <value>" for each of `ability_fields`. An id
+  may repeat within a kind when the variants are disjoint.
+* `levels` (ascending, starting at 0) is the experience at which each level
+  starts; with it the character page draws the level curve with every ability
+  at its level and the member's `exp` on it. Without it there is no graph.
+* `gauges` draw a bar per member from two answer keys; `colors` spread one
+  gradient over the whole track, otherwise the theme's bar is used.
+* `items` names an items page whose entries the character page lists by owner.
+
+**`album`**: how to show `state.album` (§1).
+
+```json
+{ "id": "photos2", "type": "album", "title": "Photo album",
+  "fields": [ { "id": "quality", "format": "percent", "show_when": { "field": "fade", "max": 0 } },
+              { "id": "rank", "format": "label", "labels": { "0": { "name": "A", "icon": "assets/a.png" } },
+                "show_when": { "field": "fade", "max": 0 } } ],
+  "image": { "effects": [ { "field": "fade", "kind": "veil", "color": "#ffffff" },
+                          { "field": "fade", "kind": "desaturate" } ],
+             "transition_s": 15, "save_when": { "field": "fade", "max": 0 },
+             "pending_label": "Developing" } }
+```
+
+* `fields` (at most 16) are shown in order under each picture when the entry
+  has them and their `show_when` holds (`{field, min?, max?}`): `percent`
+  formats a 0..1 value, `label` names a value through `labels` (keyed by the
+  value as a string, with an optional icon), `number` (the default) prints it
+  with its `label`.
+* `image.effects` (at most 4) drive the picture from a field clamped to 0..1
+  (`invert` flips it): `veil` lays a `color` layer at that opacity,
+  `desaturate` and `blur` filter the picture. They ease over `transition_s`
+  seconds, so a value the game changes slowly animates; a jump redraws at once.
+* `save_when` holds back the save button until it holds; `pending_label`
+  replaces "No picture yet" while the game has not uploaded the picture.
 
 ## 5. Screenshots: storage budget
 
@@ -768,20 +776,23 @@ now forwards here. A host that can render the two apart no longer needs a
 `no_ui` capture variant to offer a clean image; the variant mechanism stays
 for hosts that cannot.
 
-`RCOMP_ABI_MINOR = 9` adds the photo album:
+`RCOMP_ABI_MINOR = 9` adds the album:
 
 ```c
-typedef struct rcomp_album_entry { const char* key; double score; int grade;
-                                   double develop; int64_t taken_at; } rcomp_album_entry;
+typedef struct rcomp_album_field { const char* id; double value; } rcomp_album_field;
+typedef struct rcomp_album_entry { const char* key; int64_t taken_at;
+                                   const rcomp_album_field* fields; int field_count; } rcomp_album_entry;
 int rcomp_set_album(const rcomp_album_entry* entries, int count);
 int rcomp_clear_album(void);
 int rcomp_album_wants_image(const char* key);
 int rcomp_submit_album_image_rgba(const char* key, const uint8_t* rgba, int w, int h, int stride);
 ```
 `rcomp_set_album` replaces `state.album` (at most 64 entries, ids as in the
-inventory, unique keys, else `RCOMP_ERR_ARG`; `grade` is clamped to 0..99).
-`score` and `develop` are rounded to 0.01 before comparing, so a value that
-drifts slowly does not sync every tick; the call does no I/O. `rcomp_clear_album`
+inventory, unique keys, at most 16 fields each with unique ids and finite values
+up to 1e12 in size, else `RCOMP_ERR_ARG`). Field values are rounded to 0.01
+before comparing and sending, so a value that drifts slowly does not sync every
+tick; the call does no I/O. The pack's album page (§4.3) gives the fields their
+meaning. `rcomp_clear_album`
 sends `album: null`. `rcomp_album_wants_image` is 1 when paired, the server has
 no picture for the key and none is queued, so the host reads pixels only when
 needed; the keys the server reports missing in a sync reply (3.3) become wanted
@@ -839,12 +850,12 @@ SHA-256 of the pack file). The game can read what the server knows:
   per-user state for this game, in the §3.3 `state` shape.
 
 ### 8.2 Stat breakdowns, tiers and icons (pack)
-A stat may carry `icon`, a pack relative image shown beside its title on the stats page. `collection: true` moves a stat into the Collection section (with `total` it reads "n / total"); the pack's top level `collection` maps `session_rewards` and `equipment_found`, the rows the app computes, to icons.
+A stat may carry `icon`, a pack relative image shown beside its title on the stats page. `collection: true` moves a stat into the Collection section (with `total` it reads "n / total"); pages with a `collection` (§4.3) add their own rows there. `daily: false` leaves a stat out of the daily data (a chapter number, a level that is noise as a delta), and `daily_total: true` shows its running total under the day's change.
 ```json
-"labels": { "areas": { "forte_village": "Forte Village", "...": "..." } },
+"labels": { "areas": { "harbor": "Harbor", "...": "..." } },
 "stats": [
   { "id": "area_time", "title": "Time in each area", "unit": "seconds",
-    "breakdown": { "labels": "areas", "groups": { "first": "First play", "encore": "Encore" } } },
+    "breakdown": { "labels": "areas", "groups": { "first": "First play", "replay": "Replay" } } },
   { "id": "battles_won", "title": "Battles won", "unit": "count",
     "tiers": [10, 50, 100, 250, 500, 1000] }
 ]
@@ -852,23 +863,28 @@ A stat may carry `icon`, a pack relative image shown beside its title on the sta
 * A breakdown stat's value is an object `{ "<key>": number }` instead of a
   number; its total is the sum. Keys follow the id regex. With `labels`, keys
   not in that label table are dropped (authoritative packs). A key may be
-  prefixed by a group, `"<group>/<key>"`, to split it (e.g. first play vs
-  Encore, like childhood vs adulthood); `groups` titles them.
+  prefixed by a group, `"<group>/<key>"`, to split it (e.g. first play vs a
+  replay, like childhood vs adulthood); `groups` titles them.
 * `tiers` are ascending thresholds; the PWA shows progress to the next one
   ("to the next medal").
-* `character` names the party character (§4.5) a stat is about; with spoilers
-  off the PWA hides it until that character is met, and greys it while they are
-  out of the party.
+* `character` names a character of the first roster page (§4.3) a stat is
+  about; with spoilers off the PWA hides it until that character is met, and
+  greys it while they are not with the player.
 * In a delta sync a breakdown stat carries only the changed keys.
 
 ### 8.3 History
 The server keeps, per user and game:
 * **events**: the first time a milestone is done or an achievement unlocked,
-  with `at`; also the first time an item of the pack's `equipment` is held
-  (kind `equipment`) and a `challenges` reward flag is set (kind `reward`, id
-  the flag), after the device's first report of each. An auto screenshot whose
-  `trigger` names `<kind>:<id>` is attached to that event; a trigger may list
-  several, separated by `|` (at most 255 characters). Kept forever (tiny).
+  with `at`; also, for pages with `events` (§4.3), the first time an entry of
+  an items page is held (id the item) and a reward flag of a checklist page is
+  set (id the flag; a reward named by a milestone is left to that milestone),
+  after the device's first report of each, under the page's event kind. A
+  reward that links an items page entry stands for that item: the item's own
+  event is skipped when both arrive in one sync, and folded into the reward
+  (shot included) when it came up to the page's `merge_s` seconds before. An
+  auto screenshot whose `trigger` names `<kind>:<id>` is attached to that
+  event; a trigger may list several, separated by `|` (at most 255
+  characters), so one shot serves a batch. Kept forever (tiny).
 * **daily snapshots**: for each local day, the stat values first and last
   seen that day; the delta is last minus first (per key for breakdowns).
   Days are in the player's local time, from `tz_offset_min` (minutes east of
@@ -880,12 +896,13 @@ Web endpoints:
   only days with activity. `play_seconds` is the delta of the stat named by
   the pack's `"play_time_stat"` (if any).
 * `GET /api/v1/games/:id/timeline?date=YYYY-MM-DD` (default: latest day) →
-  `{ok, date, updated_at, events: [{at, kind: "milestone"|"achievement"|
-  "equipment"|"reward", id, title, description, shot?: {id, url, width,
-  height, variant}}],
-  stats: [{id, title, unit, value, delta, breakdown?: [{key, group, label,
-  delta, value}], tier?: {prev, next, value}}]}`. Secrets follow the spoiler
-  setting. Stats with a zero delta are omitted.
+  `{ok, date, updated_at, events: [{at, kind, label?, id, title, description,
+  shot?: {id, url, width, height, variant}}],
+  stats: [{id, title, unit, value, delta, daily_total?, breakdown?: [{key,
+  group, label, delta, value}], tier?: {prev, next, value}}]}`. `kind` is
+  `milestone`, `achievement` or a page's event kind, which carries that page's
+  `label`. Secrets follow the spoiler setting. Stats with a zero delta or
+  `daily: false` are omitted.
 
 ### 8.4 Saving images
 `GET /api/v1/screenshots/:id/raw?download=1` adds `Content-Disposition:

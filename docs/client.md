@@ -35,8 +35,8 @@ rcomp_define_milestone("ch1_clear", "Chapter 1", "", "story", 0, 0, 10);
 ...
 rcomp_set_stat_i64("play_time", seconds);   // cheap; only changes are sent
 rcomp_set_milestone("ch1_clear", 1, 0);
-rcomp_set_location("", 0, 0, "Forte Village");   // map_id "" or NULL: label only
-rcomp_set_location_heading("forte", x, z, yaw, "Forte Village"); // plus a facing
+rcomp_set_location("", 0, 0, "Harbor");   // map_id "" or NULL: label only
+rcomp_set_location_heading("harbor", x, z, yaw, "Harbor"); // plus a facing
 ```
 
 Definitions are sent on full syncs only, so define everything before pairing or
@@ -101,7 +101,7 @@ clears) in the sync `state.flags`. It is not in the live stream, and only a
 change marks the state dirty. Mods resolve both as the optional `set_actors`
 and `set_flags` (NULL on an older host).
 
-`rcomp_set_variant("ps3")` reports which release of the game is running
+`rcomp_set_variant("console")` reports which release of the game is running
 (`[a-z0-9_-]`, up to 16 chars; NULL or "" clears; `RCOMP_ERR_ARG` otherwise). It
 is sent in the sync `session.variant`, is non blocking like the other setters
 and only a change marks the state dirty. The server and PWA use it to hide
@@ -128,15 +128,23 @@ acked sections, so a restart resends only a difference. `rcomp_clear_inventory()
 sends `inventory: null` (unknown). Mods resolve `set_inventory` and
 `clear_inventory` (NULL on an older host).
 
-### Photo album (ABI minor 9)
+### Album (ABI minor 9)
 
 `rcomp_set_album(entries, count)` replaces the in-game album (`state.album`, spec
-section 1). `rcomp_album_entry` is `{key, score, grade, develop, taken_at}`: `key`
-the host's stable id (`[a-z0-9_.:-]`, up to 64 chars, unique), `score` 0 to 1,
-`grade` a small tier (0 best; the pack names them), `develop` 0 to 1 (1 is
-completely undeveloped, 0 fully developed) and `taken_at` Unix seconds or 0.
-Entries are in display order, at most 64. `score` and `develop` are rounded to
-0.01 before comparing, so call it on every poll: only a visible change syncs.
+section 1). `rcomp_album_entry` is `{key, taken_at, fields, field_count}`: `key`
+the host's stable id (`[a-z0-9_.:-]`, up to 64 chars, unique), `taken_at` Unix
+seconds or 0, and up to 16 `rcomp_album_field {id, value}` numbers the game
+reports per picture (unique ids like keys, finite). The library gives them no
+meaning; the pack's album page (spec 4.3) labels, formats and hides them and
+lets them drive effects on the picture. Entries are in display order, at most
+64. Values are rounded to 0.01 before comparing, so call it on every poll: only
+a visible change syncs.
+
+```c
+rcomp_album_field f[] = {{"quality", 0.82}, {"fade", 0.4}};
+rcomp_album_entry e = {"p1_1234", taken_at, f, 2};
+rcomp_set_album(&e, 1);
+```
 `rcomp_clear_album()` sends `album: null`.
 
 Pictures are uploaded once per key. Ask first, read pixels only when told:
@@ -239,7 +247,7 @@ int rcomp_get_ignored(int* milestones, int* stats, int* achievements);
 
 * **Breakdown stats** (spec 8.2) hold one number per key, for example time per
   area. `key` is `name` or `group/name` (at most one `/`, for example
-  `encore/forte_village`); each part must match the id regex. A stat id is either
+  `replay/harbor`); each part must match the id regex. A stat id is either
   scalar (`rcomp_set_stat_*`) or a breakdown: mixing the two on one id returns
   `RCOMP_ERR_ARG`. At most 1000 keys per stat (`RCOMP_ERR_LIMIT`). `add` starts
   an unseen key at 0. A full sync sends the whole object, a delta only the keys
@@ -383,7 +391,7 @@ shoots; call `ResetAchievementBaseline()` after the guest loads a save so restor
 unlocks are not shot. The callback and the poll share one set, so an id is shot at
 most once.
 
-Hosts with their own renderer (Eternal Sonata's native renderer) set
+Hosts with their own renderer (one that draws without the SDK presenter) set
 `Options::capture`, a function filling a `CapturedFrame` (RGBA8 pointer, size,
 stride) on the render thread; the Presenter path is then not used.
 

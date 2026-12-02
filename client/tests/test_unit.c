@@ -264,20 +264,36 @@ static void test_state_diff(void) {
 
   /* Album: bad input, quantised compare, order kept, clear sends null. */
   {
-    rcomp_album_entry a[2] = {{"p2", 0.5, 1, 0.801, 1764400000}, {"p1", 0.123, 0, 1.0, 0}};
-    rcomp_album_entry dup[2] = {{"p1", 0, 0, 0, 0}, {"p1", 0, 0, 0, 0}};
-    rcomp_album_entry bad[1] = {{"Bad Key", 0, 0, 0, 0}};
+    rcomp_album_field f2[2] = {{"quality", 0.5}, {"fade", 0.801}};
+    rcomp_album_field f1[2] = {{"quality", 0.123}, {"rank", 1234.5}};
+    rcomp_album_entry a[2] = {{"p2", 1764400000, f2, 2}, {"p1", 0, f1, 2}};
+    rcomp_album_entry dup[2] = {{"p1", 0, NULL, 0}, {"p1", 0, NULL, 0}};
+    rcomp_album_entry bad[1] = {{"Bad Key", 0, NULL, 0}};
+    rcomp_album_field twice[2] = {{"x", 1}, {"x", 2}};
+    rcomp_album_field badf[1] = {{"Bad Field", 1}};
+    rcomp_album_field nan1[1] = {{"x", NAN}};
+    rcomp_album_entry e1[1] = {{"p1", 0, twice, 2}};
     CHECK(rcomp_set_album(bad, 1) == RCOMP_ERR_ARG);
     CHECK(rcomp_set_album(dup, 2) == RCOMP_ERR_ARG);
     CHECK(rcomp_set_album(NULL, 65) == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_album(e1, 1) == RCOMP_ERR_ARG);
+    e1[0].fields = badf;
+    e1[0].field_count = 1;
+    CHECK(rcomp_set_album(e1, 1) == RCOMP_ERR_ARG);
+    e1[0].fields = nan1;
+    CHECK(rcomp_set_album(e1, 1) == RCOMP_ERR_ARG);
+    e1[0].fields = NULL;
+    CHECK(rcomp_set_album(e1, 1) == RCOMP_ERR_ARG);
+    e1[0].field_count = 17;
+    CHECK(rcomp_set_album(e1, 1) == RCOMP_ERR_ARG);
     CHECK(rcomp_set_album(a, 2) == RCOMP_OK);
     rc_buf_init(&b);
     CHECK(rc__build_sync(0, &b) == RCOMP_OK);
-    CHECK(strstr(b.p, "\"album\":[{\"key\":\"p2\",\"score\":0.5,\"grade\":1,\"develop\":0.8,\"taken_at\":1764400000},"
-                      "{\"key\":\"p1\",\"score\":0.12,\"grade\":0,\"develop\":1,\"taken_at\":0}]") != NULL);
+    CHECK(strstr(b.p, "\"album\":[{\"key\":\"p2\",\"taken_at\":1764400000,\"fields\":{\"quality\":0.5,\"fade\":0.8}},"
+                      "{\"key\":\"p1\",\"taken_at\":0,\"fields\":{\"quality\":0.12,\"rank\":1234.5}}]") != NULL);
     rc_buf_free(&b);
-    a[0].develop = 0.804; /* same hundredth */
-    a[1].score = 0.119;
+    f2[1].value = 0.804; /* same hundredth */
+    f1[0].value = 0.119;
     CHECK(rcomp_set_album(a, 2) == RCOMP_OK);
     rc_buf_init(&b);
     CHECK(rc__build_sync(0, &b) == RCOMP_OK);
@@ -285,11 +301,11 @@ static void test_state_diff(void) {
     CHECK(j && rj_get(j, "state") && rj_get(j, "state")->n == 0);
     rj_free(j);
     rc_buf_free(&b);
-    a[0].develop = 0.79;
+    f2[1].value = 0.79;
     CHECK(rcomp_set_album(a, 2) == RCOMP_OK);
     rc_buf_init(&b);
     CHECK(rc__build_sync(0, &b) == RCOMP_OK);
-    CHECK(strstr(b.p, "\"develop\":0.79") != NULL);
+    CHECK(strstr(b.p, "\"fade\":0.79") != NULL);
     rc_buf_free(&b);
     CHECK(rcomp_set_album(NULL, 0) == RCOMP_OK);
     rc_buf_init(&b);
@@ -332,9 +348,9 @@ static void test_breakdown(void) {
   CHECK(rcomp_set_stat_breakdown("area_time", "a/", 1) == RCOMP_ERR_ARG);
   CHECK(rcomp_set_stat_breakdown("area_time", "A/b", 1) == RCOMP_ERR_ARG);
 
-  CHECK(rcomp_set_stat_breakdown("area_time", "forte_village", 10) == RCOMP_OK);
-  CHECK(rcomp_set_stat_breakdown("area_time", "encore/forte_village", 2.5) == RCOMP_OK);
-  CHECK(rcomp_set_stat_breakdown("area_time", "first/forte_village", 7) == RCOMP_OK);
+  CHECK(rcomp_set_stat_breakdown("area_time", "harbor_village", 10) == RCOMP_OK);
+  CHECK(rcomp_set_stat_breakdown("area_time", "replay/harbor", 2.5) == RCOMP_OK);
+  CHECK(rcomp_set_stat_breakdown("area_time", "first/harbor_village", 7) == RCOMP_OK);
   CHECK(rcomp_set_stat_i64("kills", 1) == RCOMP_OK);
 
   /* a stat is scalar or breakdown, never both */
@@ -350,22 +366,22 @@ static void test_breakdown(void) {
   rj* j = rj_parse(b.p, b.len);
   const rj* bd = rj_get(rj_get(rj_get(j, "state"), "stats"), "area_time");
   CHECK(bd && bd->t == RJ_OBJ && bd->n == 3);
-  CHECK(rj_num(bd, "forte_village", 0) == 10 && rj_num(bd, "encore/forte_village", 0) == 2.5);
-  CHECK(rj_num(bd, "first/forte_village", 0) == 7);
+  CHECK(rj_num(bd, "harbor_village", 0) == 10 && rj_num(bd, "replay/harbor", 0) == 2.5);
+  CHECK(rj_num(bd, "first/harbor_village", 0) == 7);
   CHECK(rj_int(j, "tz_offset_min", 9999) != 9999);
   rj_free(j);
   rc_buf_free(&b);
 
   /* delta: only the changed keys */
-  CHECK(rcomp_add_stat_breakdown("area_time", "forte_village", 5) == RCOMP_OK);
-  CHECK(rcomp_set_stat_breakdown("area_time", "first/forte_village", 7) == RCOMP_OK); /* same value */
+  CHECK(rcomp_add_stat_breakdown("area_time", "harbor_village", 5) == RCOMP_OK);
+  CHECK(rcomp_set_stat_breakdown("area_time", "first/harbor_village", 7) == RCOMP_OK); /* same value */
   CHECK(rcomp_add_stat_breakdown("area_time", "new_area", 1.5) == RCOMP_OK);
   rc_buf_init(&b);
   CHECK(rc__build_sync(0, &b) == RCOMP_OK);
   j = rj_parse(b.p, b.len);
   bd = rj_get(rj_get(rj_get(j, "state"), "stats"), "area_time");
-  CHECK(bd && bd->n == 2 && rj_num(bd, "forte_village", 0) == 15 && rj_num(bd, "new_area", 0) == 1.5);
-  CHECK(rj_get(bd, "encore/forte_village") == NULL);
+  CHECK(bd && bd->n == 2 && rj_num(bd, "harbor_village", 0) == 15 && rj_num(bd, "new_area", 0) == 1.5);
+  CHECK(rj_get(bd, "replay/harbor") == NULL);
   rj_free(j);
   rc_buf_free(&b);
 

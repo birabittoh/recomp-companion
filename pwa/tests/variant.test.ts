@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyVariant, effectiveVariant } from "../src/variant";
-import type { GameData } from "../src/types";
+import type { GameData, ItemsPage } from "../src/types";
 
 const data = (variant: string | null, def: string | null = null): GameData => ({
   variant,
@@ -29,10 +29,11 @@ describe("applyVariant", () => {
   });
   it("takes the owners of the variant", () => {
     const d = data("ps3");
-    d.pack!.equipment = { groups: [], entries: [{ id: "1", title: "R", group: "g", owners: ["A"], variant_owners: { ps3: ["A", "B"] } }] };
-    expect(applyVariant(d).pack!.equipment!.entries[0].owners).toEqual(["A", "B"]);
+    d.pack!.pages = [{ id: "gear", type: "items", groups: [], entries: [{ id: "1", title: "R", group: "g", owners: ["A"], variant_owners: { ps3: ["A", "B"] } }] }];
+    const owners = (x: typeof d) => (applyVariant(x).pack!.pages![0] as ItemsPage).entries[0].owners;
+    expect(owners(d)).toEqual(["A", "B"]);
     d.variant = "360";
-    expect(applyVariant(d).pack!.equipment!.entries[0].owners).toEqual(["A"]);
+    expect(owners(d)).toEqual(["A"]);
   });
   it("filters inline markers", () => {
     expect(applyVariant(data("360")).pack!.maps![0].markers).toHaveLength(1);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { ChallengeEntry } from "../src/types";
-import { entryDone, entryProgress, standing } from "../src/views/challenges";
+import type { ChecklistEntry } from "../src/types";
+import { entryDone, entryProgress, standing } from "../src/views/checklist";
 
-const entry: ChallengeEntry = {
+const entry: ChecklistEntry = {
   id: "s1",
   title: "One",
   rewards: [
@@ -13,7 +13,7 @@ const entry: ChallengeEntry = {
 };
 const holding = (ids: string[]) => (id: string) => ids.includes(id);
 
-describe("challenges", () => {
+describe("checklist", () => {
   it("rates the held items against the best tier", () => {
     expect(standing(entry, holding(["a", "b"]))).toBe("best");
     expect(standing(entry, holding(["c"]))).toBe("some");

@@ -1,14 +1,27 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it } from "vitest";
-import { albumTitle, hasAlbum, scorePercent, starCount, veilOpacity } from "../src/album";
+import { effectAmount, imageLook, meets, shownFields } from "../src/album";
 import { resolveTiles } from "../src/home";
 import { localizeGame } from "../src/packstrings";
-import type { AlbumEntry, GameData } from "../src/types";
+import type { AlbumEntry, AlbumPage, GameData } from "../src/types";
 import { AlbumView } from "../src/views/album";
 
-const photo = (key: string, o: Partial<AlbumEntry> = {}): AlbumEntry => ({ key, score: 0.5, grade: 1, develop: 0, taken_at: 1_700_000_000, ...o });
-const data = (album?: AlbumEntry[], pack: Partial<NonNullable<GameData["pack"]>> = {}): GameData => ({
-  pack: { id: "g", title: "Game", ...pack },
+const photo = (key: string, fields: Record<string, number> = {}, o: Partial<AlbumEntry> = {}): AlbumEntry => ({
+  key, taken_at: 1_700_000_000, fields: { quality: 0.5, rank: 1, fade: 0, ...fields }, ...o,
+});
+// A game whose pictures fade in: `fade` 1 is hidden under white, 0 shown as is.
+const PAGE: AlbumPage = {
+  id: "pics",
+  type: "album",
+  title: "Pictures",
+  fields: [
+    { id: "quality", format: "percent", show_when: { field: "fade", max: 0 } },
+    { id: "rank", format: "label", labels: { "0": { name: "Best", icon: "e.png" }, "1": { name: "Good" } }, show_when: { field: "fade", max: 0 } },
+  ],
+  image: { effects: [{ field: "fade", kind: "veil", color: "#ffffff" }], transition_s: 15, save_when: { field: "fade", max: 0 }, pending_label: "Fading in" },
+};
+const data = (album?: AlbumEntry[], pages: AlbumPage[] = [PAGE]): GameData => ({
+  pack: { id: "g", title: "Game", pages },
   catalogue: { categories: [], milestones: [], stats: [], achievements: [] },
   state: album ? { album } : {},
 });
@@ -16,41 +29,37 @@ const data = (album?: AlbumEntry[], pack: Partial<NonNullable<GameData["pack"]>>
 afterEach(cleanup);
 
 describe("album logic", () => {
-  it("clamps the veil", () => {
-    expect(veilOpacity({ develop: 1.4 })).toBe(1);
-    expect(veilOpacity({ develop: -2 })).toBe(0);
-    expect(veilOpacity({ develop: NaN })).toBe(0);
-    expect(scorePercent(0.876)).toBe(88);
+  it("checks conditions on fields", () => {
+    expect(meets(photo("a"), undefined)).toBe(true);
+    expect(meets(photo("a", { fade: 0 }), { field: "fade", max: 0 })).toBe(true);
+    expect(meets(photo("a", { fade: 0.2 }), { field: "fade", max: 0 })).toBe(false);
+    expect(meets(photo("a"), { field: "missing", min: 0 })).toBe(false);
   });
-  it("shows the stars of a grade, best first", () => {
-    const a = [photo("a", { grade: 0 }), photo("b", { grade: 1 }), photo("c", { grade: 2 })];
-    expect(a.map((e) => starCount(e.grade, undefined, a))).toEqual([3, 2, 1]);
-    const grades = [0, 1, 2, 3].map((id) => ({ id, name: String(id) }));
-    expect([0, 1, 2, 3].map((g) => starCount(g, grades, []))).toEqual([3, 3, 2, 1]);
-    expect(starCount(9, undefined, [photo("z", { grade: 9 })])).toBe(1);
+  it("shows the page's fields the entry has, when their condition holds", () => {
+    expect(shownFields(PAGE, photo("a")).map((f) => f.id)).toEqual(["quality", "rank"]);
+    expect(shownFields(PAGE, photo("a", { fade: 0.5 }))).toEqual([]);
+    expect(shownFields({ ...PAGE, fields: [{ id: "other" }] }, photo("a"))).toEqual([]);
   });
-  it("is available when the pack has an album or the state has photos", () => {
-    expect(hasAlbum(data())).toBe(false);
-    expect(hasAlbum(data([]))).toBe(false);
-    expect(hasAlbum(data([photo("a")]))).toBe(true);
-    expect(hasAlbum(data(undefined, { album: {} }))).toBe(true);
+  it("turns fields into effects, clamped and optionally inverted", () => {
+    const fx = { field: "fade", kind: "veil" as const };
+    expect(effectAmount(fx, photo("a", { fade: 1.4 }))).toBe(1);
+    expect(effectAmount(fx, photo("a", { fade: -2 }))).toBe(0);
+    expect(effectAmount({ ...fx, invert: true }, photo("a", { fade: 0.25 }))).toBe(0.75);
+    const look = imageLook({ ...PAGE, image: { effects: [fx, { field: "fade", kind: "desaturate" }, { field: "fade", kind: "blur" }] } }, photo("a", { fade: 0.5 }));
+    expect(look.veil).toEqual({ color: "#ffffff", opacity: 0.5 });
+    expect(look.filter).toBe("saturate(0.500) blur(4.00px)");
+    expect(imageLook({ ...PAGE, image: undefined }, photo("a"))).toEqual({});
   });
-  it("titles the view from the pack, else a generic name", () => {
-    expect(albumTitle(data())).toBe("Album");
-    expect(albumTitle(data(undefined, { album: { title: "Photo album" } }))).toBe("Photo album");
+  it("is a tile whenever the pack registers the page", () => {
+    expect(resolveTiles("g", null, data()).find((t) => t.view === "pics")).toMatchObject({ title: "Pictures", href: "/games/g/pics" });
+    expect(resolveTiles("g", null, data(undefined, [])).map((t) => t.view)).not.toContain("pics");
   });
-  it("adds the tile by default and drops an explicit one without data", () => {
-    const withTile = (d: GameData) => ({ ...d, pack: { ...d.pack!, home: { tiles: [{ view: "stats" }, { view: "album" }] } } });
-    expect(resolveTiles("g", null, data([photo("a")])).map((t) => t.view)).toContain("album");
-    expect(resolveTiles("g", null, data()).map((t) => t.view)).not.toContain("album");
-    expect(resolveTiles("g", withTile(data()).pack!.home, data()).map((t) => t.view)).toEqual(["stats"]);
-    const t = resolveTiles("g", withTile(data(undefined, { album: { title: "Photo album" } })).pack!.home, data(undefined, { album: { title: "Photo album" } }));
-    expect(t.find((x) => x.view === "album")).toMatchObject({ title: "Photo album", href: "/games/g/album" });
-  });
-  it("translates the title and grade names with the pack text", () => {
-    const d = data([photo("a")], { album: { title: "Photo album", grades: [{ id: 1, name: "Good" }] } });
-    const out = localizeGame(d, { text: { "Photo album": "Album foto", Good: "Buono" } });
-    expect(out.pack!.album).toEqual({ title: "Album foto", grades: [{ id: 1, name: "Buono" }] });
+  it("translates the page's text with the pack text", () => {
+    const out = localizeGame(data([photo("a")]), { text: { Pictures: "Foto", Good: "Buono", "Fading in": "In arrivo" } });
+    const p = out.pack!.pages![0] as AlbumPage;
+    expect(p.title).toBe("Foto");
+    expect(p.fields![1].labels!["1"].name).toBe("Buono");
+    expect(p.image!.pending_label).toBe("In arrivo");
   });
 });
 
@@ -58,46 +67,50 @@ describe("AlbumView", () => {
   const veilOf = (c: Element, i: number) => (c.querySelectorAll(".veil")[i] as HTMLElement).style.opacity;
 
   it("says so when the album is empty", () => {
-    render(<AlbumView data={data([])} gameId="g" />);
+    render(<AlbumView data={data([])} gameId="g" page={PAGE} />);
     expect(screen.getByText("No photos yet")).toBeTruthy();
   });
 
-  it("puts a veil of the development opacity over each photograph, in album order", () => {
-    const d = data([photo("a", { develop: 1, image: "/a.jpg" }), photo("b", { develop: 0.4, image: "/b.jpg", score: 0.876 }), photo("c", { develop: 0, image: "/c.jpg" })]);
-    const { container } = render(<AlbumView data={d} gameId="g" />);
+  it("draws each picture with the page's effect, in album order, and its fields once they may show", () => {
+    const d = data([photo("a", { fade: 1 }, { image: "/a.jpg" }), photo("b", { fade: 0.4, quality: 0.876 }, { image: "/b.jpg" }), photo("c", {}, { image: "/c.jpg" })]);
+    const { container } = render(<AlbumView data={d} gameId="g" page={PAGE} />);
     expect([0, 1, 2].map((i) => veilOf(container, i))).toEqual(["1", "0.4", "0"]);
     expect([...container.querySelectorAll(".print img")].map((i) => (i as HTMLImageElement).getAttribute("src"))).toEqual(["/a.jpg", "/b.jpg", "/c.jpg"]);
-    // Only the developed photograph shows its score.
     expect([...container.querySelectorAll(".print")].map((e) => e.querySelector(".pct")?.textContent ?? null)).toEqual([null, null, "50%"]);
     expect(container.textContent).not.toContain("88%");
   });
 
-  it("keeps the same elements when develop changes, so the CSS transition can run", () => {
-    const first = render(<AlbumView data={data([photo("a", { develop: 0.8, image: "/a.jpg" })])} gameId="g" />);
+  it("draws no effect the page does not declare", () => {
+    const { container } = render(<AlbumView data={data([photo("a", { fade: 1 }, { image: "/a.jpg" })])} gameId="g" page={{ ...PAGE, image: undefined }} />);
+    expect(container.querySelector(".veil")).toBeNull();
+  });
+
+  it("keeps the same elements when a field changes, so the CSS transition can run", () => {
+    const first = render(<AlbumView data={data([photo("a", { fade: 0.8 }, { image: "/a.jpg" })])} gameId="g" page={PAGE} />);
     const veil = first.container.querySelector(".veil") as HTMLElement;
-    first.rerender(<AlbumView data={data([photo("a", { develop: 0.5, image: "/a.jpg" })])} gameId="g" />);
+    first.rerender(<AlbumView data={data([photo("a", { fade: 0.5 }, { image: "/a.jpg" })])} gameId="g" page={PAGE} />);
     expect(first.container.querySelector(".veil")).toBe(veil);
     expect(veil.style.opacity).toBe("0.5");
   });
 
-  it("shows white paper and a caption until the picture arrives", () => {
-    const { container } = render(<AlbumView data={data([photo("a", { develop: 1 })])} gameId="g" />);
-    expect(screen.getByText("Developing")).toBeTruthy();
+  it("shows a blank card with the page's caption until the picture arrives", () => {
+    const { container } = render(<AlbumView data={data([photo("a", { fade: 1 })])} gameId="g" page={PAGE} />);
+    expect(screen.getByText("Fading in")).toBeTruthy();
     expect(container.querySelector(".print img")).toBeNull();
     expect(container.querySelector(".blank")).toBeTruthy();
   });
 
-  it("names the grade from the pack, with its icon, else shows stars", () => {
-    const d = data([photo("a", { grade: 0 }), photo("b", { grade: 2 })], { album: { grades: [{ id: 0, name: "Excellent", icon: "/packs/g/e.png" }] } });
-    const { container } = render(<AlbumView data={d} gameId="g" />);
-    expect(screen.getByText("Excellent")).toBeTruthy();
+  it("names label fields from the page, with their icon", () => {
+    const d = data([photo("a", { rank: 0 }), photo("b", { rank: 7 })]);
+    const { container } = render(<AlbumView data={d} gameId="g" page={PAGE} />);
+    expect(screen.getByText("Best")).toBeTruthy();
     expect(container.querySelector(".grade img")?.getAttribute("src")).toBe("/packs/g/e.png");
-    expect(container.querySelector(".stars")?.getAttribute("aria-label")).toBe("1 of 3 stars");
+    expect(container.textContent).toContain("7");
   });
 
-  it("opens a lightbox with the veil, and offers saving only once developed", () => {
-    const d = data([photo("a", { develop: 0.5, image: "/a.jpg" }), photo("b", { develop: 0, image: "/b.jpg" })]);
-    const { container } = render(<AlbumView data={d} gameId="g" />);
+  it("opens a lightbox with the effect, and offers saving only once the page allows it", () => {
+    const d = data([photo("a", { fade: 0.5 }, { image: "/a.jpg" }), photo("b", {}, { image: "/b.jpg" })]);
+    const { container } = render(<AlbumView data={d} gameId="g" page={PAGE} />);
     const prints = container.querySelectorAll(".print");
     fireEvent.click(prints[0]);
     let box = screen.getByRole("dialog");

@@ -11,20 +11,20 @@ import { applyTheme } from "../theme";
 import type { Aggregate, GameData, Location, User } from "../types";
 import { applyVariant } from "../variant";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
-import { LEGACY_ROUTE, ROUTES, routeTitle } from "../home";
+import { LEGACY_ROUTE, routeTitle, viewAvailable } from "../home";
+import { pageById } from "../pages";
 import { AchievementsTab } from "./achievements";
-import { ChallengesView } from "./challenges";
-import { EquipmentView } from "./equipment";
+import { ChecklistView } from "./checklist";
+import { ItemsView } from "./items";
 import { CommunityView } from "./community";
 import { GameHome } from "./gamehome";
 import { MapsTab } from "./maps";
 import { MilestonesTab } from "./milestones";
 import { Overview } from "./overview";
-import { PartyDetail, PartyView } from "./party";
+import { RosterDetail, RosterView } from "./roster";
 import { pt } from "../packstrings";
 import { TimelineView } from "./timeline";
 import { AlbumView } from "./album";
-import { albumTitle, hasAlbum } from "../album";
 import { ShotsTab } from "./shots";
 import { StatsTab } from "./stats";
 
@@ -123,14 +123,11 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
     return () => applyTheme(null);
   }, [pack, gameId]);
 
-  const view =
-    ROUTES.has(route) && !(route === "map" && data && !pack?.maps?.length) && !(route === "challenges" && data && !pack?.challenges?.entries.length) &&
-    !(route === "equipment" && data && !pack?.equipment?.entries.length) && !(route === "album" && data && !hasAlbum(data)) &&
-    !(route === "community" && data && pack?.community === false)
-      ? route
-      : undefined;
+  // Until the game loads, any route waits under its own header; then it must be a view or page with data.
+  const view = route && route !== "settings" && (!data || viewAvailable(route, data)) ? route : undefined;
+  const page = pageById(data, view);
   const base = `/games/${encodeURIComponent(gameId)}`;
-  const character = view === "party" && sub ? pack?.party?.characters.find((c) => c.id === sub) : undefined;
+  const character = page?.type === "roster" && sub ? page.characters.find((c) => c.id === sub) : undefined;
   const title = pack?.title ?? data?.summary?.title ?? gameId;
 
   if (missing && !data) {
@@ -147,7 +144,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   }
 
   const pres = data?.presence;
-  const variants = (pack?.screenshot_variants ?? []).map((v) => (typeof v === "string" ? { id: v, label: v } : { id: v.id, label: v.label ?? v.id }));
+  const variants = (pack?.screenshot_variants ?? []).map((v) => (typeof v === "string" ? { id: v, label: pt(v) } : { id: v.id, label: pt(v.label ?? v.id) }));
   const banners = (
     <>
       {stale && at > 0 && <StaleBanner at={at} onRetry={load} />}
@@ -175,8 +172,8 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   return (
     <main class="app">
       <TopBar
-        title={character ? pt(character.name) : view === "album" && data ? albumTitle(data) : (routeTitle(view) ?? "")}
-        back={view === "party" && sub ? `${base}/party` : base}
+        title={character ? pt(character.name) : (routeTitle(view, data) ?? "")}
+        back={page?.type === "roster" && sub ? `${base}/${encodeURIComponent(page.id)}` : base}
         user={user}
         onSpoilers={onSpoilers}
         sub={
@@ -197,13 +194,14 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
           {view === "stats" && <StatsTab data={data} gameId={gameId} spoilers={spoilers} agg={agg} />}
           {view === "trophies" && <AchievementsTab data={data} gameId={gameId} agg={agg} />}
           {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} online={onlineRef.current} />}
-          {view === "photos" && <ShotsTab data={data} gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
+          {view === "photos" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
           {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} online={pres ? pres.online : true} />}
-          {view === "party" && (sub ? <PartyDetail data={data} gameId={gameId} id={sub} spoilers={spoilers} /> : <PartyView data={data} gameId={gameId} spoilers={spoilers} />)}
-          {view === "challenges" && <ChallengesView data={data} gameId={gameId} spoilers={spoilers} />}
           {view === "community" && <CommunityView data={data} agg={agg} />}
-          {view === "album" && <AlbumView data={data} gameId={gameId} />}
-          {view === "equipment" && <EquipmentView data={data} gameId={gameId} spoilers={spoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}
+          {page?.type === "roster" &&
+            (sub ? <RosterDetail data={data} gameId={gameId} page={page} id={sub} spoilers={spoilers} /> : <RosterView data={data} gameId={gameId} page={page} spoilers={spoilers} />)}
+          {page?.type === "checklist" && <ChecklistView data={data} gameId={gameId} page={page} spoilers={spoilers} focus={params.get("focus")} />}
+          {page?.type === "album" && <AlbumView data={data} gameId={gameId} page={page} />}
+          {page?.type === "items" && <ItemsView data={data} gameId={gameId} page={page} spoilers={spoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}
         </>
       )}
     </main>

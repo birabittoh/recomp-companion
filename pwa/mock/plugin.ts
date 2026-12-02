@@ -24,8 +24,8 @@ export function mockPlugin(): Plugin {
       state.location = { map_id: "world", x: 300 + Math.floor(Math.random() * 1400), y: 300 + Math.floor(Math.random() * 1400), label: "Glass Fields" };
       return { ok: true, data: state.location };
     }
-    if (r.type === "party")
-      return { ok: true, data: { party: [
+    if (r.type === "crew")
+      return { ok: true, data: { members: [
         { id: "aria", name: "Aria", level: 18, hp: 212, hp_max: 260, exp: 5400 },
         { id: "bram", name: "Bram", level: 17, hp: 140, hp_max: 301, exp: 4700 },
         { id: "fen", name: "Fen", level: 16, hp: 99, hp_max: 99, exp: 4100 },
@@ -139,8 +139,8 @@ export function mockPlugin(): Plugin {
         if (p === "/api/v1/games") return send(res, 200, [summary()]);
         if (p === `/api/v1/games/${GAME_ID}`) {
           state.stats!.play_time = 41 * 3600 + 12 * 60 + 9 + Math.floor((Date.now() - started) / 1000);
-          // The player walks a circle in Forte Village (30 s a lap), heading along the path.
-          if (state.location?.map_id === "forte") {
+          // The player walks a circle in Harbor Town (30 s a lap), heading along the path.
+          if (state.location?.map_id === "harbor") {
             const a = ((Date.now() - started) / 30000) * 2 * Math.PI;
             // Two enemies patrol on their own circles; ids 41 and 42 match the pack's start markers.
             const e = (id: number, cx: number, cz: number, r: number, k: number) => ({
@@ -148,9 +148,9 @@ export function mockPlugin(): Plugin {
             });
             state.location = { ...state.location, x: Math.round(150 * Math.cos(a)), y: Math.round(150 * Math.sin(a)), heading: -a, actors: [e(41, 100, -120, 60, 2), e(43, -120, 80, 40, -1.5), { id: "91", kind: "npc", x: 40, y: 60, heading: 1 }] };
           }
-          // Photo 3 develops over two minutes, so the view can be watched changing.
+          // Photo 3 fades in over two minutes, so the view can be watched changing.
           const dev = state.album?.find((e) => e.key === "photo_3");
-          if (dev) dev.develop = Math.max(0, 0.6 - ((Date.now() - started) / 120000) * 0.6);
+          if (dev) dev.fields.haze = Math.max(0, 0.6 - ((Date.now() - started) / 120000) * 0.6);
           return send(res, 200, { ok: true, pack, catalogue: { ...redact(url.searchParams.get("spoilers") === "1" || spoilers), labels: { areas: AREAS } }, state, presence: presence(), summary: summary() });
         }
         if (p === `/api/v1/games/${GAME_ID}/screenshots`) return send(res, 200, { ok: true, screenshots: shots, quota: quota() });
@@ -210,7 +210,7 @@ export function mockPlugin(): Plugin {
     }));
     const rows = [
       ["first/glass", 1200], ["first/harbour", 720], ["first/hearth", 360], ["first/moss", 360], ["first/tide", 300], ["first/clock", 240], ["first/ember", 120],
-      ["encore/hearth", 600], ["encore/glass", 180],
+      ["replay/hearth", 600], ["replay/glass", 180],
     ].map(([k, d]) => {
       const [group, key] = String(k).split("/");
       return { key, group, label: AREAS[key] ?? key, delta: d as number, value: (d as number) * 6 };

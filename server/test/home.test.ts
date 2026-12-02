@@ -36,3 +36,8 @@ test("home: absent or malformed home is null", () => {
   assert.equal(projectHome("g", [1]), null);
   assert.deepEqual(projectHome("g", {}), {});
 });
+
+test("home: a tile may open one of the pack's pages", () => {
+  const h = projectHome("g", { tiles: [{ view: "quests" }, { view: "nope" }, { view: "community" }] }, ["quests"]);
+  assert.deepEqual(h?.tiles?.map((t) => t.view), ["quests", "community"]);
+});

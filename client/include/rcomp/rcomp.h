@@ -165,20 +165,23 @@ typedef struct {
 RCOMP_API int rcomp_set_inventory(const rcomp_item* items, int item_count, const rcomp_holder* holders, int holder_count);
 /* Tells the server the inventory is unknown (sends null). */
 RCOMP_API int rcomp_clear_inventory(void);
-/* An in-game photo album (ABI minor 9). `key` is the host's stable id for a
-   photograph ([a-z0-9_.:-], at most 64 chars). `score` 0..1 (shown as a
-   percent), `grade` a small tier (0 best, named by the pack), `develop` 0..1
-   where 1 is completely undeveloped (white) and 0 fully developed, `taken_at`
-   Unix seconds or 0. Entries are in display order, at most 64. Replaces the
-   whole album. score and develop are rounded to 0.01 before comparing, so a
-   slowly changing value does not sync every tick. No I/O, safe to call every
-   poll. */
+/* An in-game album of pictures (ABI minor 9). `key` is the host's stable id for
+   a picture ([a-z0-9_.:-], at most 64 chars), `taken_at` Unix seconds or 0, and
+   `fields` up to 16 numbers the game reports per picture (ids like keys, no
+   repeats, finite, at most 1e12 in size). What a field means, how it is shown
+   and what it does to the picture is up to the pack's album page. Entries are in
+   display order, at most 64. Replaces the whole album. Values are rounded to
+   0.01 before comparing and sending, so a slowly changing value does not sync
+   every tick. No I/O, safe to call every poll. */
+typedef struct rcomp_album_field {
+  const char* id;
+  double value;
+} rcomp_album_field;
 typedef struct rcomp_album_entry {
   const char* key;
-  double score;
-  int grade;
-  double develop;
   int64_t taken_at;
+  const rcomp_album_field* fields;
+  int field_count;
 } rcomp_album_entry;
 RCOMP_API int rcomp_set_album(const rcomp_album_entry* entries, int count);
 /* Tells the server the album is unknown (sends null). */

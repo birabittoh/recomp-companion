@@ -1,50 +1,59 @@
 import { useEffect, useRef } from "preact/hooks";
-import { t } from "./i18n";
-import { tileTitle } from "./packstrings";
-import type { AlbumEntry, AlbumGrade, GameData } from "./types";
-
-/** The tile and view exist when the pack describes an album or the game reported photographs. */
-/** The album lives in the screenshots view as a tab (pack `album.in_photos`). */
-export const albumInPhotos = (data: GameData): boolean => !!data.pack?.album?.in_photos;
-
-export const hasAlbum = (data: GameData): boolean => !!data.pack?.album || (data.state.album?.length ?? 0) > 0;
-
-/** Pack title, else a plain "Album". */
-export const albumTitle = (data: GameData): string => tileTitle("album") ?? data.pack?.album?.title ?? t("Album");
+import type { AlbumEffect, AlbumEntry, AlbumField, AlbumPage, Cond } from "./types";
 
 const clamp01 = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
 
-/** Opacity of the white veil over a photograph: 1 hides it, 0 shows it as it is. */
-export const veilOpacity = (e: Pick<AlbumEntry, "develop">): number => clamp01(e.develop);
-
-export const isDeveloped = (e: Pick<AlbumEntry, "develop">): boolean => veilOpacity(e) === 0;
-
-/** Score 0..1 as a whole percent. */
-export const scorePercent = (score: number): number => Math.round(clamp01(score) * 100);
-
-/** The pack's grade tier for an id, if it names one. */
-export const gradeOf = (grades: AlbumGrade[] | undefined, id: number): AlbumGrade | undefined => grades?.find((g) => g.id === id);
-
-/**
- * One to three stars for a grade when the pack names no tier. Grade 0 is the best; the tiers are
- * the pack's grade ids, else every grade up to the highest one in the album, at least three.
- */
-export function starCount(grade: number, grades: AlbumGrade[] | undefined, album: AlbumEntry[]): number {
-  const ids = grades?.length ? grades.map((g) => g.id).sort((a, b) => a - b) : [];
-  const rank = ids.length ? Math.max(0, ids.indexOf(grade) < 0 ? ids.filter((i) => i < grade).length : ids.indexOf(grade)) : grade;
-  const tiers = ids.length || Math.max(3, ...album.map((e) => e.grade + 1));
-  return Math.max(1, Math.min(3, 3 - Math.floor((Math.max(0, rank) * 3) / tiers)));
+/** A pack condition on one field; a field the entry lacks fails it, no condition passes. */
+export function meets(e: Pick<AlbumEntry, "fields">, c: Cond | undefined): boolean {
+  if (!c) return true;
+  const v = e.fields?.[c.field];
+  if (typeof v !== "number") return false;
+  return (c.min === undefined || v >= c.min) && (c.max === undefined || v <= c.max);
 }
 
+/** The page's fields the entry has and may show now, in page order. */
+export const shownFields = (page: AlbumPage, e: AlbumEntry): AlbumField[] =>
+  (page.fields ?? []).filter((f) => typeof e.fields?.[f.id] === "number" && meets(e, f.show_when));
+
+/** Strength 0..1 of one effect for an entry. */
+export function effectAmount(fx: AlbumEffect, e: Pick<AlbumEntry, "fields">): number {
+  const v = clamp01(e.fields?.[fx.field] ?? 0);
+  return fx.invert ? 1 - v : v;
+}
+
+export interface ImageLook {
+  /** Colour and opacity of a layer over the picture. */
+  veil?: { color: string; opacity: number };
+  /** CSS filter on the picture. */
+  filter?: string;
+}
+
+/** How the page's effects draw an entry's picture. */
+export function imageLook(page: AlbumPage, e: AlbumEntry): ImageLook {
+  const out: ImageLook = {};
+  const filters: string[] = [];
+  for (const fx of page.image?.effects ?? []) {
+    const a = effectAmount(fx, e);
+    if (fx.kind === "veil") out.veil = { color: fx.color ?? "#ffffff", opacity: a };
+    else if (fx.kind === "desaturate") filters.push(`saturate(${(1 - a).toFixed(3)})`);
+    else if (fx.kind === "blur") filters.push(`blur(${(a * 8).toFixed(2)}px)`);
+  }
+  if (filters.length) out.filter = filters.join(" ");
+  return out;
+}
+
+/** One number per effect, so a jump can be told from live change. */
+export const lookKey = (page: AlbumPage, e: AlbumEntry): number[] => (page.image?.effects ?? []).map((fx) => effectAmount(fx, e));
+
 /**
- * True when `develop` should be drawn at once rather than eased: on the first draw and on any
- * jump bigger than live development makes between polls (a cached value replaced, another save).
+ * True when the effects should be drawn at once rather than eased: on the first draw and on any
+ * jump bigger than live change makes between polls (a cached value replaced, another save).
  */
-export function useSnap(develop: number): boolean {
-  const prev = useRef<number | null>(null);
-  const snap = prev.current === null || Math.abs(develop - prev.current) > 0.1;
+export function useSnap(values: number[]): boolean {
+  const prev = useRef<number[] | null>(null);
+  const snap = prev.current === null || prev.current.length !== values.length || values.some((v, i) => Math.abs(v - prev.current![i]) > 0.1);
   useEffect(() => {
-    prev.current = develop;
+    prev.current = values;
   });
   return snap;
 }

@@ -87,7 +87,7 @@ describe("tiers", () => {
 });
 
 describe("breakdowns", () => {
-  const stat: Stat = { id: "t", title: "T", unit: "seconds", breakdown: { labels: "areas", groups: { first: "First play", encore: "Encore" } } };
+  const stat: Stat = { id: "t", title: "T", unit: "seconds", breakdown: { labels: "areas", groups: { first: "First play", replay: "Replay" } } };
   const labels = { areas: { a: "Area A", b: "Area B" } };
   it("splits group keys and totals", () => {
     expect(splitKey("first/a")).toEqual({ group: "first", key: "a" });
@@ -97,10 +97,10 @@ describe("breakdowns", () => {
     expect(statTotal(undefined)).toBeUndefined();
   });
   it("labels, sorts and groups rows", () => {
-    const rows = breakdownRows({ "first/a": 10, "first/b": 30, "encore/a": 5, "zzz": 1 }, stat, labels);
+    const rows = breakdownRows({ "first/a": 10, "first/b": 30, "replay/a": 5, "zzz": 1 }, stat, labels);
     expect(rows.map((r) => r.label)).toEqual(["Area B", "Area A", "Area A", "zzz"]);
     const g = groupsOf(rows, stat.breakdown!.groups);
-    expect(g.map((x) => x.id)).toEqual(["first", "encore", ""].filter((x) => x));
+    expect(g.map((x) => x.id)).toEqual(["first", "replay", ""].filter((x) => x));
     expect(busiestGroup(rows, g)).toBe("first");
   });
   const many = Array.from({ length: 8 }, (_, i) => ({ key: `k${i}`, group: "", label: `Row ${i}`, value: 100 - i, delta: 100 - i }));
@@ -115,13 +115,13 @@ describe("breakdowns", () => {
   it("switches groups with the segmented toggle and shows deltas", () => {
     const rows = [
       { key: "a", group: "first", label: "Alpha", delta: 1200, value: 5 },
-      { key: "b", group: "encore", label: "Beta", delta: 600, value: 5 },
+      { key: "b", group: "replay", label: "Beta", delta: 600, value: 5 },
     ];
-    render(<Breakdown rows={rows} unit="seconds" delta groupTitles={{ first: "First play", encore: "Encore" }} />);
+    render(<Breakdown rows={rows} unit="seconds" delta groupTitles={{ first: "First play", replay: "Replay" }} />);
     expect(screen.getByText("Alpha")).toBeTruthy();
     expect(screen.queryByText("Beta")).toBeNull();
     expect(screen.getByText("+20 minutes")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Encore" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Replay" }));
     expect(screen.getByText("Beta")).toBeTruthy();
     expect(screen.queryByText("Alpha")).toBeNull();
   });

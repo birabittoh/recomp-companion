@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { GAME_RE, ID_RE } from "./util.js";
 import { loadPackStrings, type Lang, type LoadedStrings } from "./strings.js";
+import { BUILTIN_VIEWS, type Page, safeRel, validatePages } from "./pages.js";
 
 export interface Entry {
   id: string;
@@ -26,8 +27,11 @@ export interface Entry {
   breakdown?: { labels?: string; groups?: Record<string, string> };
   /** Ascending thresholds shown as progress to the next one. */
   tiers?: number[];
-  /** Party character id the stat is about (hidden with them, spoilers). */
+  /** Roster character id the stat is about (hidden with them, spoilers). */
   character?: string;
+  /** Stats: false leaves it out of the daily data; `daily_total` shows the running total under the day's change. */
+  daily?: boolean;
+  daily_total?: boolean;
   /** Shown only for these game variants ("360", "ps3"); absent means always. */
   variants?: string[];
 }
@@ -54,149 +58,25 @@ export interface Pack {
   /** Variant assumed when a device has not reported one (e.g. "360"). */
   default_variant?: string;
   /** Capture variants the game can produce on request, e.g. ["full", "no_ui"]. */
-  screenshot_variants?: string[];
+  screenshot_variants?: (string | { id: string; label?: string })[];
   /** Landing screen of the PWA; every path is relative to the pack folder. */
   home?: unknown;
   /** The pack is the only source of truth: device definitions and unknown keys are dropped. */
   authoritative?: boolean;
   /** label tables for breakdown keys: table name to key to display text. */
   labels?: Record<string, Record<string, string>>;
-  /** A list of things to do somewhere, each with rewards earned by holding items (§4.3). */
-  challenges?: Challenges;
-  /** Every weapon, armor piece and accessory with where to find it (§4.4). */
-  equipment?: Equipment;
-  /** The Party screen's roster (§4.5). */
-  party?: PartyRoster;
-  /** The in-game photo album's title and grade tiers (§4.6). */
-  album?: Album;
+  /** Pages the pack registers (spec 4.3). */
+  pages?: Page[];
   /** Id of the stat holding play time in seconds, used for the per day summary. */
   play_time_stat?: string;
-  /** Icons of the stats page Collection rows the app computes itself (session_rewards, equipment_found). */
-  collection?: Record<string, string>;
   /** False turns off community numbers for this game. */
   community?: boolean;
   /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
   catalogue_version: string;
 }
 
-export interface ChallengeReward {
-  title?: string;
-  /** Names the reward by a milestone's title instead of `title`. */
-  milestone?: string;
-  /** What is given instead when the reward cannot be (for example, already owned). */
-  instead?: string;
-  /** Pack relative image shown before the name. */
-  icon?: string;
-  /** Game flag set once the reward was collected. */
-  flag?: number;
-  /** Rank of the result that earns it, 1 the best. */
-  tier: number;
-  /** Milestone ids of the items that earn it. */
-  items: string[];
-  variants?: string[];
-}
-
-export interface ChallengeEntry {
-  id: string;
-  title: string;
-  subtitle?: string;
-  variants?: string[];
-  markers?: { map_id: string; x: number; y: number; variants?: string[] }[];
-  rewards: ChallengeReward[];
-}
-
-export interface Challenges {
-  title?: string;
-  description?: string;
-  /** Milestone id to the flag that says the loaded save holds that item. */
-  held?: Record<string, number>;
-  entries: ChallengeEntry[];
-}
-
-export interface EquipmentSource {
-  kind: string;
-  title: string;
-  /** Game flag set once this source was looted. */
-  flag?: number;
-  /** Id of the challenges entry for a session reward. */
-  challenge?: string;
-  markers?: { map_id: string; x: number; y: number; variants?: string[] }[];
-  variants?: string[];
-}
-
-export interface EquipmentEntry {
-  id: string;
-  title: string;
-  group: string;
-  icon?: string;
-  owners?: string[];
-  variant_owners?: Record<string, string[]>;
-  order?: number;
-  sources?: EquipmentSource[];
-  variants?: string[];
-}
-
-export interface Equipment {
-  title?: string;
-  groups: { id: string; title: string }[];
-  entries: EquipmentEntry[];
-}
-
-export interface PartyMagic {
-  id: number;
-  name: string;
-  kind: "light" | "dark";
-  /** Character level at which it is learned. */
-  level: number;
-  /** Echo cost. */
-  echoes?: number;
-  icon?: string;
-  variants?: string[];
-}
-
-export interface PartyCharacter {
-  id: string;
-  name: string;
-  portrait: string;
-  portrait_big?: string;
-  /** Milestone done once the character has joined. */
-  joined?: string;
-  variants?: string[];
-  /** In display order. */
-  magic: PartyMagic[];
-}
-
-/** Every character of the release with the magic they learn (§4.5). */
-export interface PartyRoster {
-  title?: string;
-  characters: PartyCharacter[];
-}
-
-export interface AlbumGrade {
-  id: number;
-  name: string;
-  icon?: string;
-}
-
-/** Title and grade tiers of an in-game photo album (§4.6). */
-export interface Album {
-  title?: string;
-  /** Show the album as a tab of the screenshots view instead of its own tile. */
-  in_photos?: boolean;
-  grades?: AlbumGrade[];
-}
-
-/** The album block as sent to the PWA: grade icons become absolute pack URLs. */
-export function albumOut(gameId: string, a: Album | undefined): Album | null {
-  if (!a) return null;
-  return {
-    ...(a.title !== undefined ? { title: a.title } : {}),
-    ...(a.in_photos ? { in_photos: true } : {}),
-    grades: (a.grades ?? []).map((g) => ({ id: g.id, name: g.name, ...(g.icon ? { icon: `/packs/${gameId}/${g.icon}` } : {}) })),
-  };
-}
-
-export const HOME_VIEWS = ["album", "overview", "goals", "stats", "trophies", "photos", "map", "community", "party", "settings", "timeline", "challenges", "equipment"];
+/** Tiles may open a built-in view or one of the pack's pages. */
+const isHomeView = (v: string, pages: string[]): boolean => BUILTIN_VIEWS.includes(v) || pages.includes(v);
 
 export interface HomeOut {
   background?: string;
@@ -206,7 +86,7 @@ export interface HomeOut {
 }
 
 /** Keeps only known fields and turns pack relative paths into absolute pack URLs; drops anything escaping the folder. */
-export function projectHome(gameId: string, raw: unknown): HomeOut | null {
+export function projectHome(gameId: string, raw: unknown, pages: string[] = []): HomeOut | null {
   if (!isObj(raw)) return null;
   const url = (v: unknown): string | undefined => {
     if (typeof v !== "string" || !v || v.length > 200) return undefined;
@@ -227,7 +107,7 @@ export function projectHome(gameId: string, raw: unknown): HomeOut | null {
   if (Array.isArray(raw.tiles)) {
     out.tiles = [];
     for (const t of raw.tiles.slice(0, 24)) {
-      if (!isObj(t) || typeof t.view !== "string" || !HOME_VIEWS.includes(t.view)) continue;
+      if (!isObj(t) || typeof t.view !== "string" || !isHomeView(t.view, pages)) continue;
       const tile: NonNullable<HomeOut["tiles"]>[number] = { view: t.view };
       const title = str(t.title, 64);
       if (title) tile.title = title;
@@ -282,9 +162,6 @@ function validateList(pack: Record<string, unknown>, key: string, errs: string[]
   });
 }
 
-const safeRel = (v: unknown): v is string =>
-  typeof v === "string" && !!v && v.length <= 200 && !v.includes("..") && !v.includes("\\") && !v.includes("\0") && !v.startsWith("/") && !/^[a-z][a-z0-9+.-]*:/i.test(v);
-
 /** Optional map fields: group, markers_src, transform, alt and the typed marker fields. */
 function validateMap(m: Record<string, unknown>, i: number, errors: string[]): void {
   const at = `maps[${i}]`;
@@ -315,7 +192,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
       if (k.dest !== undefined && typeof k.dest !== "string") errors.push(`${at}.markers[${j}]: bad dest`);
       if (k.flag !== undefined && typeof k.flag !== "number") errors.push(`${at}.markers[${j}]: bad flag`);
       if (k.flags !== undefined && (!Array.isArray(k.flags) || !k.flags.length || k.flags.some((f) => !isFlag(f)))) errors.push(`${at}.markers[${j}]: bad flags`);
-      if (k.challenge !== undefined && (typeof k.challenge !== "string" || !ID_RE.test(k.challenge))) errors.push(`${at}.markers[${j}]: bad challenge`);
+      if (k.focus !== undefined && (typeof k.focus !== "string" || !ID_RE.test(k.focus))) errors.push(`${at}.markers[${j}]: bad focus`);
       if (k.icon !== undefined && !safeRel(k.icon)) errors.push(`${at}.markers[${j}]: bad icon`);
       if (k.variants !== undefined && badVariants(k.variants)) errors.push(`${at}.markers[${j}]: bad variants`);
     });
@@ -326,7 +203,6 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
 function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
   if (raw.authoritative !== undefined && typeof raw.authoritative !== "boolean") errors.push("authoritative must be a boolean");
   if (raw.community !== undefined && typeof raw.community !== "boolean") errors.push("community must be a boolean");
-  if (raw.collection !== undefined && (!isObj(raw.collection) || Object.values(raw.collection).some((v) => !safeRel(v)))) errors.push("bad collection");
   if (raw.play_time_stat !== undefined && (typeof raw.play_time_stat !== "string" || !ID_RE.test(raw.play_time_stat))) errors.push("bad play_time_stat");
   let tables: Record<string, unknown> = {};
   if (raw.labels !== undefined) {
@@ -358,6 +234,7 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
       }
     }
     if (s.character !== undefined && (typeof s.character !== "string" || !ID_RE.test(s.character))) errors.push(`stats[${i}]: bad character`);
+    for (const k of ["daily", "daily_total"]) if (s[k] !== undefined && typeof s[k] !== "boolean") errors.push(`stats[${i}]: ${k} must be a boolean`);
     if (s.tiers !== undefined) {
       const t = s.tiers;
       if (!Array.isArray(t) || !t.length || t.some((v, j) => typeof v !== "number" || !Number.isFinite(v) || (j > 0 && v <= (t[j - 1] as number))))
@@ -367,150 +244,6 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
 }
 
 const isFlag = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1_000_000;
-
-function validateChallenges(c: unknown, errors: string[]): void {
-  if (c === undefined) return;
-  if (!isObj(c)) return void errors.push("challenges must be an object");
-  for (const k of ["title", "description"]) if (c[k] !== undefined && typeof c[k] !== "string") errors.push(`challenges.${k} must be a string`);
-  if (c.held !== undefined && (!isObj(c.held) || Object.entries(c.held).some(([k, v]) => !ID_RE.test(k) || !isFlag(v))))
-    errors.push("challenges.held must map milestone ids to flags");
-  if (!Array.isArray(c.entries)) return void errors.push("challenges.entries must be an array");
-  const seen = new Set<string>();
-  c.entries.forEach((e, i) => {
-    const at = `challenges.entries[${i}]`;
-    if (!isObj(e) || typeof e.id !== "string" || !ID_RE.test(e.id)) return void errors.push(`${at}: bad id`);
-    if (typeof e.title !== "string" || !e.title) errors.push(`${at}: title required`);
-    if (e.subtitle !== undefined && typeof e.subtitle !== "string") errors.push(`${at}: bad subtitle`);
-    if (e.variants !== undefined && badVariants(e.variants)) errors.push(`${at}: bad variants`);
-    const key = `${e.id}|${Array.isArray(e.variants) ? e.variants.join(",") : ""}`;
-    if (seen.has(key)) errors.push(`${at}: duplicate id ${e.id}`);
-    seen.add(key);
-    if (e.markers !== undefined) {
-      if (!Array.isArray(e.markers)) errors.push(`${at}: markers must be an array`);
-      else
-        e.markers.forEach((m, j) => {
-          if (!isObj(m) || typeof m.map_id !== "string" || typeof m.x !== "number" || typeof m.y !== "number") errors.push(`${at}.markers[${j}]: bad marker`);
-          else if (m.variants !== undefined && badVariants(m.variants)) errors.push(`${at}.markers[${j}]: bad variants`);
-        });
-    }
-    if (!Array.isArray(e.rewards)) return void errors.push(`${at}: rewards must be an array`);
-    e.rewards.forEach((r, j) => {
-      const rt = `${at}.rewards[${j}]`;
-      if (!isObj(r)) return void errors.push(`${rt}: must be an object`);
-      if (typeof r.title !== "string" && typeof r.milestone !== "string") errors.push(`${rt}: title or milestone required`);
-      if (r.title !== undefined && typeof r.title !== "string") errors.push(`${rt}: bad title`);
-      if (r.milestone !== undefined && (typeof r.milestone !== "string" || !ID_RE.test(r.milestone))) errors.push(`${rt}: bad milestone`);
-      if (r.instead !== undefined && typeof r.instead !== "string") errors.push(`${rt}: bad instead`);
-      if (r.icon !== undefined && !safeRel(r.icon)) errors.push(`${rt}: bad icon`);
-      if (r.flag !== undefined && !isFlag(r.flag)) errors.push(`${rt}: bad flag`);
-      if (typeof r.tier !== "number" || !Number.isInteger(r.tier) || r.tier < 1) errors.push(`${rt}: tier must be a positive integer`);
-      if (!Array.isArray(r.items) || r.items.some((x) => typeof x !== "string" || !ID_RE.test(x))) errors.push(`${rt}: items must be milestone ids`);
-      if (r.variants !== undefined && badVariants(r.variants)) errors.push(`${rt}: bad variants`);
-    });
-  });
-}
-
-function validateEquipment(q: unknown, errors: string[]): void {
-  if (q === undefined) return;
-  if (!isObj(q)) return void errors.push("equipment must be an object");
-  if (q.title !== undefined && typeof q.title !== "string") errors.push("equipment.title must be a string");
-  if (!Array.isArray(q.groups) || !Array.isArray(q.entries)) return void errors.push("equipment: groups and entries must be arrays");
-  const groups = new Set<string>();
-  q.groups.forEach((g, i) => {
-    if (!isObj(g) || typeof g.id !== "string" || !ID_RE.test(g.id) || typeof g.title !== "string" || !g.title) return void errors.push(`equipment.groups[${i}]: id and title required`);
-    if (groups.has(g.id)) errors.push(`equipment.groups[${i}]: duplicate id ${g.id}`);
-    groups.add(g.id);
-  });
-  const seen = new Set<string>();
-  q.entries.forEach((e, i) => {
-    const at = `equipment.entries[${i}]`;
-    if (!isObj(e) || typeof e.id !== "string" || !ID_RE.test(e.id)) return void errors.push(`${at}: bad id`);
-    if (typeof e.title !== "string" || !e.title) errors.push(`${at}: title required`);
-    if (seen.has(e.id)) errors.push(`${at}: duplicate id ${e.id}`);
-    seen.add(e.id);
-    if (typeof e.group !== "string" || !groups.has(e.group)) errors.push(`${at}: unknown group`);
-    if (e.icon !== undefined && !safeRel(e.icon)) errors.push(`${at}: bad icon`);
-    if (e.order !== undefined && (typeof e.order !== "number" || !Number.isFinite(e.order))) errors.push(`${at}: bad order`);
-    if (e.variant_owners !== undefined && (!isObj(e.variant_owners) || Object.values(e.variant_owners).some((l) => !Array.isArray(l) || l.some((o) => typeof o !== "string" || !o)))) errors.push(`${at}: variant_owners must map variants to lists of names`);
-    if (e.owners !== undefined && (!Array.isArray(e.owners) || e.owners.some((o) => typeof o !== "string" || !o))) errors.push(`${at}: owners must be a list of names`);
-    if (e.variants !== undefined && badVariants(e.variants)) errors.push(`${at}: bad variants`);
-    if (e.sources === undefined) return;
-    if (!Array.isArray(e.sources)) return void errors.push(`${at}: sources must be an array`);
-    e.sources.forEach((s, j) => {
-      const st = `${at}.sources[${j}]`;
-      if (!isObj(s)) return void errors.push(`${st}: must be an object`);
-      if (typeof s.kind !== "string" || !ID_RE.test(s.kind)) errors.push(`${st}: bad kind`);
-      if (typeof s.title !== "string" || !s.title) errors.push(`${st}: title required`);
-      if (s.flag !== undefined && !isFlag(s.flag)) errors.push(`${st}: bad flag`);
-      if (s.challenge !== undefined && (typeof s.challenge !== "string" || !ID_RE.test(s.challenge))) errors.push(`${st}: bad challenge`);
-      if (s.variants !== undefined && badVariants(s.variants)) errors.push(`${st}: bad variants`);
-      if (s.markers === undefined) return;
-      if (!Array.isArray(s.markers)) return void errors.push(`${st}: markers must be an array`);
-      s.markers.forEach((m, k) => {
-        if (!isObj(m) || typeof m.map_id !== "string" || typeof m.x !== "number" || typeof m.y !== "number") errors.push(`${st}.markers[${k}]: bad marker`);
-        else if (m.variants !== undefined && badVariants(m.variants)) errors.push(`${st}.markers[${k}]: bad variants`);
-      });
-    });
-  });
-}
-
-function validateAlbum(q: unknown, errors: string[]): void {
-  if (q === undefined) return;
-  if (!isObj(q)) return void errors.push("album must be an object");
-  if (q.title !== undefined && (typeof q.title !== "string" || q.title.length > 100)) errors.push("album.title must be a string of at most 100 chars");
-  if (q.in_photos !== undefined && typeof q.in_photos !== "boolean") errors.push("album.in_photos must be a boolean");
-  if (q.grades === undefined) return;
-  if (!Array.isArray(q.grades) || q.grades.length > 32) return void errors.push("album.grades must be an array of at most 32");
-  const ids = new Set<number>();
-  q.grades.forEach((g, i) => {
-    const at = `album.grades[${i}]`;
-    if (!isObj(g) || typeof g.id !== "number" || !Number.isInteger(g.id) || g.id < 0 || g.id > 99) return void errors.push(`${at}: id must be an integer from 0 to 99`);
-    if (ids.has(g.id)) errors.push(`${at}: duplicate id ${g.id}`);
-    ids.add(g.id);
-    if (typeof g.name !== "string" || !g.name || g.name.length > 100) errors.push(`${at}: name required`);
-    if (g.icon !== undefined && !safeRel(g.icon)) errors.push(`${at}: bad icon`);
-  });
-}
-
-function validateParty(q: unknown, errors: string[]): void {
-  if (q === undefined) return;
-  if (!isObj(q)) return void errors.push("party must be an object");
-  if (q.title !== undefined && typeof q.title !== "string") errors.push("party.title must be a string");
-  if (!Array.isArray(q.characters)) return void errors.push("party.characters must be an array");
-  const ids = new Set<string>();
-  q.characters.forEach((c, i) => {
-    const at = `party.characters[${i}]`;
-    if (!isObj(c) || typeof c.id !== "string" || !ID_RE.test(c.id)) return void errors.push(`${at}: bad id`);
-    if (ids.has(c.id)) errors.push(`${at}: duplicate id ${c.id}`);
-    ids.add(c.id);
-    if (typeof c.name !== "string" || !c.name) errors.push(`${at}: name required`);
-    if (!safeRel(c.portrait)) errors.push(`${at}: bad portrait`);
-    if (c.portrait_big !== undefined && !safeRel(c.portrait_big)) errors.push(`${at}: bad portrait_big`);
-    if (c.joined !== undefined && (typeof c.joined !== "string" || !ID_RE.test(c.joined))) errors.push(`${at}: bad joined`);
-    if (c.variants !== undefined && badVariants(c.variants)) errors.push(`${at}: bad variants`);
-    if (!Array.isArray(c.magic)) return void errors.push(`${at}: magic must be an array`);
-    const mids = new Map<number, Set<string> | null>();
-    c.magic.forEach((m, j) => {
-      const mt = `${at}.magic[${j}]`;
-      if (!isObj(m)) return void errors.push(`${mt}: must be an object`);
-      if (typeof m.id !== "number" || !Number.isInteger(m.id) || m.id < 0) errors.push(`${mt}: bad id`);
-      else {
-        // A release specific row may repeat an id when the variants are disjoint.
-        const vs = Array.isArray(m.variants) ? new Set(m.variants.filter((x): x is string => typeof x === "string")) : null;
-        const seen = mids.get(m.id);
-        if (seen === undefined) mids.set(m.id, vs);
-        else if (seen === null || vs === null || [...vs].some((v) => seen.has(v))) errors.push(`${mt}: duplicate id ${m.id} without disjoint variants`);
-        else vs.forEach((v) => seen.add(v));
-      }
-      if (typeof m.name !== "string" || !m.name) errors.push(`${mt}: name required`);
-      if (m.kind !== "light" && m.kind !== "dark") errors.push(`${mt}: kind must be light or dark`);
-      if (typeof m.level !== "number" || !Number.isInteger(m.level) || m.level < 1 || m.level > 99) errors.push(`${mt}: level must be 1 to 99`);
-      if (m.echoes !== undefined && (typeof m.echoes !== "number" || !Number.isInteger(m.echoes) || m.echoes < 0)) errors.push(`${mt}: bad echoes`);
-      if (m.icon !== undefined && !safeRel(m.icon)) errors.push(`${mt}: bad icon`);
-      if (m.variants !== undefined && badVariants(m.variants)) errors.push(`${mt}: bad variants`);
-    });
-  });
-}
 
 /** A map id may repeat when the entries name disjoint variants (one set of maps per release). */
 function validateMapVariants(maps: unknown, errors: string[]): void {
@@ -557,10 +290,7 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
   validateOverview(raw.overview, errors);
   if (raw.default_variant !== undefined && (typeof raw.default_variant !== "string" || !VARIANT_RE.test(raw.default_variant))) errors.push("bad default_variant");
   validateExtras(raw, errors);
-  validateChallenges(raw.challenges, errors);
-  validateEquipment(raw.equipment, errors);
-  validateParty(raw.party, errors);
-  validateAlbum(raw.album, errors);
+  validatePages(raw.pages, errors);
   if (raw.theme !== undefined && !isObj(raw.theme)) errors.push("theme must be an object");
   return errors.length ? { errors } : { pack: raw as unknown as Pack, errors };
 }

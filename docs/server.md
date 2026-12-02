@@ -145,14 +145,15 @@ a pack.
 History tables (created on startup, see Migration): `events` is one row per user,
 game, kind and id, written the first time a milestone is done or an achievement
 unlocked (device `at` when between 2000 and now + 1 day, else the server clock),
-an item of the pack's `equipment` first enters `inventory_seen` (kind
-`equipment`), or a `challenges` reward flag goes from clear to set (kind
-`reward`, id the flag; rewards named by a milestone are left to that milestone).
-The last two use the server clock and need a baseline: a device's first
-inventory or flags report records nothing. Gear a session gives (an equipment
-source of kind `session`) is only the reward event: skipped when its flag is set
-in the same sync, and folded into the reward, shot included, when the item came
-up to 120 s before the flag. Events are kept forever; `shot_id` is
+an entry of an items page with `events` first enters `inventory_seen`, or a
+reward flag of a checklist page with `events` goes from clear to set (id the
+flag; rewards named by a milestone are left to that milestone), each under the
+page's event kind (`eventRules` in `src/history.ts`). The last two use the
+server clock and need a baseline: a device's first inventory or flags report
+records nothing. An item a reward links to is only the reward event: skipped
+when its flag is set in the same sync, and folded into the reward, shot
+included, when the item came up to the checklist page's `merge_s` seconds before
+the flag. Events are kept forever; `shot_id` is
 the auto screenshot whose trigger names `<kind>:<id>` (a trigger may list several
 goals separated by `|`, one shot for the batch), linked at upload or, if the
 shot came first, at event creation, and cleared if the shot is deleted. `days` is one JSON
@@ -192,9 +193,17 @@ snapshot callbacks.
   (limits and 413 in the spec) and `markSeen` ORs its ids into
   `StateDoc.inventory_seen`, which `applyState` carries over even on a full
   sync and `mergeStates` unions across devices and the archived base. The games
-  reply also returns `pack.equipment` for the effective variant
-  (`equipmentForVariant`) and `pack.overview` (`overviewForVariant`: the `src` of every entry for the variant; `validateOverview` rejects unsafe paths and bad variants) and `pack.party` (`partyForVariant`, filtering characters and their magic; `validateParty` checks ids, kinds, levels 1 to 99, variants and paths; `party` stays in `HOME_VIEWS`); `pack.album` is the pack's album block with grade icons rewritten to pack URLs (`albumOut`, validated by `validateAlbum`). `parseAlbum` (`src/device.ts`) validates `state.album`, which is stored as `StateDoc.album` with its sync time so `mergeStates` lets the newest device win. `src/album.ts` stores the pictures (`album_images` table, blobs under `album/<user>/<game>/`), computes the sync reply's `album.missing`, adds the `image` URLs and sweeps orphans. `validateEquipment` in `src/packs.ts` checks groups,
-  entries, sources and markers, and `equipment` is a valid home tile view. `watching` is true while `ctx.live` has a socket for
+  reply also returns `pack.pages` for the effective variant (`pagesForVariant`
+  in `src/pages.ts`, which also holds `validatePages`: types, ids that may not
+  shadow a built-in view, links to existing pages, event kinds and every page
+  type's fields; a home tile may open any page id) and `pack.overview`
+  (`overviewForVariant`: the `src` of every entry for the variant;
+  `validateOverview` rejects unsafe paths and bad variants). `parseAlbum`
+  (`src/device.ts`) validates `state.album` (key, `taken_at`, up to 16 numeric
+  fields), which is stored as `StateDoc.album` with its sync time so
+  `mergeStates` lets the newest device win. `src/album.ts` stores the pictures
+  (`album_images` table, blobs under `album/<user>/<game>/`), computes the sync
+  reply's `album.missing`, adds the `image` URLs and sweeps orphans. `watching` is true while `ctx.live` has a socket for
   the game or the game was fetched over REST in the last 8 s, and rides on ping
   and sync replies. Behind nginx the location needs the usual upgrade headers
   (`Upgrade`, `Connection`) and a read timeout above 25 s; SWAG's proxy.conf

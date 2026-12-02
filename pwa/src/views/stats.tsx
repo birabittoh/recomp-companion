@@ -4,11 +4,13 @@ import { groupStats } from "../catalogue";
 import { bandText, statBar } from "../community";
 import { formatStat } from "../format";
 import { flagReader } from "../flags";
-import { heldIds, isDone, possession } from "../equipment";
+import { heldIds, isDone, possession } from "../items";
+import { pagesOf } from "../pages";
+import { pt } from "../packstrings";
 import { packUrl } from "../api";
 import { t } from "../i18n";
 import { useCast } from "../known";
-import type { Aggregate, GameData, Stat } from "../types";
+import type { Aggregate, ChecklistPage, GameData, ItemsPage, Stat } from "../types";
 import { CommunityNote } from "../ui";
 
 const verdict = (v: "below" | "typical" | "above") =>
@@ -57,29 +59,30 @@ export interface Collected {
   total: number;
 }
 
-/** Session rewards whose flag is set, of those with a flag; undefined while the game has sent no flags. */
-export function sessionRewards(data: GameData): Collected | undefined {
+/** Rewards of a checklist page whose flag is set, of those with a flag; undefined while the game has sent no flags. */
+export function rewardsCollected(data: GameData, page: ChecklistPage): Collected | undefined {
   const flag = flagReader(data.state.flags);
-  const flags = (data.pack?.challenges?.entries ?? []).flatMap((e) => e.rewards.flatMap((r) => (typeof r.flag === "number" ? [r.flag] : [])));
+  const flags = page.entries.flatMap((e) => e.rewards.flatMap((r) => (typeof r.flag === "number" ? [r.flag] : [])));
   if (!flags.length) return undefined;
   const got = flags.map(flag);
   return got.every((g) => g === undefined) ? undefined : { done: got.filter(Boolean).length, total: flags.length };
 }
 
-/** Equipment ever held, of every entry; undefined while the game reports no inventory. */
-export function equipmentFound(data: GameData): Collected | undefined {
-  const entries = data.pack?.equipment?.entries ?? [];
+/** Items of an items page ever held, of every entry; undefined while the game reports no inventory. */
+export function itemsFound(data: GameData, page: ItemsPage): Collected | undefined {
   const held = heldIds(data.state);
-  if (!entries.length || !held) return undefined;
+  if (!page.entries.length || !held) return undefined;
   const seen = data.state.inventory_seen;
-  return { done: entries.filter((e) => isDone(possession(e.id, held, seen))).length, total: entries.length };
+  return { done: page.entries.filter((e) => isDone(possession(e.id, held, seen))).length, total: page.entries.length };
 }
 
 function CollectionStats({ data, gameId }: { data: GameData; gameId: string }) {
-  const icons = data.pack?.collection ?? {};
   const rows = [
-    { id: "session_rewards", title: t("Session rewards collected"), c: sessionRewards(data), icon: icons.session_rewards },
-    { id: "equipment_found", title: t("Equipment found"), c: equipmentFound(data), icon: icons.equipment_found },
+    ...pagesOf(data).flatMap((p) =>
+      p.collection && (p.type === "checklist" || p.type === "items")
+        ? [{ id: p.id, title: pt(p.collection.title), c: p.type === "checklist" ? rewardsCollected(data, p) : itemsFound(data, p), icon: p.collection.icon }]
+        : [],
+    ),
     ...data.catalogue.stats
       .filter((s) => s.collection)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))

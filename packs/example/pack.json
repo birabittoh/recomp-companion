@@ -41,7 +41,7 @@
     { "id": "completion", "title": "Map explored", "unit": "percent", "category": "exploration", "order": 3 },
     { "id": "distance", "title": "Distance travelled", "unit": "distance", "category": "exploration", "order": 4 },
     { "id": "area_time", "title": "Time in each area", "unit": "seconds", "category": "exploration", "order": 5,
-      "breakdown": { "labels": "areas", "groups": { "first": "First play", "encore": "Encore" } } },
+      "breakdown": { "labels": "areas", "groups": { "first": "First play", "replay": "Replay" } } },
     { "id": "battles_won", "title": "Battles won", "unit": "count", "category": "general", "order": 6, "tiers": [10, 50, 100, 250, 500] }
   ],
   "achievements": [

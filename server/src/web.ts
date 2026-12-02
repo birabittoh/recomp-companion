@@ -5,17 +5,18 @@ import {
   publicUser, readJson, readTempCookie, removeDevice, requireUser, setTempCookie, startSession, userByDiscord,
 } from "./ctx.js";
 import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
-import { challengesForVariant, effectiveVariant, equipmentForVariant, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, overviewForVariant, partyForVariant, publicState, redact, summarize, usedLabels } from "./state.js";
+import { effectiveVariant, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, overviewForVariant, publicState, redact, summarize, usedLabels } from "./state.js";
 import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
-import { albumOut, projectHome } from "./packs.js";
+import { type Pack, projectHome } from "./packs.js";
+import { pagesForVariant } from "./pages.js";
 import { albumBlobKeys, withAlbumImages } from "./album.js";
 import { isLang } from "./strings.js";
 
-/** The home tiles meant for the effective variant only. */
-function projectHomeFor(raw: unknown, gid: string, variant: string | undefined) {
-  const h = projectHome(gid, raw);
+/** The home tiles meant for the effective variant only; a tile may open one of the variant's pages. */
+function projectHomeFor(raw: unknown, gid: string, variant: string | undefined, pages: string[]) {
+  const h = projectHome(gid, raw, pages);
   if (h?.tiles) h.tiles = h.tiles.filter((t) => matchesVariant(t.variants, variant));
   return h;
 }
@@ -247,6 +248,19 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return new Response(s.body, { headers });
   });
 
+  /** What the PWA gets of a pack: display fields, and maps, overview, home and pages for one variant. */
+  const packOut = (gid: string, pack: Pack, variant: string | undefined) => {
+    const pages = pagesForVariant(pack.pages, variant);
+    return {
+      id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`,
+      theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, ...(pack.community === false ? { community: false } : {}),
+      ...(pack.play_time_stat ? { play_time_stat: pack.play_time_stat } : {}),
+      maps: mapsForVariant(pack.maps, variant), overview: overviewForVariant(pack.overview, variant),
+      home: projectHomeFor(pack.home, gid, variant, pages.map((p) => p.id)), pages,
+      screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => /^[a-z0-9_-]{1,16}$/.test(typeof v === "string" ? v : String(v?.id))), strings: stringsInfo(gid),
+    };
+  };
+
   app.get("/api/v1/games/:game_id", async (h) => {
     const u = await user(h);
     const gid = h.req.param("game_id");
@@ -261,9 +275,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const { pack, state, cat, summary } = gameView(u.id, gid);
     return h.json({
       ok: true,
-      pack: pack
-        ? { id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, ...(pack.collection ? { collection: pack.collection } : {}), ...(pack.community === false ? { community: false } : {}), icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`, theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, maps: mapsForVariant(pack.maps, effectiveVariant(pack, state.session?.variant)), overview: overviewForVariant(pack.overview, effectiveVariant(pack, state.session?.variant)), home: projectHomeFor(pack.home, gid, effectiveVariant(pack, state.session?.variant)), challenges: challengesForVariant(pack.challenges, effectiveVariant(pack, state.session?.variant)), equipment: equipmentForVariant(pack.equipment, effectiveVariant(pack, state.session?.variant)), party: partyForVariant(pack.party, effectiveVariant(pack, state.session?.variant)), album: albumOut(gid, pack.album), screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => typeof v === "string" && /^[a-z0-9_-]{1,16}$/.test(v)), strings: stringsInfo(gid) }
-        : null,
+      pack: pack ? packOut(gid, pack, effectiveVariant(pack, state.session?.variant)) : null,
       catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
       state: withAlbumImages(c, u.id, gid, publicState(state)),
       summary,

@@ -8,7 +8,7 @@ import { jpeg, mk } from "./helpers.js";
 type T = ReturnType<typeof mk>;
 const sync = (t: T, token: string, state: unknown, full = false) =>
   t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "example", full, state } });
-const photo = (key: string, o: Record<string, unknown> = {}) => ({ key, score: 0.5, grade: 1, develop: 0.4, taken_at: 1_700_000_000, ...o });
+const photo = (key: string, fields: Record<string, unknown> = {}) => ({ key, taken_at: 1_700_000_000, fields: { quality: 0.5, rank: 1, ...fields } });
 const put = (t: T, token: string, key: string, img = jpeg(64, 48), o: Record<string, unknown> = {}) =>
   t.call("POST", "/api/v1/device/album_image", {
     body: { device_token: token, key, mime: "image/jpeg", width: 64, height: 48, data: img.toString("base64"), ...o },
@@ -24,18 +24,23 @@ const blobFiles = (t: T): string[] => {
 };
 const album = async (t: T, cookie: string) => (await t.call("GET", "/api/v1/games/example", { cookie })).json.state.album;
 
-test("album state replaces wholesale, null clears, absent keeps, numbers are clamped", async () => {
+test("album state replaces wholesale, null clears, absent keeps, fields pass through", async () => {
   const t = mk();
   const cookie = await t.login();
   const { token } = await t.pair(cookie);
-  let r = await sync(t, token, { album: [photo("p1"), photo("p2", { score: 7, develop: -3, grade: 400 }), photo("p1", { score: 0.1 })] });
+  let r = await sync(t, token, { album: [photo("p1"), photo("p2", { quality: 7, fade: -3 }), photo("p1", { quality: 0.1 })] });
   assert.equal(r.status, 200);
   let a = await album(t, cookie);
   assert.equal(a.length, 2);
   assert.deepEqual(a.map((e: any) => e.key), ["p1", "p2"]);
-  assert.deepEqual([a[1].score, a[1].develop, a[1].grade], [1, 0, 99]);
-  assert.equal(a[0].score, 0.5);
+  assert.deepEqual(a[1].fields, { quality: 7, rank: 1, fade: -3 });
+  assert.equal(a[0].fields.quality, 0.5);
+  assert.equal(a[0].taken_at, 1_700_000_000);
   assert.equal(a[0].image, undefined);
+  // An older client sent the numbers beside the key; they become fields.
+  await sync(t, token, { album: [{ key: "old", taken_at: 5, score: 0.25, grade: 2 }] });
+  assert.deepEqual((await album(t, cookie))[0], { key: "old", taken_at: 5, fields: { score: 0.25, grade: 2 } });
+  await sync(t, token, { album: [photo("p1"), photo("p2")] });
 
   await sync(t, token, { stats: { steps: 1 } });
   assert.equal((await album(t, cookie)).length, 2);
@@ -57,8 +62,11 @@ test("album limits and shape", async () => {
   assert.equal((await sync(t, token, { album: many.slice(0, 64) })).status, 200);
   assert.equal((await sync(t, token, { album: {} })).status, 400);
   assert.equal((await sync(t, token, { album: [photo("Bad Key")] })).status, 400);
-  assert.equal((await sync(t, token, { album: [photo("p1", { score: "x" })] })).status, 400);
-  assert.equal((await sync(t, token, { album: [photo("p1", { develop: null })] })).status, 400);
+  assert.equal((await sync(t, token, { album: [photo("p1", { quality: "x" })] })).status, 400);
+  assert.equal((await sync(t, token, { album: [photo("p1", { fade: null })] })).status, 400);
+  assert.equal((await sync(t, token, { album: [photo("p1", { "Bad Field": 1 })] })).status, 400);
+  const wide = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`f${i}`, i]));
+  assert.equal((await sync(t, token, { album: [{ key: "p1", fields: wide }] })).status, 413);
   assert.equal((await sync(t, token, { album: ["p1"] })).status, 400);
   t.close();
 });
@@ -202,22 +210,27 @@ test("sweeper removes orphan album blobs and rows without blobs", async () => {
   t.close();
 });
 
-test("pack album block is validated and its icons become pack URLs", async () => {
-  const base = { schema: 1, id: "p", title: "P" };
-  const ok = (album: unknown) => validatePack({ ...base, album }, "p").errors;
-  assert.deepEqual(ok({ title: "Photo album", grades: [{ id: 0, name: "Best", icon: "a/0.png" }, { id: 1, name: "Good" }] }), []);
+test("album pages are validated", () => {
+  const ok = (page: Record<string, unknown>) => validatePack({ schema: 1, id: "p", title: "P", pages: [{ id: "photos2", type: "album", ...page }] }, "p").errors;
+  assert.deepEqual(
+    ok({
+      title: "Photo album",
+      fields: [
+        { id: "quality", label: "Quality", format: "percent", show_when: { field: "fade", max: 0 } },
+        { id: "rank", format: "label", labels: { "0": { name: "Best", icon: "a/0.png" }, "1": { name: "Good" } } },
+      ],
+      image: { effects: [{ field: "fade", kind: "veil", color: "#fff" }, { field: "fade", kind: "desaturate" }], transition_s: 15, save_when: { field: "fade", max: 0 }, pending_label: "Waiting" },
+    }),
+    [],
+  );
   assert.deepEqual(ok({}), []);
-  assert.ok(ok("x").length);
-  assert.ok(ok({ title: 5 }).length);
-  assert.ok(ok({ grades: {} }).length);
-  assert.ok(ok({ grades: [{ id: 0, name: "A" }, { id: 0, name: "B" }] }).length);
-  assert.ok(ok({ grades: [{ id: -1, name: "A" }] }).length);
-  assert.ok(ok({ grades: [{ id: 0, name: "" }] }).length);
-  assert.ok(ok({ grades: [{ id: 0, name: "A", icon: "../x.png" }] }).length);
-
-  const { albumOut } = await import("../src/packs.js");
-  assert.deepEqual(albumOut("g", { title: "T", grades: [{ id: 0, name: "A", icon: "a/0.png" }, { id: 1, name: "B" }] }), {
-    title: "T", grades: [{ id: 0, name: "A", icon: "/packs/g/a/0.png" }, { id: 1, name: "B" }],
-  });
-  assert.equal(albumOut("g", undefined), null);
+  assert.ok(ok({ fields: {} }).length);
+  assert.ok(ok({ fields: [{ id: "Bad Id" }] }).length);
+  assert.ok(ok({ fields: [{ id: "a", format: "stars" }] }).length);
+  assert.ok(ok({ fields: [{ id: "a", labels: { "0": { name: "" } } }] }).length);
+  assert.ok(ok({ fields: [{ id: "a", labels: { "0": { name: "A", icon: "../x.png" } } }] }).length);
+  assert.ok(ok({ fields: [{ id: "a", show_when: { max: 0 } }] }).length);
+  assert.ok(ok({ image: { effects: [{ field: "a", kind: "spin" }] } }).length);
+  assert.ok(ok({ image: { effects: [{ field: "a", kind: "veil", color: "white" }] } }).length);
+  assert.ok(ok({ image: { transition_s: -1 } }).length);
 });

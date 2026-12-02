@@ -1,6 +1,6 @@
 import { locale, t } from "./i18n";
 import { pt } from "./packstrings";
-import type { Equipment, EquipmentEntry, GameState } from "./types";
+import type { GameState, ItemEntry, ItemsPage } from "./types";
 
 /** held: in the inventory or worn now. seen: held at some earlier time. none: never. unknown: the game reports no inventory. */
 export type Possession = "held" | "seen" | "none" | "unknown";
@@ -27,22 +27,22 @@ export const isDone = (p: Possession): boolean => p === "held" || p === "seen";
 
 export const matchesFilter = (p: Possession, f: EquipFilter): boolean => f === "all" || (f === "done" ? isDone(p) : !isDone(p));
 
-/** Entries of one group in pack order, optionally narrowed to one character's gear. */
-export function groupEntries(entries: EquipmentEntry[], group: string, owner: string | null): EquipmentEntry[] {
+/** Entries of one group in pack order, optionally narrowed to one character's items. */
+export function groupEntries(entries: ItemEntry[], group: string, owner: string | null): ItemEntry[] {
   return entries
     .filter((e) => e.group === group && (!owner || !e.owners?.length || e.owners.includes(owner)))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.title.localeCompare(b.title));
 }
 
 /** Characters named by the group's entries, in first seen order. */
-export function groupOwners(entries: EquipmentEntry[], group: string): string[] {
+export function groupOwners(entries: ItemEntry[], group: string): string[] {
   const out: string[] = [];
   for (const e of entries) if (e.group === group) for (const o of e.owners ?? []) if (!out.includes(o)) out.push(o);
   return out;
 }
 
-/** Everything one character can wear (named in the entry's owners, already resolved per release), in group then pack order. */
-export function wearableBy(eq: Equipment, name: string): EquipmentEntry[] {
+/** Everything one character can use (named in the entry's owners, already resolved per release), in group then pack order. */
+export function usableBy(eq: Pick<ItemsPage, "groups" | "entries">, name: string): ItemEntry[] {
   const rank = new Map(eq.groups.map((g, i) => [g.id, i]));
   return eq.entries
     .filter((e) => e.owners?.includes(name))

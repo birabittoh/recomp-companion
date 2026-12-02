@@ -38,12 +38,12 @@ test("label-only location with an empty map_id", async () => {
   const cookie = await t.login();
   const { token } = await t.pair(cookie);
   const r = await t.call("POST", "/api/v1/device/sync", {
-    body: { device_token: token, game_id: "example", full: true, state: { location: { map_id: "", label: "Forte Village" } } },
+    body: { device_token: token, game_id: "example", full: true, state: { location: { map_id: "", label: "Harbor Town" } } },
   });
   assert.equal(r.status, 200);
   const g = (await t.call("GET", "/api/v1/games/example", { cookie })).json;
   assert.equal(g.state.location.map_id, "");
-  assert.equal(g.state.location.label, "Forte Village");
+  assert.equal(g.state.location.label, "Harbor Town");
   const bad = await t.call("POST", "/api/v1/device/sync", {
     body: { device_token: token, game_id: "example", state: { location: { map_id: "world" } } },
   });

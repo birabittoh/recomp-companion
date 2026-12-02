@@ -1,24 +1,13 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { packUrl } from "../api";
-import { type EquipFilter, type Possession, groupEntries, groupOwners, heldIds, isDone, matchesFilter, ownersText, possession } from "../equipment";
+import { type EquipFilter, type Possession, groupEntries, groupOwners, heldIds, isDone, matchesFilter, ownersText, possession } from "../items";
 import { flagReader } from "../flags";
 import { t } from "../i18n";
 import { type Cast, useCast } from "../known";
+import { linkHref, pageById, pageTitle } from "../pages";
 import { pt } from "../packstrings";
-import type { Equipment, EquipmentEntry, EquipmentSource, GameData } from "../types";
+import type { GameData, ItemEntry, ItemSource, ItemsPage } from "../types";
 import { Check, useFlash } from "../ui";
-
-const KIND_TEXT: Record<string, () => string> = {
-  chest: () => t("Chest"),
-  hidden: () => t("Hidden item"),
-  unison: () => t("Mysterious Unison"),
-  session: () => t("Session reward"),
-  shop: () => t("Shop"),
-  give: () => t("Gift"),
-  drop: () => t("Enemy drop"),
-  start: () => t("Starting gear"),
-};
-const kindText = (k: string) => KIND_TEXT[k]?.() ?? k;
 
 const POSSESSION_TEXT: Record<Possession, () => string> = {
   held: () => t("Held now"),
@@ -35,7 +24,7 @@ export function Tick({ p }: { p: Possession }) {
   );
 }
 
-/** The item's pack icon; with `keepSpace`, items without art (costumes) get an empty frame so rows line up. */
+/** The item's pack icon; with `keepSpace`, items without art get an empty frame so rows line up. */
 export function ItemIcon({ gameId, icon, keepSpace = false }: { gameId: string; icon?: string; keepSpace?: boolean }) {
   return icon ? (
     <img class="item-icon" src={packUrl(gameId, icon)} alt="" width={24} height={24} loading="lazy" />
@@ -63,7 +52,7 @@ function Owners({ owners, roster, cast }: { owners: string[]; roster: string[]; 
 
 const chipStyle = { minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" };
 
-function Sources({ sources, gameId, maps, flag }: { sources: EquipmentSource[]; gameId: string; maps: Set<string>; flag: (n: number) => boolean | undefined }) {
+function Sources({ sources, gameId, maps, flag, kindText, linkTitle }: { sources: ItemSource[]; gameId: string; maps: Set<string>; flag: (n: number) => boolean | undefined; kindText: (k: string) => string; linkTitle: (page: string) => string }) {
   const base = `/games/${encodeURIComponent(gameId)}`;
   if (!sources.length) return <div class="muted small">{t("No known source yet")}</div>;
   return (
@@ -84,9 +73,9 @@ function Sources({ sources, gameId, maps, flag }: { sources: EquipmentSource[]; 
                   {marks.length > 1 ? `${t("Map")} ${j + 1}` : t("Map")}
                 </a>
               ))}
-              {s.challenge && (
-                <a class="chip" style={chipStyle} href={`${base}/challenges?focus=${encodeURIComponent(s.challenge)}`}>
-                  {t("Challenges")}
+              {s.link && (
+                <a class="chip" style={chipStyle} href={linkHref(gameId, s.link)}>
+                  {linkTitle(s.link.page)}
                 </a>
               )}
             </div>
@@ -97,11 +86,11 @@ function Sources({ sources, gameId, maps, flag }: { sources: EquipmentSource[]; 
   );
 }
 
-type ShownEntry = EquipmentEntry & { unmet?: boolean };
+type ShownEntry = ItemEntry & { unmet?: boolean };
 
-/** Owners narrowed to the characters met; gear only unmet characters can wear is `unmet`, shown like a secret trophy. */
-function visibleEquipment(eq: Equipment | null | undefined, cast: Cast): (Omit<Equipment, "entries"> & { entries: ShownEntry[] }) | null | undefined {
-  if (!eq || !cast.anyHidden) return eq;
+/** Owners narrowed to the characters met; an item only unmet characters can use is `unmet`, shown like a secret trophy. */
+function visibleItems(eq: ItemsPage, cast: Cast): Omit<ItemsPage, "entries"> & { entries: ShownEntry[] } {
+  if (!cast.anyHidden) return eq;
   const entries = eq.entries.map((e): ShownEntry => {
     if (!e.owners?.length) return e;
     const owners = e.owners.filter((o) => cast.byName(o) !== "hidden");
@@ -110,9 +99,14 @@ function visibleEquipment(eq: Equipment | null | undefined, cast: Cast): (Omit<E
   return { ...eq, entries };
 }
 
-export function EquipmentView({ data, gameId, spoilers, focus, ownerParam }: { data: GameData; gameId: string; spoilers: boolean; focus?: string | null; ownerParam?: string | null }) {
+export function ItemsView({ data, gameId, page, spoilers, focus, ownerParam }: { data: GameData; gameId: string; page: ItemsPage; spoilers: boolean; focus?: string | null; ownerParam?: string | null }) {
   const cast = useCast(data, gameId, spoilers);
-  const eq = visibleEquipment(data.pack?.equipment, cast);
+  const eq = visibleItems(page, cast);
+  const kindText = (k: string) => pt(page.kinds?.[k]) ?? k;
+  const linkTitle = (id: string) => {
+    const p = pageById(data, id);
+    return p ? pageTitle(p) : id;
+  };
   const target = focus ? eq?.entries.find((e) => e.id === focus) : undefined;
   // A character link opens on the first group that has gear for them.
   const firstFor = (o: string | null | undefined) =>
@@ -222,7 +216,7 @@ export function EquipmentView({ data, gameId, spoilers, focus, ownerParam }: { d
                 </button>
                 {expanded &&
                   (spoilers || isDone(p) ? (
-                    <Sources sources={e.sources ?? []} gameId={gameId} maps={maps} flag={flag} />
+                    <Sources sources={e.sources ?? []} gameId={gameId} maps={maps} flag={flag} kindText={kindText} linkTitle={linkTitle} />
                   ) : (
                     <div class="muted small">{t("Turn on spoilers to see where to find it")}</div>
                   ))}

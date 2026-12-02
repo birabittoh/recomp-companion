@@ -60,7 +60,7 @@ const stats: Stat[] = [
   { id: "gold", title: "Gold", unit: "currency", category: "general", order: 1 },
   { id: "steps", title: "Distance travelled", unit: "distance", category: "general", order: 2 },
   { id: "battles", title: "Battles won", unit: "count", category: "combat", order: 0, tiers: [10, 50, 100, 250, 500, 1000] },
-  { id: "area_time", title: "Time in each area", unit: "seconds", category: "general", order: 3, breakdown: { labels: "areas", groups: { first: "First play", encore: "Encore" } } },
+  { id: "area_time", title: "Time in each area", unit: "seconds", category: "general", order: 3, breakdown: { labels: "areas", groups: { first: "First play", replay: "Replay" } } },
   { id: "accuracy", title: "Hit rate", unit: "percent", category: "combat", order: 1 },
   { id: "luck", title: "Luck factor", unit: "raw", category: "combat", order: 2 },
 ];
@@ -80,10 +80,10 @@ const maps: GameMap[] = [
   { id: "world", title: "World", image: "maps/world.svg", width: 2000, height: 2000, markers: [{ id: "inn", title: "Hearth Inn", x: 1000, y: 1000, map_id: "world" }, { id: "port", title: "Harbour", x: 1700, y: 400, map_id: "world" }] },
   { id: "cave", title: "The Underlight", image: "maps/cave.svg", width: 1200, height: 800, markers: [] },
   // Region maps: lazy marker files, world coordinate location through a transform, one of each kind.
-  { id: "forte", title: "Forte Village", group: "Forte Village", image: "maps/forte.svg", width: 1600, height: 1200, markers_src: "maps/forte.json", transform: { sx: 2, ox: 800, sz: -2, oz: 600 }, alt: { group: "forte", label: "Day", icon: "sun", order: 1 } },
+  { id: "harbor", title: "Harbor Town", group: "Harbor Town", image: "maps/harbor.svg", width: 1600, height: 1200, markers_src: "maps/harbor.json", transform: { sx: 2, ox: 800, sz: -2, oz: 600 }, alt: { group: "harbor", label: "Day", icon: "sun", order: 1 } },
   // Same place at night: its own picture, same transform and markers.
-  { id: "forte_night", title: "Forte Village", group: "Forte Village", image: "maps/forte_night.svg", width: 1600, height: 1200, markers_src: "maps/forte.json", transform: { sx: 2, ox: 800, sz: -2, oz: 600 }, alt: { group: "forte", label: "Night", icon: "moon", order: 2 } },
-  { id: "forte_inn", title: "Forte Inn", group: "Forte Village", image: "maps/forte_inn.svg", width: 1000, height: 700, markers_src: "maps/forte_inn.json" },
+  { id: "harbor_night", title: "Harbor Town", group: "Harbor Town", image: "maps/harbor_night.svg", width: 1600, height: 1200, markers_src: "maps/harbor.json", transform: { sx: 2, ox: 800, sz: -2, oz: 600 }, alt: { group: "harbor", label: "Night", icon: "moon", order: 2 } },
+  { id: "harbor_inn", title: "Harbor Inn", group: "Harbor Town", image: "maps/harbor_inn.svg", width: 1000, height: 700, markers_src: "maps/harbor_inn.json" },
   { id: "tide_keep", title: "Tidewater Keep", group: "Tidewater", image: "maps/tide_keep.svg", width: 1400, height: 1000, markers_src: "maps/tide_keep.json" },
   { id: "tide_vault", title: "Tidewater Vault", group: "Tidewater", image: "maps/tide_vault.svg", width: 900, height: 900, markers_src: "maps/tide_vault.json" },
   { id: "ember_gate", title: "Ember Gate", image: "maps/ember_gate.svg", width: 1200, height: 800, markers_src: "maps/ember_gate.json" },
@@ -91,7 +91,7 @@ const maps: GameMap[] = [
 
 // Served by the mock as maps/<id>.json, the same shape a pack ships.
 export const mapMarkers: Record<string, Marker[]> = {
-  forte: [
+  harbor: [
     { id: "c1", kind: "chest", flag: 515, title: "Old chest", detail: "Contains: Healing Herb x3", x: 300, y: 300 },
     { id: "c2", kind: "chest", flag: 516, title: "Hidden chest", detail: "Contains: Silver Ring", x: 1350, y: 250 },
     { id: "n1", kind: "npc", object_id: 91, title: "Baker", detail: "Sells bread at dawn.", x: 700, y: 700 },
@@ -99,17 +99,17 @@ export const mapMarkers: Record<string, Marker[]> = {
     { id: "s1", kind: "save", title: "Village save point", x: 800, y: 600 },
     { id: "sh1", kind: "shop", title: "General store", detail: "Potions, herbs, rope.", x: 1100, y: 520 },
     { id: "i1", kind: "interact", title: "Well", detail: "Something glints at the bottom.", x: 500, y: 950 },
-    { id: "p1", kind: "passage", title: "Inn door", dest: "forte_inn", x: 1200, y: 800 },
+    { id: "p1", kind: "passage", title: "Inn door", dest: "harbor_inn", x: 1200, y: 800 },
     { id: "p2", kind: "passage", title: "To the world", dest: "world", x: 100, y: 1100 },
     { id: "x1", kind: "lore", title: "Strange statue", x: 1450, y: 1050 },
     { id: "e1", kind: "enemy", object_id: 41, title: "Slime", x: 1000, y: 300 },
     { id: "e2", kind: "enemy", object_id: 42, title: "Slime", x: 1200, y: 400 },
   ],
-  forte_inn: [
+  harbor_inn: [
     { id: "c1", kind: "chest", flag: 517, title: "Bedside chest", detail: "Contains: Room key", x: 200, y: 200 },
     { id: "n1", kind: "npc", title: "Innkeeper", x: 500, y: 350 },
     { id: "s1", kind: "save", title: "Hearth", x: 800, y: 300 },
-    { id: "p1", kind: "passage", title: "Front door", dest: "forte", x: 500, y: 650 },
+    { id: "p1", kind: "passage", title: "Front door", dest: "harbor", x: 500, y: 650 },
   ],
   tide_keep: [
     { id: "p1", kind: "passage", title: "Cellar stairs", dest: "tide_vault", x: 700, y: 500 },
@@ -136,32 +136,57 @@ export const pack: Pack = {
   icon: "icon.svg",
   theme: { primary: "#2f8f83", accent: "#ffcf5c", background: "#0b1f24", surface: "#12303a", text: "#e8fbf6", font: "Georgia" },
   maps,
-  party: {
-    title: "Party",
-    characters: [
-      { id: "aria", name: "Aria", portrait: "assets/portraits/aria.svg", magic: [
-        { id: 1, name: "Spark", kind: "light", level: 3, echoes: 1 },
-        { id: 2, name: "Dawn Veil", kind: "light", level: 12, echoes: 3 },
-        { id: 3, name: "Dusk Bite", kind: "dark", level: 20, echoes: 4 },
-        { id: 4, name: "Prism", kind: "light", level: 45, echoes: 6, variants: ["ps3"] },
-      ] },
-      { id: "bram", name: "Bram", portrait: "assets/portraits/bram.svg", magic: [{ id: 10, name: "Stone Hymn", kind: "dark", level: 8, echoes: 2 }] },
-      { id: "fen", name: "Fen", portrait: "assets/portraits/fen.svg", magic: [] },
-      { id: "wren", name: "Wren", portrait: "assets/portraits/wren.svg", variants: ["ps3"], magic: [] },
-    ],
-  },
-  equipment: {
-    title: "Equipment",
-    groups: [{ id: "weapon", title: "Weapons" }, { id: "armor", title: "Armor" }],
-    entries: [
-      { id: "1", title: "Glass Knife", group: "weapon", owners: ["Aria"], order: 1, sources: [{ kind: "shop", title: "Harbour shop" }] },
-      { id: "2", title: "Oak Staff", group: "weapon", owners: ["Bram", "Aria"], order: 2, sources: [{ kind: "chest", title: "Moss Cellar" }] },
-      { id: "3", title: "Lamp Coat", group: "armor", owners: ["Aria"], order: 3 },
-    ],
-  },
-  album: { title: "Photo album", grades: [{ id: 0, name: "Excellent" }, { id: 1, name: "Good" }, { id: 2, name: "Fair" }] },
+  pages: [
+    {
+      id: "crew",
+      type: "roster",
+      title: "Crew",
+      request: "crew",
+      items: "gear",
+      ability_kinds: [{ id: "sun", title: "Sun", icon: "sun", shape: "circle", color: "#e0a82e" }, { id: "shade", title: "Shade", icon: "moon", shape: "diamond", color: "#8c6bd6" }],
+      ability_fields: [{ id: "cost", label: "Cost" }],
+      levels: Array.from({ length: 50 }, (_, i) => Math.round(150 * i * i + 50 * i)),
+      gauges: [{ value: "hp", max: "hp_max", label: "Health", colors: ["#d04030", "#e8c820", "#5fb52a"] }],
+      characters: [
+        { id: "aria", name: "Aria", portrait: "assets/portraits/aria.svg", abilities: [
+          { id: 1, name: "Spark", kind: "sun", level: 3, fields: { cost: 1 } },
+          { id: 2, name: "Dawn Veil", kind: "sun", level: 12, fields: { cost: 3 } },
+          { id: 3, name: "Dusk Bite", kind: "shade", level: 20, fields: { cost: 4 } },
+          { id: 4, name: "Prism", kind: "sun", level: 45, fields: { cost: 6 }, variants: ["ps3"] },
+        ] },
+        { id: "bram", name: "Bram", portrait: "assets/portraits/bram.svg", abilities: [{ id: 10, name: "Stone Hymn", kind: "shade", level: 8, fields: { cost: 2 } }] },
+        { id: "fen", name: "Fen", portrait: "assets/portraits/fen.svg", abilities: [] },
+        { id: "wren", name: "Wren", portrait: "assets/portraits/wren.svg", variants: ["ps3"], abilities: [] },
+      ],
+    },
+    {
+      id: "gear",
+      type: "items",
+      title: "Gear",
+      kinds: { shop: "Shop", chest: "Chest" },
+      events: { label: "New gear" },
+      collection: { title: "Gear found" },
+      groups: [{ id: "weapon", title: "Weapons" }, { id: "armor", title: "Armor" }],
+      entries: [
+        { id: "1", title: "Glass Knife", group: "weapon", owners: ["Aria"], order: 1, sources: [{ kind: "shop", title: "Harbour shop" }] },
+        { id: "2", title: "Oak Staff", group: "weapon", owners: ["Bram", "Aria"], order: 2, sources: [{ kind: "chest", title: "Moss Cellar" }] },
+        { id: "3", title: "Lamp Coat", group: "armor", owners: ["Aria"], order: 3 },
+      ],
+    },
+    {
+      id: "album",
+      type: "album",
+      title: "Photo album",
+      // `haze` is how hidden a print still is: 1 white, 0 done.
+      fields: [
+        { id: "score", format: "percent", show_when: { field: "haze", max: 0 } },
+        { id: "grade", format: "label", labels: { "0": { name: "Excellent" }, "1": { name: "Good" }, "2": { name: "Fair" } }, show_when: { field: "haze", max: 0 } },
+      ],
+      image: { effects: [{ field: "haze", kind: "veil", color: "#ffffff" }], transition_s: 15, save_when: { field: "haze", max: 0 }, pending_label: "Developing" },
+    },
+  ],
   labels: { areas: AREAS },
-  screenshot_variants: ["full", "no_ui"],
+  screenshot_variants: ["full", { id: "no_ui", label: "No UI" }],
   strings: { it: `/api/v1/packs/${GAME_ID}/strings/it` },
   // Same shape the server sends: absolute pack URLs. The dark frame is left out on purpose
   // so the CSS drawn fallback gets exercised next to the image frame.
@@ -177,7 +202,7 @@ export const pack: Pack = {
       { view: "map", title: "World map", icon: `/packs/${GAME_ID}/assets/icons/map.svg`, style: "dark" },
       { view: "photos", title: "Photos", style: "light" },
       { view: "community", title: "Community", style: "dark" },
-      { view: "party", title: "Party", style: "light" },
+      { view: "crew", title: "Crew", style: "light" },
       { view: "album", style: "dark" },
       { view: "overview", title: "Progress", style: "light" },
       { view: "timeline", title: "Daily progress", style: "dark" },
@@ -200,21 +225,21 @@ export const initialState = (): GameState => {
   ms.fish = { done: false, progress: 7 };
   return {
     milestones: ms,
-    stats: { play_time: 41 * 3600 + 12 * 60 + 9, gold: 128450, steps: 482130, area_time: { "first/hearth": 9000, "first/glass": 22000, "first/harbour": 15000, "first/moss": 6000, "first/tide": 4000, "first/clock": 2500, "encore/hearth": 3600, "encore/glass": 1800 }, battles: 312, accuracy: 87.35, luck: 1.618 },
+    stats: { play_time: 41 * 3600 + 12 * 60 + 9, gold: 128450, steps: 482130, area_time: { "first/hearth": 9000, "first/glass": 22000, "first/harbour": 15000, "first/moss": 6000, "first/tide": 4000, "first/clock": 2500, "replay/hearth": 3600, "replay/glass": 1800 }, battles: 312, accuracy: 87.35, luck: 1.618 },
     achievements: { "1": { unlocked: true, at: 1764000100 }, "2": { unlocked: true, at: 1764100100 }, "3": { unlocked: true, at: 1764200100 }, "m1": { unlocked: true, at: 1764250000 } },
-    location: { map_id: "forte", x: 150, y: 0, heading: 0, label: "Forte Village" },
+    location: { map_id: "harbor", x: 150, y: 0, heading: 0, label: "Harbor Town" },
     session: { playing: true, label: "Chapter 4" },
-    // Flags 512..: 515 and 517 set (the Forte chest and the inn chest are open).
+    // Flags 512..: 515 and 517 set (the Harbor chest and the inn chest are open).
     flags: { first: 512, bits: "KA==" },
     album: initialAlbum(),
   };
 };
 
-/** Photographs at every stage of development; the last one has no picture uploaded yet. */
+/** Prints at every stage of fading in; the last one has no picture uploaded yet. */
 export const initialAlbum = (): NonNullable<GameState["album"]> => {
   const now = Math.floor(Date.now() / 1000);
-  const photo = (n: number, score: number, grade: number, develop: number, image = true) => ({
-    key: `photo_${n}`, score, grade, develop, taken_at: now - n * 3600,
+  const photo = (n: number, score: number, grade: number, haze: number, image = true) => ({
+    key: `photo_${n}`, taken_at: now - n * 3600, fields: { score, grade, haze },
     ...(image ? { image: `/api/v1/games/${GAME_ID}/album/photo_${n}/raw?v=a_${n}` } : {}),
   });
   return [photo(1, 0.94, 0, 0), photo(2, 0.78, 1, 0.25), photo(3, 0.55, 1, 0.6), photo(4, 0.31, 2, 0.9), photo(5, 0.67, 2, 1, false)];

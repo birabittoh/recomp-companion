@@ -2,8 +2,9 @@ import { useMemo, useState } from "preact/hooks";
 import { packUrl } from "../api";
 import { flagReader } from "../flags";
 import { t } from "../i18n";
-import type { ChallengeEntry, Challenges, GameData } from "../types";
-import { Check } from "../ui";
+import { linkHref } from "../pages";
+import type { ChecklistEntry, ChecklistPage, GameData } from "../types";
+import { Check, useFlash } from "../ui";
 
 type Filter = "all" | "left" | "partial" | "done";
 /** left: no reward collected (or unknown); partial: some; done: all. */
@@ -16,7 +17,7 @@ type Flag = (n: number) => boolean | undefined;
 
 /** How the held items do against the rewards still to collect; undefined
  *  while the game has not reported them or when nothing is left. */
-export function standing(e: ChallengeEntry, held: Held, flag: Flag = () => undefined): Standing | undefined {
+export function standing(e: ChecklistEntry, held: Held, flag: Flag = () => undefined): Standing | undefined {
   const open = e.rewards.filter((r) => typeof r.flag !== "number" || flag(r.flag) !== true);
   if (!open.length) return undefined;
   const best = Math.min(...open.map((r) => r.tier));
@@ -34,7 +35,7 @@ export function standing(e: ChallengeEntry, held: Held, flag: Flag = () => undef
 }
 
 /** Every reward collected; undefined when a reward flag is unknown. */
-export function entryDone(e: ChallengeEntry, flag: Flag): boolean | undefined {
+export function entryDone(e: ChecklistEntry, flag: Flag): boolean | undefined {
   const flags = e.rewards.flatMap((r) => (typeof r.flag === "number" ? [r.flag] : []));
   if (!flags.length) return undefined;
   const got = flags.map(flag);
@@ -42,7 +43,7 @@ export function entryDone(e: ChallengeEntry, flag: Flag): boolean | undefined {
 }
 
 /** How many rewards are collected, counting unknown flags as not collected. */
-export function entryProgress(e: ChallengeEntry, flag: Flag): Progress {
+export function entryProgress(e: ChecklistEntry, flag: Flag): Progress {
   const got = e.rewards.flatMap((r) => (typeof r.flag === "number" ? [flag(r.flag)] : []));
   const n = got.filter(Boolean).length;
   return n && n === got.length ? "done" : n ? "partial" : "left";
@@ -58,9 +59,7 @@ function Dot({ s }: { s: Standing }) {
   return <span class={`standing s-${s}`} role="img" aria-label={STANDING_TEXT[s]()} title={STANDING_TEXT[s]()} />;
 }
 
-type Reward = ChallengeEntry["rewards"][number];
-
-function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref, gearHref }: { e: ChallengeEntry; ch: Challenges; flag: Flag; held: Held; titleOf: (id: string) => string; gameId: string; pieceHref: (id: string) => string | undefined; gearHref: (e: ChallengeEntry, r: Reward) => string | undefined }) {
+function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref }: { e: ChecklistEntry; ch: ChecklistPage; flag: Flag; held: Held; titleOf: (id: string) => string; gameId: string; pieceHref: (id: string) => string | undefined }) {
   const rewards = [...e.rewards].sort((a, b) => a.tier - b.tier);
   return (
     <div class="rewards">
@@ -71,7 +70,7 @@ function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref, gearHref }: { 
             <div class="row">
               <span class="check small">{got && <Check />}</span>
               {(() => {
-                const href = gearHref(e, r);
+                const href = r.link && linkHref(gameId, r.link);
                 const body = (
                   <>
                     {r.icon && <img class="item-icon" src={packUrl(gameId, r.icon)} alt="" width={24} height={24} loading="lazy" />}{" "}
@@ -112,17 +111,17 @@ function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref, gearHref }: { 
   );
 }
 
-export function ChallengesView({ data, gameId, spoilers }: { data: GameData; gameId: string; spoilers: boolean }) {
-  const ch = data.pack?.challenges;
+export function ChecklistView({ data, gameId, page: ch, spoilers, focus }: { data: GameData; gameId: string; page: ChecklistPage; spoilers: boolean; focus?: string | null }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const flash = useFlash(focus);
   const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
   const titles = useMemo(() => new Map(data.catalogue.milestones.map((m) => [m.id, m.title || m.id])), [data.catalogue.milestones]);
-  if (!ch?.entries.length) return <div class="empty">{t("Nothing here.")}</div>;
+  if (!ch.entries.length) return <div class="empty">{t("Nothing here.")}</div>;
   const held: Held = (id) => (ch.held && typeof ch.held[id] === "number" ? flag(ch.held[id]) : undefined);
   const titleOf = (id: string) => titles.get(id) ?? id;
   const maps = new Set((data.pack?.maps ?? []).map((m) => m.id));
   const rows = ch.entries.map((e) => ({ e, done: entryDone(e, flag), p: entryProgress(e, flag), s: spoilers ? standing(e, held, flag) : undefined }));
-  const shown = rows.filter((r) => filter === "all" || r.p === filter);
+  const shown = rows.filter((r) => filter === "all" || r.p === filter || r.e.id === flash);
   const count = (p: Progress) => rows.filter((r) => r.p === p).length;
   const label: Record<Filter, () => string> = {
     all: () => t("All {n}", { n: rows.length }),
@@ -136,12 +135,6 @@ export function ChallengesView({ data, gameId, spoilers }: { data: GameData; gam
     if (!cats.has(id)) return undefined;
     const cat = cats.get(id);
     return `${base}/goals?${cat ? `category=${encodeURIComponent(cat)}&` : ""}focus=${encodeURIComponent(id)}`;
-  };
-  const gear = data.pack?.equipment?.entries ?? [];
-  const gearHref = (e: ChallengeEntry, r: Reward) => {
-    if (r.milestone || typeof r.flag !== "number") return undefined;
-    const hit = gear.find((g) => g.sources?.some((s) => s.kind === "session" && s.challenge === e.id && s.flag === r.flag));
-    return hit ? `${base}/equipment?focus=${encodeURIComponent(hit.id)}` : undefined;
   };
 
   return (
@@ -168,7 +161,7 @@ export function ChallengesView({ data, gameId, spoilers }: { data: GameData; gam
         {shown.map(({ e, done, s }) => {
           const mk = e.markers?.find((m) => m.map_id && maps.has(m.map_id));
           return (
-            <div class={`item${done ? " done" : ""}`} key={e.id}>
+            <div class={`item${done ? " done" : ""}${flash === e.id ? " flash" : ""}`} data-focus={e.id} key={e.id}>
               <span class={`check${s && !done ? ` s-${s}` : ""}`} {...(s && !done ? { role: "img", "aria-label": STANDING_TEXT[s](), title: STANDING_TEXT[s]() } : {})}>
                 {done && <Check />}
               </span>
@@ -177,7 +170,7 @@ export function ChallengesView({ data, gameId, spoilers }: { data: GameData; gam
                   {e.title}
                 </div>
                 {e.subtitle && <div class="muted small">{e.subtitle}</div>}
-                {spoilers && <Rewards e={e} ch={ch} flag={flag} held={held} titleOf={titleOf} gameId={gameId} pieceHref={pieceHref} gearHref={gearHref} />}
+                {spoilers && <Rewards e={e} ch={ch} flag={flag} held={held} titleOf={titleOf} gameId={gameId} pieceHref={pieceHref} />}
               </div>
               {mk && (
                 <a class="chip" style={{ minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" }} href={`${base}/map?map=${encodeURIComponent(mk.map_id!)}&focus=${encodeURIComponent(e.id)}`}>

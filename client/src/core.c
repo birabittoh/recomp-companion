@@ -2866,11 +2866,12 @@ int rcomp_clear_inventory(void) {
   return RCOMP_OK;
 }
 
-/* Hundredths, so a slow drift in score or develop is not a change. */
-static int album_q100(double v) {
-  if (!isfinite(v) || v < 0) v = 0;
-  if (v > 1) v = 1;
-  return (int)(v * 100.0 + 0.5);
+#define RC_MAX_ALBUM_FIELDS 16
+
+/* Hundredths, so a value that drifts slowly is not a change every tick. Plain
+   arithmetic, so the library needs no libm. */
+static double album_q100(double v) {
+  return (double)(long long)(v * 100.0 + (v < 0 ? -0.5 : 0.5)) / 100.0;
 }
 
 int rcomp_set_album(const rcomp_album_entry* entries, int count) {
@@ -2878,25 +2879,34 @@ int rcomp_set_album(const rcomp_album_entry* entries, int count) {
   int rc = RCOMP_OK;
   if (count < 0 || count > RC_MAX_ALBUM || (count > 0 && !entries)) return RCOMP_ERR_ARG;
   for (int i = 0; i < count; i++) {
-    if (!valid_id(entries[i].key)) return RCOMP_ERR_ARG;
+    const rcomp_album_entry* e = &entries[i];
+    if (!valid_id(e->key)) return RCOMP_ERR_ARG;
     for (int j = 0; j < i; j++)
-      if (strcmp(entries[i].key, entries[j].key) == 0) return RCOMP_ERR_ARG;
+      if (strcmp(e->key, entries[j].key) == 0) return RCOMP_ERR_ARG;
+    if (e->field_count < 0 || e->field_count > RC_MAX_ALBUM_FIELDS || (e->field_count > 0 && !e->fields)) return RCOMP_ERR_ARG;
+    for (int f = 0; f < e->field_count; f++) {
+      if (!valid_id(e->fields[f].id) || !isfinite(e->fields[f].value) || e->fields[f].value > 1e12 || e->fields[f].value < -1e12) return RCOMP_ERR_ARG;
+      for (int g = 0; g < f; g++)
+        if (strcmp(e->fields[f].id, e->fields[g].id) == 0) return RCOMP_ERR_ARG;
+    }
   }
   rc_buf_init(&b);
   rc_buf_putc(&b, '[');
   for (int i = 0; i < count; i++) {
     const rcomp_album_entry* e = &entries[i];
-    int g = e->grade < 0 ? 0 : e->grade > 99 ? 99 : e->grade;
     if (i) rc_buf_putc(&b, ',');
     rc_buf_puts(&b, "{\"key\":");
     rc_buf_json_str(&b, e->key);
-    rc_buf_puts(&b, ",\"score\":");
-    rc_buf_json_f64(&b, album_q100(e->score) / 100.0);
-    rc_buf_printf(&b, ",\"grade\":%d,\"develop\":", g);
-    rc_buf_json_f64(&b, album_q100(e->develop) / 100.0);
     rc_buf_puts(&b, ",\"taken_at\":");
     rc_buf_json_i64(&b, e->taken_at > 0 ? e->taken_at : 0);
-    rc_buf_putc(&b, '}');
+    rc_buf_puts(&b, ",\"fields\":{");
+    for (int f = 0; f < e->field_count; f++) {
+      if (f) rc_buf_putc(&b, ',');
+      rc_buf_json_str(&b, e->fields[f].id);
+      rc_buf_putc(&b, ':');
+      rc_buf_json_f64(&b, album_q100(e->fields[f].value));
+    }
+    rc_buf_puts(&b, "}}");
   }
   rc_buf_putc(&b, ']');
   if (b.oom) {

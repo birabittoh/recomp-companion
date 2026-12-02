@@ -1,32 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { MAX_EXP, MAX_LEVEL, cost, curve, levelFor, toNext, totalAt } from "../src/exp";
+import { curveOf } from "../src/levels";
 
-describe("exp curve", () => {
-  it("costs follow c += inc; inc += step; step += 9 from 200, 10, 45", () => {
-    expect([1, 2, 3, 4, 5].map(cost)).toEqual([200, 210, 265, 374, 546]);
+// Level l starts at levels[l - 1].
+const c = curveOf([0, 200, 410, 675, 1049])!;
+
+describe("level curve", () => {
+  it("needs a table of at least two levels", () => {
+    expect(curveOf(undefined)).toBeNull();
+    expect(curveOf([0])).toBeNull();
+    expect(c.max).toBe(5);
   });
-  it("totals are cumulative and start at 0", () => {
-    expect(totalAt(1)).toBe(0);
-    expect(totalAt(2)).toBe(200);
-    expect(totalAt(3)).toBe(410);
-    expect(totalAt(4)).toBe(675);
+  it("totals come from the table", () => {
+    expect([1, 2, 3, 4, 5].map(c.totalAt)).toEqual([0, 200, 410, 675, 1049]);
+    expect(c.totalAt(0)).toBe(0);
+    expect(c.totalAt(9)).toBe(1049);
+  });
+  it("costs are the steps between levels, none at the cap", () => {
+    expect([1, 2, 3, 4, 5].map(c.cost)).toEqual([200, 210, 265, 374, 0]);
   });
   it("finds the level by thresholds", () => {
-    expect(levelFor(0)).toBe(1);
-    expect(levelFor(199)).toBe(1);
-    expect(levelFor(200)).toBe(2);
-    expect(levelFor(675)).toBe(4);
-    expect(levelFor(MAX_EXP)).toBe(MAX_LEVEL);
+    expect(c.levelFor(0)).toBe(1);
+    expect(c.levelFor(199)).toBe(1);
+    expect(c.levelFor(200)).toBe(2);
+    expect(c.levelFor(675)).toBe(4);
+    expect(c.levelFor(1e9)).toBe(5);
   });
-  it("reports EXP to next, none at the cap", () => {
-    expect(toNext(150)).toBe(50);
-    expect(toNext(MAX_EXP)).toBeNull();
-    expect(cost(MAX_LEVEL)).toBe(0);
+  it("reports experience to the next level, none at the cap", () => {
+    expect(c.toNext(150)).toBe(50);
+    expect(c.toNext(1049)).toBeNull();
   });
-  it("is increasing, capped, with 99 points", () => {
-    const c = curve();
-    expect(c).toHaveLength(99);
-    expect(c.every((p, i) => i === 0 || p.exp >= c[i - 1].exp)).toBe(true);
-    expect(c[98].exp).toBeLessThanOrEqual(MAX_EXP);
+  it("has one point per level", () => {
+    expect(c.points()).toHaveLength(5);
+    expect(c.points()[3]).toEqual({ level: 4, exp: 675 });
   });
 });
