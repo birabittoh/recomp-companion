@@ -124,7 +124,10 @@ export function achievementTotals(views: AchievementView[]): AchievementTotals {
 export function overall(data: GameData): Progress {
   const s = data.summary;
   if (s?.milestones_total !== undefined && s.milestones_done !== undefined && s.percent !== undefined) {
-    return { done: s.milestones_done, total: s.milestones_total, percent: Math.round(s.percent) };
+    // Milestones, trophies and the pages with a collection (equipment, session rewards) in one figure.
+    const done = s.milestones_done + (s.achievements_done ?? 0) + (s.collected_done ?? 0);
+    const total = s.milestones_total + (s.achievements_total ?? 0) + (s.collected_total ?? 0);
+    return { done, total, percent: Math.round(s.percent) };
   }
   return milestoneProgress(milestoneViews(data.catalogue, data.state));
 }

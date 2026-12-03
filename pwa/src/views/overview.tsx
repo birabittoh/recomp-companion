@@ -34,7 +34,7 @@ export function Overview({ data, gameId }: { data: GameData; gameId: string }) {
         <div class="meta">
           <div>
             <div class="big">{prog.done}/{prog.total}</div>
-            <div class="muted small">{t("milestones done")}</div>
+            <div class="muted small">{t("done")}</div>
           </div>
           {time && statTotal(state.stats?.[time.id]) !== undefined && (
             <div>

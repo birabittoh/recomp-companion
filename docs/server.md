@@ -116,8 +116,10 @@ bare array the server wraps it in the usual envelope:
   (`{items, worn}`, absent until a game sends one) and `inventory_seen` (item id
   to the time it was first seen; sticky, see spec §1) and `album` (the photo album,
   each entry with an `image` URL once its picture is stored; spec §1 and §3.4a).
-* `summary.percent` is `done / total` over milestones plus achievements, one
-  decimal.
+* `summary.percent` is `done / total` over milestones, achievements and the
+  pages with a `collection`, one decimal. Items pages count every entry ever
+  held; checklist pages count their flagged rewards that are neither a milestone
+  nor linked to an item. The parts are `collected_done` and `collected_total`.
 
 Error codes: `bad_request`, `bad_json`, `bad_id`, `unauthorized`, `unpaired`,
 `forbidden`, `game_mismatch`, `not_found`, `expired`, `already_claimed`,

@@ -99,7 +99,7 @@ const de: Record<string, string> = {
   "Marker": "Markierung",
   "Menu": "Menü",
   "Milestone": "Meilenstein",
-  "milestones done": "Meilensteine erreicht",
+  "done": "erledigt",
   "minute": "Minute",
   "minutes": "Minuten",
   "Mod": "Mod",

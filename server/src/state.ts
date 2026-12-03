@@ -175,6 +175,9 @@ export interface Summary {
   milestones_total: number;
   achievements_done: number;
   achievements_total: number;
+  /** Equipment and session rewards: the pages with a `collection`. */
+  collected_done: number;
+  collected_total: number;
 }
 
 export function mergeCatalogue(pack: Pack | undefined, defs: Defs): Catalogue {
@@ -216,16 +219,18 @@ export function forVariant(cat: Catalogue, variant: string | undefined): Catalog
   return { ...cat, milestones: cat.milestones.filter(ok).map(withMarkers), stats: cat.stats.filter(ok), achievements: cat.achievements.filter(ok) };
 }
 
-export function summarize(cat: Catalogue, s: StateDoc): Summary {
+export function summarize(cat: Catalogue, s: StateDoc, extra: { done: number; total: number } = { done: 0, total: 0 }): Summary {
   const md = cat.milestones.filter((m) => s.milestones[m.id]?.done).length;
   const ad = cat.achievements.filter((a) => s.achievements[a.id]?.unlocked).length;
-  const total = cat.milestones.length + cat.achievements.length;
+  const total = cat.milestones.length + cat.achievements.length + extra.total;
   return {
-    percent: total ? Math.round(((md + ad) / total) * 1000) / 10 : 0,
+    percent: total ? Math.round(((md + ad + extra.done) / total) * 1000) / 10 : 0,
     milestones_done: md,
     milestones_total: cat.milestones.length,
     achievements_done: ad,
     achievements_total: cat.achievements.length,
+    collected_done: extra.done,
+    collected_total: extra.total,
   };
 }
 

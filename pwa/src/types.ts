@@ -489,6 +489,8 @@ export interface GameSummary {
   milestones_total?: number;
   achievements_done?: number;
   achievements_total?: number;
+  collected_done?: number;
+  collected_total?: number;
   online?: boolean;
   playing?: boolean;
 }

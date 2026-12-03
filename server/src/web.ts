@@ -11,6 +11,7 @@ import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
 import { type Pack, projectHome } from "./packs.js";
 import { pagesForVariant } from "./pages.js";
+import { collected } from "./collected.js";
 import { albumBlobKeys, withAlbumImages } from "./album.js";
 import { isLang } from "./strings.js";
 
@@ -210,8 +211,9 @@ export function registerWeb(app: Hono, c: Ctx): void {
   const gameView = (userId: string, gameId: string) => {
     const pack = c.packs.get(gameId);
     const state = mergedState(c, userId, gameId);
-    const cat = forVariant(mergeCatalogue(pack, defsFor(c, userId, gameId)), effectiveVariant(pack, state.session?.variant));
-    return { pack, state, cat, summary: summarize(cat, state) };
+    const variant = effectiveVariant(pack, state.session?.variant);
+    const cat = forVariant(mergeCatalogue(pack, defsFor(c, userId, gameId)), variant);
+    return { pack, state, cat, summary: summarize(cat, state, collected(pagesForVariant(pack?.pages, variant), state)) };
   };
 
   app.get("/api/v1/games", async (h) => {

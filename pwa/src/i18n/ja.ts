@@ -99,7 +99,7 @@ const ja: Record<string, string> = {
   "Marker": "マーカー",
   "Menu": "メニュー",
   "Milestone": "マイルストーン",
-  "milestones done": "マイルストーン達成",
+  "done": "達成",
   "minute": "分",
   "minutes": "分",
   "Mod": "MOD",
