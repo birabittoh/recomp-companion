@@ -260,6 +260,8 @@ export function registerHistory(app: Hono, c: Ctx): void {
     const events = [];
     for (const e of evs) {
       const def = e.kind === "milestone" ? ms.get(e.id) : e.kind === "achievement" ? ach.get(e.id) : pageEventText(pack, e.kind, e.id, (id) => ms.get(id)?.title);
+      // Milestones dropped from the pack or its variant would show as raw ids.
+      if (!def && (e.kind === "milestone" || e.kind === "achievement")) continue;
       const out: Record<string, unknown> = { at: e.at, kind: e.kind, id: e.id, title: def?.title ?? e.id, description: def?.description ?? "", ...(def && "label" in def ? { label: def.label } : {}) };
       if (e.sid && e.blob_key) {
         const url = (await c.blobs.signedGetUrl(e.blob_key)) ?? `/api/v1/screenshots/${e.sid}/raw`;
