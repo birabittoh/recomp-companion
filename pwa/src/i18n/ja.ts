@@ -258,6 +258,12 @@ const ja: Record<string, string> = {
   "{value}/{max} {label}": "{label} {value}/{max}",
   "Not with you now": "現在は同行していません",
   "{label}: {value}": "{label}：{value}",
+  "Browse without an account": "アカウントなしで閲覧",
+  "Nothing to browse yet.": "閲覧できるものはまだありません。",
+  "You are browsing without an account. Log in to pair your game and follow your progress.": "アカウントなしで閲覧中です。ログインするとゲームを連携して進行状況を確認できます。",
+  "Stop browsing": "閲覧をやめる",
+  "Reveal secrets and where to find things.": "秘密や入手場所を表示します。",
+  "Release": "バージョン",
 };
 
 export default ja;

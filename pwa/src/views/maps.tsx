@@ -433,14 +433,14 @@ function MapCanvas(props: {
           {sel.kind && <div class="muted small">{kindInfo(sel.kind).one}</div>}
           {cur.detail && <div class="detail">{cur.detail}</div>}
           {cur.opened !== undefined && (
-            <div class="muted small">
+            <div class="muted small" data-progress>
               {cur.linked
                 ? cur.opened ? t("Done") : t("Not done yet")
                 : cur.opened ? (cur.kind === "chest" ? t("Opened") : t("Found")) : cur.kind === "chest" ? t("Not opened yet") : t("Not found yet")}
             </div>
           )}
           {selDest && <button class="btn small" onClick={() => props.onGo(sel.dest!)}>{t("Go to {name}", { name: selDest })}</button>}
-          {sel.done !== undefined && <div class="muted small">{sel.done ? t("Done") : t("Not done yet")}</div>}
+          {sel.done !== undefined && <div class="muted small" data-progress>{sel.done ? t("Done") : t("Not done yet")}</div>}
         </div>
       )}
     </div>
@@ -792,8 +792,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       <div class="legend">
         {pin && <span><i class="you" />{t("You")}{pin.label ? `: ${pin.label}` : ""}</span>}
         {unmapped?.label && <span><i class="you" />{t("You")}: {pt(unmapped.label)}</span>}
-        <span><i class="ok" />{t("Done")}</span>
-        <span><i />{t("To do")}</span>
+        <span data-progress><i class="ok" />{t("Done")}</span>
+        <span data-progress><i />{t("To do")}</span>
       </div>
     </div>
   );

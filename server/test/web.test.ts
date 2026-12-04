@@ -166,3 +166,25 @@ test("PWA static files with SPA fallback", async () => {
   t.close();
   fs.rmSync(pwa, { recursive: true, force: true });
 });
+
+test("browse: guests read a pack with no account and no progress", async () => {
+  const t = mk();
+  const list = await t.call("GET", "/api/v1/browse");
+  assert.equal(list.status, 200);
+  assert.ok(list.json.games.some((g: { game_id: string }) => g.game_id === "example"));
+  const g = await t.call("GET", "/api/v1/browse/example");
+  assert.equal(g.status, 200);
+  assert.equal(g.json.guest, true);
+  assert.equal(g.json.presence, null);
+  assert.deepEqual(g.json.state.milestones, {});
+  assert.ok(g.json.pack.title);
+  const secret = (c: { milestones: { secret?: boolean; title: string }[] }) => c.milestones.filter((m) => m.secret);
+  if (secret(g.json.catalogue).length) {
+    assert.ok(secret(g.json.catalogue).every((m) => m.title === "Secret"));
+    const s = await t.call("GET", "/api/v1/browse/example?spoilers=1");
+    assert.ok(secret(s.json.catalogue).some((m) => m.title !== "Secret"));
+  }
+  assert.equal((await t.call("GET", "/api/v1/browse/nope")).status, 404);
+  assert.equal((await t.call("GET", "/api/v1/browse/Bad!")).status, 400);
+  t.close();
+});

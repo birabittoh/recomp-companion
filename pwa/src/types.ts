@@ -418,6 +418,8 @@ export interface Pack {
   strings?: Record<string, string>;
   /** False: the game shows no community numbers. */
   community?: boolean;
+  /** Releases a guest can pick from, default first (guest replies only). */
+  variants?: { id: string; label: string }[];
 }
 
 export interface Catalogue {
@@ -509,6 +511,8 @@ export interface GameData {
   summary?: Partial<GameSummary>;
   /** The release the device reported ("pc", "console"), null when unknown. */
   variant?: string | null;
+  /** Browsed without an account: the pack alone, no progress. */
+  guest?: boolean;
 }
 
 export interface Device {

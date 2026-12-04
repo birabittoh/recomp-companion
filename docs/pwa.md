@@ -62,6 +62,23 @@ never stored past what the server's own HTTP caching allows. The last fetched
 game data lives in `localStorage` (`src/cache.ts`); when a refresh fails the
 game view shows a "last synced" banner. Screenshot lists are not cached.
 
+## Browsing without an account
+
+The landing has a "Browse without an account" button next to the login. It
+sets a guest flag in `localStorage` (`src/guest.ts`) and the app runs with a
+stand in user: the games list and game views read `/api/v1/browse` instead
+(spec 3.6), loaded once, with no polling, live socket, requests or community
+numbers. Spoilers and the release picked per game (a picker under the logo on
+the game home when the pack names several variants) stay in the browser.
+
+* Views that only show a player's progress or live data are left out:
+  overview, timeline, stats, trophies, photos, community and album pages.
+* Every roster character counts as met.
+* Inside `main.guest`, `.check` columns and anything tagged `data-progress`
+  (done/left filters, done counts, the map's done legend) are hidden.
+* Settings offers the language, spoilers, the Discord login and "Stop
+  browsing", which returns to the landing. Logging in takes over from guest mode.
+
 ## Game home
 
 `/games/:id` is a tile launcher in the style of a console companion app,

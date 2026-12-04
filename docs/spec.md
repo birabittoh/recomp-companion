@@ -249,6 +249,13 @@ per device (429). The key does not have to be in the synced album yet.
   games reply also carries the pack's pages for the effective variant as
   `pack.pages` (4.3).
 * `GET  /api/v1/devices`, `DELETE /api/v1/devices/:id`
+* Guest browsing, no session: `GET /api/v1/browse` → `{ ok, games: [{ game_id,
+  title, icon, default_variant, variants }] }` lists every pack, and
+  `GET /api/v1/browse/:game_id?variant=<id>&spoilers=1` answers like the games
+  reply for an empty state: `guest: true`, `presence: null`, `variant` the one
+  asked for when the pack names it, else `default_variant`. `pack.variants` is
+  `[{ id, label }]`, every variant id the pack names (default first), labelled
+  from `variant_labels` (4.1).
 * `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
   `{ discord_enabled, dev_login, public_url }`.
 
@@ -414,6 +421,8 @@ unknown). Not to be confused with `screenshot_variants`, which are capture modes
   unfiltered.
 * Pages (§4.3), and the entries, rewards, sources, markers, characters and
   abilities in them, take `variants` too and are filtered the same way.
+* Optional `variant_labels: { "pc": "PC" }` names variants where a guest picks
+  one to browse (3.6); a label is a pack string (4.2).
 * A map id may appear in several `maps[]` entries when their `variants` are
   disjoint (one image and marker set per release, for example). An entry without
   `variants` cannot share its id. Map lookups by id are made after filtering, so

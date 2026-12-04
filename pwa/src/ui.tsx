@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { isGuest } from "./guest";
 import { useEffect, useState } from "preact/hooks";
 import { t } from "./i18n";
 import type { User } from "./types";
@@ -112,7 +113,10 @@ export function TopBar(props: {
           {hint && <span class="eye-hint" role="status">{hint}</span>}
         </span>
       )}
-      {props.user && (
+      {props.user && isGuest(props.user) && (
+        <a class="icon-btn" href="/settings" aria-label={t("Settings")}><Icon name="settings" /></a>
+      )}
+      {props.user && !isGuest(props.user) && (
         <a href="/settings" aria-label={t("Account and devices")}><Avatar user={props.user} /></a>
       )}
     </header>

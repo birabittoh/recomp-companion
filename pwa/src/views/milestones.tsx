@@ -20,12 +20,12 @@ export function MilestoneItem({ m, gameId, spoilers, mapHref, pct, flash }: { m:
         {spoilers && !m.hidden && m.image && <img class="milestone-image" src={packUrl(gameId, m.image)} alt="" loading="lazy" />}
         {pct !== undefined && <div class="muted small">{communityLine(pct)}</div>}
         {c && (
-          <div style={{ marginTop: "8px" }}>
+          <div style={{ marginTop: "8px" }} data-progress>
             <Bar value={m.done ? m.total! : m.progress} max={m.total!} />
           </div>
         )}
       </div>
-      {c && <span class="counter">{c}</span>}
+      {c && <span class="counter" data-progress>{c}</span>}
       {mapHref && !m.hidden && <a class="chip" style={{ minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" }} href={mapHref}>{t("Map")}</a>}
     </div>
   );
@@ -55,7 +55,7 @@ export function MilestonesTab({ data, gameId, spoilers, agg, category, focus }: 
           <a class="chip" href={`/games/${encodeURIComponent(gameId)}/goals`}>{t("Show all")}</a>
         </div>
       )}
-      <div class="chips" role="group" aria-label={t("Filter")}>
+      <div class="chips" role="group" aria-label={t("Filter")} data-progress>
         {(["all", "left", "done"] as const).map((f) => (
           <button class="chip" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
             {f === "all" ? t("All {n}", { n: total.total }) : f === "left" ? t("Left {n}", { n: total.total - total.done }) : t("Done {n}", { n: total.done })}
@@ -71,7 +71,7 @@ export function MilestonesTab({ data, gameId, spoilers, agg, category, focus }: 
           <details class="group" open key={g.id}>
             <summary>
               {g.title}
-              <span class="counter">{done}/{all.length}</span>
+              <span class="counter" data-progress>{done}/{all.length}</span>
             </summary>
             <div class="list">
               {g.items.map((m) => (

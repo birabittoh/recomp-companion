@@ -104,6 +104,10 @@ bare array the server wraps it in the usual envelope:
   `pack` is `{id, title, short_title, icon, base_url, theme, maps, strings, ...}` or `null`
   when the game has no pack; `strings` is described under Translations. `?spoilers=1` (or the stored preference) returns
   secret entries in full, still with `secret: true`.
+* `GET /api/v1/browse` and `GET /api/v1/browse/:id?variant=&spoilers=1` need no
+  session (spec 3.6). The game reply is built once per pack, variant and spoiler
+  setting and kept until the pack reloads; both routes share a per IP budget of
+  `RCOMP_RATE_USER_HEAVY_PER_MIN`.
 * `GET /api/v1/pair/:code` returns `{ok, device_name, platform, game_id,
   game_title, game_version, expires_in, claimed}`; `POST /api/v1/pair/claim`
   returns `{ok, device}`.

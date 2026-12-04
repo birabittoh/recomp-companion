@@ -165,13 +165,13 @@ export function ItemsView({ data, gameId, page, spoilers, focus, ownerParam }: {
       <div class="chips" role="tablist">
         {groups.map((g) => (
           <button class="chip" role="tab" key={g.id} aria-selected={g.id === cur.id} onClick={() => setGroup(g.id)}>
-            {g.title} {doneIn(g.id)}/{totalIn(g.id)}
+            {g.title} <span data-progress>{doneIn(g.id)}/{totalIn(g.id)}</span>
           </button>
         ))}
       </div>
       <div class="chips" role="group" aria-label={t("Filter")}>
         {(["all", "left", "done"] as const).map((f) => (
-          <button class="chip" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+          <button class="chip" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)} data-progress>
             {label[f]()}
           </button>
         ))}

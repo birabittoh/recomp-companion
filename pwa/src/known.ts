@@ -37,11 +37,12 @@ export function useCast(data: GameData, gameId: string, spoilers: boolean, membe
   const answer = members === undefined ? rosterMembers(cacheGet<unknown>(rosterCacheKey(gameId, roster?.request ?? ""))?.data) : members;
   const stored = cacheGet<string[]>(knownCacheKey(gameId))?.data ?? [];
   const known = learnKnown(stored, characters, data.state, answer);
-  const grew = known.length > stored.length;
+  const grew = !data.guest && known.length > stored.length;
   useEffect(() => {
     if (grew) cacheSet(knownCacheKey(gameId), known);
   }, [gameId, known.join()]);
-  const met = new Set(known);
+  // A guest has no progress to go by, so the whole roster counts as met.
+  const met = new Set(data.guest ? characters.map((c) => c.id) : known);
   const state = (id: string): CastState => {
     if (!spoilers && !met.has(id)) return "hidden";
     const c = characters.find((x) => x.id === id);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { ApiError, api } from "../api";
+import { ApiError, api, loginUrl } from "../api";
 import { formatDate } from "../format";
 import { brand } from "../brand";
 import { LANGS, LANG_NAMES, currentLang, isLang, setLang, t } from "../i18n";
@@ -124,6 +124,34 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
           </div>
         )}
       </div>
+    </main>
+  );
+}
+
+/** Browsing without an account: language and spoilers stay in this browser. */
+export function GuestSettingsView({ user, onLeave, onSetting }: { user: User; onLeave: () => void; onSetting: (p: { spoilers?: boolean }) => void }) {
+  return (
+    <main class="app">
+      <TopBar title={t("Settings")} back="/" />
+      <div class="card" style={{ marginTop: "12px" }}>
+        <p class="muted" style={{ marginTop: 0 }}>{t("You are browsing without an account. Log in to pair your game and follow your progress.")}</p>
+        <div class="row">
+          <a class="btn primary" data-native href={loginUrl("/")}>{t("Log in with Discord")}</a>
+          <button class="btn" onClick={onLeave}>{t("Stop browsing")}</button>
+        </div>
+      </div>
+
+      <h2 class="section-title">{t("Preferences")}</h2>
+      <label class="card pref">
+        <span class="grow"><b>{t("Language")}</b></span>
+        <select aria-label={t("Language")} value={currentLang()} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; if (isLang(v)) void setLang(v); }}>
+          {LANGS.map((l) => <option value={l} key={l}>{LANG_NAMES[l]}</option>)}
+        </select>
+      </label>
+      <label class="card pref" style={{ cursor: "pointer" }}>
+        <span class="grow"><b>{t("Show spoilers")}</b><span class="muted small desc">{t("Reveal secrets and where to find things.")}</span></span>
+        <span class="switch"><input type="checkbox" role="switch" checked={!!user.settings?.spoilers} onChange={(e) => onSetting({ spoilers: (e.target as HTMLInputElement).checked })} /></span>
+      </label>
     </main>
   );
 }

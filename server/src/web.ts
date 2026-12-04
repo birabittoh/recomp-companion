@@ -5,11 +5,11 @@ import {
   publicUser, readJson, readTempCookie, removeDevice, requireUser, setTempCookie, startSession, userByDiscord,
 } from "./ctx.js";
 import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
-import { effectiveVariant, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, overviewForVariant, publicState, redact, summarize, usedLabels } from "./state.js";
+import { effectiveVariant, emptyDefs, emptyState, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, overviewForVariant, publicState, redact, summarize, usedLabels } from "./state.js";
 import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
-import { type Pack, projectHome } from "./packs.js";
+import { type Pack, packVariants, projectHome } from "./packs.js";
 import { pagesForVariant } from "./pages.js";
 import { collected } from "./collected.js";
 import { albumBlobKeys, withAlbumImages } from "./album.js";
@@ -265,6 +265,52 @@ export function registerWeb(app: Hono, c: Ctx): void {
       screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => /^[a-z0-9_-]{1,16}$/.test(typeof v === "string" ? v : String(v?.id))), strings: stringsInfo(gid),
     };
   };
+
+  // Guest browsing: the pack as a wiki, no account, no progress. One reply per pack, variant and
+  // spoiler setting, so it is built once and kept until the registry reloads the pack.
+  const browseCache = new WeakMap<Pack, Map<string, string>>();
+  const browseBudget = (h: Context) => c.limiter.budget(`browse:${clientIp(c, h)}`, c.cfg.rateUserHeavyPerMin);
+
+  app.get("/api/v1/browse", (h) => {
+    browseBudget(h);
+    const games = c.packs.ids().map((gid) => {
+      const pack = c.packs.get(gid)!;
+      return { game_id: gid, title: pack.title, icon: packIcon(gid), default_variant: pack.default_variant ?? null, variants: packVariants(pack) };
+    });
+    return h.json({ ok: true, games });
+  });
+
+  app.get("/api/v1/browse/:game_id", (h) => {
+    browseBudget(h);
+    const gid = h.req.param("game_id");
+    if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
+    const pack = c.packs.get(gid);
+    if (!pack) throw new HttpError(404, "not_found");
+    const variants = packVariants(pack);
+    const q = h.req.query("variant");
+    const variant = q && variants.some((v) => v.id === q) ? q : pack.default_variant;
+    const spoilers = h.req.query("spoilers") === "1";
+    const key = `${variant ?? ""}:${spoilers ? 1 : 0}`;
+    let per = browseCache.get(pack);
+    if (!per) browseCache.set(pack, (per = new Map()));
+    let body = per.get(key);
+    if (!body) {
+      const state = emptyState();
+      const cat = forVariant(mergeCatalogue(pack, emptyDefs()), variant);
+      body = JSON.stringify({
+        ok: true,
+        guest: true,
+        pack: { ...packOut(gid, pack, variant), variants },
+        catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
+        state: publicState(state),
+        summary: summarize(cat, state),
+        variant: variant ?? null,
+        presence: null,
+      });
+      per.set(key, body);
+    }
+    return new Response(body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
+  });
 
   app.get("/api/v1/games/:game_id", async (h) => {
     const u = await user(h);

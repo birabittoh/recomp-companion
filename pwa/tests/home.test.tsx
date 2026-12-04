@@ -32,6 +32,10 @@ describe("resolveTiles", () => {
     expect(t.find((x) => x.view === "goals")!.href).toBe("/games/g/goals");
     expect(t.find((x) => x.view === "settings")!.href).toBe("/settings");
   });
+  it("leaves a guest only the views that need no progress", () => {
+    const t = resolveTiles("g", null, { ...base, guest: true });
+    expect(t.map((x) => x.view)).toEqual(["goals", "settings"]);
+  });
   it("shows a tile only for its variants", () => {
     const home = { tiles: [{ view: "stats" }, { view: "goals", params: { category: "side" }, variants: ["ps3"] }] };
     const titles = (variant?: string) => resolveTiles("g", home, { ...base, variant }).map((x) => x.href);

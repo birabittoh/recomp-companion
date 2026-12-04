@@ -1,3 +1,4 @@
+import { GUEST_HIDDEN_VIEWS } from "./guest";
 import { t } from "./i18n";
 import { tileTitle } from "./packstrings";
 import { pageHasContent, pageTitle, pagesOf } from "./pages";
@@ -48,10 +49,13 @@ export function tileHref(gameId: string, t: HomeTile): string {
 /** Whether a route can show anything for this game: a built-in view with data, or a page with content. */
 export function viewAvailable(view: string, data: GameData): boolean {
   if (view === "settings") return true;
+  if (data.guest && GUEST_HIDDEN_VIEWS.includes(view)) return false;
   if (view === "map") return (data.pack?.maps?.length ?? 0) > 0;
   if (view === "community") return data.pack?.community !== false;
   if (BUILTIN_VIEWS.includes(view)) return true;
   const page = pagesOf(data).find((p) => p.id === view);
+  // An album holds the player's own pictures.
+  if (data.guest && page?.type === "album") return false;
   return !!page && pageHasContent(page);
 }
 

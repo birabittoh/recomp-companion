@@ -258,6 +258,12 @@ const fr: Record<string, string> = {
   "{value}/{max} {label}": "{value}/{max} {label}",
   "Not with you now": "Pas avec vous en ce moment",
   "{label}: {value}": "{label} : {value}",
+  "Browse without an account": "Parcourir sans compte",
+  "Nothing to browse yet.": "Rien à parcourir pour l'instant.",
+  "You are browsing without an account. Log in to pair your game and follow your progress.": "Vous naviguez sans compte. Connectez-vous pour associer votre jeu et suivre votre progression.",
+  "Stop browsing": "Arrêter de parcourir",
+  "Reveal secrets and where to find things.": "Révèle les secrets et où trouver les choses.",
+  "Release": "Version",
 };
 
 export default fr;

@@ -140,7 +140,7 @@ export function ChecklistView({ data, gameId, page: ch, spoilers, focus }: { dat
   return (
     <div>
       {ch.description && <p class="muted small" style={{ margin: "4px 4px 8px" }}>{ch.description}</p>}
-      <div class="chips" role="group" aria-label={t("Filter")}>
+      <div class="chips" role="group" aria-label={t("Filter")} data-progress>
         {(["all", "left", "partial", "done"] as const).map((f) => (
           <button class="chip" key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
             {label[f]()}
@@ -148,7 +148,7 @@ export function ChecklistView({ data, gameId, page: ch, spoilers, focus }: { dat
         ))}
       </div>
       {spoilers && (
-        <div class="legend muted small">
+        <div class="legend muted small" data-progress>
           {(["best", "some", "none"] as const).map((s) => (
             <span key={s}>
               <Dot s={s} /> {STANDING_TEXT[s]()}

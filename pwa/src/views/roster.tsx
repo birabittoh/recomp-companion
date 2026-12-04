@@ -237,7 +237,7 @@ export function RosterDetail({ data, gameId, page, id, spoilers }: { data: GameD
           <h2 class="section-title">{t("Experience")}</h2>
           <div class="row" style={{ marginBottom: "8px" }}>
             <b class="grow">{level !== undefined ? t("Level {n}", { n: level }) : ""}</b>
-            <span class="counter">{exp !== undefined ? t("{n} EXP", { n: num(exp) }) : t("EXP not known yet")}</span>
+            <span class="counter" data-progress>{exp !== undefined ? t("{n} EXP", { n: num(exp) }) : t("EXP not known yet")}</span>
           </div>
           {exp !== undefined && next !== undefined && (
             <div class="muted small" style={{ marginBottom: "8px" }}>

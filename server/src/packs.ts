@@ -57,6 +57,8 @@ export interface Pack {
   overview?: { src: string; variants?: string[] }[];
   /** Variant assumed when a device has not reported one (e.g. "pc"). */
   default_variant?: string;
+  /** Display names of variant ids, e.g. { "pc": "PC" }; used where a guest picks a release. */
+  variant_labels?: Record<string, string>;
   /** Capture variants the game can produce on request, e.g. ["full", "no_ui"]. */
   screenshot_variants?: (string | { id: string; label?: string })[];
   /** Landing screen of the PWA; every path is relative to the pack folder. */
@@ -201,6 +203,10 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
 
 /** Breakdown, tier, label and flag checks (§8.1, §8.2). */
 function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
+  if (raw.variant_labels !== undefined) {
+    const v = raw.variant_labels;
+    if (!isObj(v) || Object.entries(v).some(([k, l]) => !VARIANT_RE.test(k) || typeof l !== "string")) errors.push("variant_labels must map variant ids to strings");
+  }
   if (raw.authoritative !== undefined && typeof raw.authoritative !== "boolean") errors.push("authoritative must be a boolean");
   if (raw.community !== undefined && typeof raw.community !== "boolean") errors.push("community must be a boolean");
   if (raw.play_time_stat !== undefined && (typeof raw.play_time_stat !== "string" || !ID_RE.test(raw.play_time_stat))) errors.push("bad play_time_stat");
@@ -293,6 +299,28 @@ export function validatePack(raw: unknown, folder: string): { pack?: Pack; error
   validatePages(raw.pages, errors);
   if (raw.theme !== undefined && !isObj(raw.theme)) errors.push("theme must be an object");
   return errors.length ? { errors } : { pack: raw as unknown as Pack, errors };
+}
+
+/** Every variant the pack names anywhere, default first, with its display name. */
+const variantsMemo = new WeakMap<Pack, { id: string; label: string }[]>();
+export function packVariants(pack: Pack): { id: string; label: string }[] {
+  const hit = variantsMemo.get(pack);
+  if (hit) return hit;
+  const ids = new Set<string>();
+  if (pack.default_variant) ids.add(pack.default_variant);
+  for (const k of Object.keys(pack.variant_labels ?? {})) ids.add(k);
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!isObj(v)) return;
+    for (const [k, x] of Object.entries(v)) {
+      if (k === "variants" && Array.isArray(x)) for (const id of x) if (typeof id === "string" && VARIANT_RE.test(id)) ids.add(id);
+      walk(x);
+    }
+  };
+  walk([pack.categories, pack.milestones, pack.stats, pack.achievements, pack.maps, pack.overview, pack.pages, pack.home]);
+  const out = [...ids].map((id) => ({ id, label: pack.variant_labels?.[id] ?? id }));
+  variantsMemo.set(pack, out);
+  return out;
 }
 
 export class PackRegistry {

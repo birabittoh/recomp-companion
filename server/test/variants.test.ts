@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { validatePack } from "../src/packs.js";
+import { type Pack, packVariants, validatePack } from "../src/packs.js";
 import { mk } from "./helpers.js";
 
 const PACK = {
@@ -141,4 +141,15 @@ test("checklist pages are validated and filtered by variant", async () => {
   assert.deepEqual(ids(g.entries), ["s1", "s2"]);
   assert.equal(g.entries[0].rewards.length, 2);
   void cookie;
+});
+
+test("packVariants: default first, then every id the pack names, with labels", () => {
+  const pack = {
+    default_variant: "pc", variant_labels: { console: "Console" },
+    categories: [], milestones: [{ id: "a", variants: ["console", "Bad!"] }], stats: [], achievements: [],
+    maps: [{ id: "m", image: "x", variants: ["handheld"] }], pages: [],
+  } as unknown as Pack;
+  assert.deepEqual(packVariants(pack), [
+    { id: "pc", label: "pc" }, { id: "console", label: "Console" }, { id: "handheld", label: "handheld" },
+  ]);
 });

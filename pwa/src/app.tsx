@@ -5,17 +5,18 @@ import { useLang } from "./i18n";
 import { t } from "./i18n";
 import { cacheClear, cacheGet, cacheSet } from "./cache";
 import { interceptLinks, navigate, useRoute } from "./router";
+import { guestOn, guestUser, isGuest, setGuestOn, setGuestSpoilers } from "./guest";
 import { applyTheme } from "./theme";
 import type { AppConfig, GameSummary, User } from "./types";
 import { Spinner } from "./ui";
 import { GameView } from "./views/game";
 import { Home } from "./views/home";
 import { PairView } from "./views/pair";
-import { SettingsView } from "./views/settings";
+import { GuestSettingsView, SettingsView } from "./views/settings";
 
 type Auth = { status: "loading" } | { status: "anon"; offline?: boolean } | { status: "user"; user: User };
 
-export function Landing({ offline }: { offline?: boolean }) {
+export function Landing({ offline, onBrowse }: { offline?: boolean; onBrowse?: () => void }) {
   const [cfg, setCfg] = useState<AppConfig | null>(null);
   useEffect(() => {
     api.config().then(setCfg, () => {});
@@ -32,6 +33,7 @@ export function Landing({ offline }: { offline?: boolean }) {
       {(!cfg || cfg.discord_enabled) && (
         <a class="btn primary" data-native href={loginUrl(next)}>{l.login_label || t("Log in with Discord")}</a>
       )}
+      {onBrowse && !offline && <button class="btn" onClick={onBrowse}>{t("Browse without an account")}</button>}
       {cfg?.dev_login && <a class="btn" data-native href={loginUrl(next, true)}>{t("Dev login")}</a>}
     </div>
   );
@@ -53,6 +55,7 @@ function Shell() {
   useEffect(() => {
     api.me().then(
       (user) => {
+        setGuestOn(false);
         cacheSet("me", user);
         setAuth({ status: "user", user });
       },
@@ -60,21 +63,27 @@ function Shell() {
         if (isNetworkError(e)) {
           const c = cacheGet<User>("me");
           setAuth(c ? { status: "user", user: c.data } : { status: "anon", offline: true });
-        } else setAuth({ status: "anon" });
+        } else setAuth(guestOn() ? { status: "user", user: guestUser() } : { status: "anon" });
       },
     );
   }, []);
+  const guest = auth.status === "user" && isGuest(auth.user);
+  const browse = () => {
+    setGuestOn(true);
+    setAuth({ status: "user", user: guestUser() });
+  };
 
   const loadGames = useCallback(async () => {
     try {
+      if (guest) return setGames(await api.browse());
       const g = await api.games();
       cacheSet("games", g);
       setGames(g);
     } catch (e) {
       if (e instanceof ApiError && e.unauthorized) setAuth({ status: "anon" });
-      else setGames(cacheGet<GameSummary[]>("games")?.data ?? []);
+      else setGames(guest ? [] : (cacheGet<GameSummary[]>("games")?.data ?? []));
     }
-  }, []);
+  }, [guest]);
   const authed = auth.status === "user";
   useEffect(() => {
     if (authed) loadGames();
@@ -87,6 +96,10 @@ function Shell() {
   const setSetting = async (patch: { spoilers?: boolean; share_stats?: boolean }) => {
     if (auth.status !== "user") return;
     const prev = auth.user;
+    if (isGuest(prev)) {
+      if (patch.spoilers !== undefined) setGuestSpoilers(patch.spoilers);
+      return setAuth({ status: "user", user: guestUser() });
+    }
     setAuth({ status: "user", user: { ...prev, settings: { spoilers: false, ...prev.settings, ...patch } } });
     try {
       await api.setSettings(patch);
@@ -97,6 +110,7 @@ function Shell() {
   const setSpoilers = (on: boolean) => setSetting({ spoilers: on });
 
   const onLoggedOut = () => {
+    setGuestOn(false);
     cacheClear();
     setGames(null);
     setAuth({ status: "anon" });
@@ -107,7 +121,7 @@ function Shell() {
     return <main class="app"><PairView params={route.params} /></main>;
   }
   if (auth.status === "loading") return <main class="app"><Spinner /></main>;
-  if (auth.status === "anon") return <main class="app"><Landing offline={auth.offline} /></main>;
+  if (auth.status === "anon") return <main class="app"><Landing offline={auth.offline} onBrowse={browse} /></main>;
 
   const others = (games ?? []).filter((g) => g.game_id !== brand.default_game_id).length > 0;
   const multi = !brand.default_game_id || others;
@@ -118,7 +132,11 @@ function Shell() {
       view = <GameView gameId={route.gameId!} tab={route.tab} sub={route.sub} params={route.params} user={auth.user} showBack={multi} onUnauthorized={onLoggedOut} onSpoilers={setSpoilers} />;
       break;
     case "settings":
-      view = <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSetting={setSetting} />;
+      view = guest ? (
+        <GuestSettingsView user={auth.user} onLeave={onLoggedOut} onSetting={setSetting} />
+      ) : (
+        <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSetting={setSetting} />
+      );
       break;
     case "home":
       view = <Home user={auth.user} games={games} multi={multi} onSpoilers={setSpoilers} />;

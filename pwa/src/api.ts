@@ -72,6 +72,9 @@ export const api = {
   unpair: (id: string) => call<unknown>("DELETE", `/api/v1/devices/${enc(id)}`),
   pairInfo: (code: string) => call<PairInfo>("GET", `/api/v1/pair/${enc(code)}`),
   claim: (code: string) => call<unknown>("POST", "/api/v1/pair/claim", { pair_code: code }),
+  browse: async () => list<GameSummary>(await call("GET", "/api/v1/browse"), "games"),
+  browseGame: (id: string, variant: string | undefined, spoilers: boolean) =>
+    call<GameData>("GET", `/api/v1/browse/${enc(id)}?${new URLSearchParams({ ...(variant ? { variant } : {}), ...(spoilers ? { spoilers: "1" } : {}) })}`),
   packStrings: (url: string) => call<PackStrings>("GET", url),
   logout: () => call<unknown>("POST", "/auth/logout"),
   deleteAccount: () => call<unknown>("DELETE", "/api/v1/me"),

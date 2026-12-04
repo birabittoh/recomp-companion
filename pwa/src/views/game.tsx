@@ -7,6 +7,7 @@ import { t, useLang } from "../i18n";
 import { openLive } from "../livesock";
 import { cachedPackStrings, loadPackStrings, localizeGame, setPackStrings } from "../packstrings";
 import type { PackStrings } from "../packstrings";
+import { guestVariant, isGuest, setGuestVariant } from "../guest";
 import { applyTheme } from "../theme";
 import type { Aggregate, GameData, Location, User } from "../types";
 import { applyVariant } from "../variant";
@@ -41,7 +42,13 @@ interface Props {
 
 export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthorized, onSpoilers }: Props) {
   const spoilers = !!user.settings?.spoilers;
-  const key = `game:${gameId}:${spoilers ? "s" : "n"}`;
+  const guest = isGuest(user);
+  const [pick, setPick] = useState(() => (guest ? guestVariant(gameId) : undefined));
+  const onVariant = (v: string) => {
+    setGuestVariant(gameId, v);
+    setPick(v);
+  };
+  const key = guest ? `browse:${gameId}:${pick ?? ""}:${spoilers ? "s" : "n"}` : `game:${gameId}:${spoilers ? "s" : "n"}`;
   const lang = useLang();
   const [raw, setData] = useState<GameData | null>(() => cacheGet<GameData>(key)?.data ?? null);
   const [strings, setStrings] = useState<PackStrings | null>(() => cachedPackStrings(gameId, lang, raw?.pack ?? null));
@@ -66,7 +73,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   const route = LEGACY_ROUTE[tab ?? ""] ?? tab ?? "";
   const [agg, setAgg] = useState<Aggregate | null>(null);
   // A pack can turn community numbers off for its game.
-  const wantsAgg = !!raw && raw.pack?.community !== false && ["goals", "trophies", "stats", "community"].includes(route);
+  const wantsAgg = !!raw && !guest && raw.pack?.community !== false && ["goals", "trophies", "stats", "community"].includes(route);
   // Community numbers are fetched once per game view, when a tab first needs them.
   useEffect(() => {
     setAgg(null);
@@ -81,7 +88,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
 
   const load = useCallback(async () => {
     try {
-      const d = applyVariant(await api.game(gameId));
+      const d = applyVariant(guest ? await api.browseGame(gameId, pick, spoilers) : await api.game(gameId));
       // A socket sample at least as new as the polled one stays.
       const sock = sockLoc.current;
       if (sock && sock.gameId === gameId && (sock.loc.updated_at ?? 0) >= (d.state.location?.updated_at ?? 0)) d.state.location = sock.loc;
@@ -102,6 +109,8 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
     setData(cacheGet<GameData>(key)?.data ?? null);
     setMissing(false);
     onlineRef.current = false;
+    // A guest reads the pack alone, which only changes on a deploy.
+    if (guest) return void load();
     // 5 s while the game is online, 60 s otherwise; paused while the page is hidden.
     return startPolling(load, () => (onlineRef.current ? LIVE_MS : IDLE_MS));
   }, [load, key]);
@@ -109,11 +118,12 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   // The socket carries the location the moment the game sends it; the poll above stays as fallback.
   useEffect(() => {
     sockLoc.current = null;
+    if (guest) return;
     return openLive(gameId, (loc) => {
       sockLoc.current = { gameId, loc };
       setData((d) => (d ? { ...d, state: { ...d.state, location: loc } } : d));
     });
-  }, [gameId]);
+  }, [gameId, guest]);
 
   onlineRef.current = !!data?.presence?.online && !stale;
 
@@ -130,6 +140,9 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   const character = page?.type === "roster" && sub ? page.characters.find((c) => c.id === sub) : undefined;
   const title = pack?.title ?? data?.summary?.title ?? gameId;
 
+  if (missing && !data && guest) {
+    return <main class="app"><div class="empty">{t("Page not found.")} <a href="/"><u>{t("Go home")}</u></a></div></main>;
+  }
   if (missing && !data) {
     return (
       <main class="app">
@@ -158,7 +171,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
         {data ? (
           <>
             <div style={{ padding: "0 16px" }}>{banners}</div>
-            <GameHome gameId={gameId} data={data} showBack={showBack} />
+            <GameHome gameId={gameId} data={data} showBack={showBack} onVariant={guest ? onVariant : undefined} />
           </>
         ) : stale ? (
           <div class="empty">{t("Offline and nothing saved for this game yet.")}</div>
@@ -170,7 +183,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   }
 
   return (
-    <main class="app">
+    <main class={`app${guest ? " guest" : ""}`}>
       <TopBar
         title={character ? pt(character.name) : (routeTitle(view, data) ?? "")}
         back={page?.type === "roster" && sub ? `${base}/${encodeURIComponent(page.id)}` : base}

@@ -134,8 +134,8 @@ describe("ItemsView", () => {
 
   it("switches group tabs with counts", () => {
     view(data({ inventory: { items: { "3": 1 }, worn: {} } }, "ps3"));
-    expect(screen.getByText("Armor 1/1")).toBeTruthy();
-    fireEvent.click(screen.getByText("Armor 1/1"));
+    const tab = screen.getByRole("tab", { name: "Armor 1/1" });
+    fireEvent.click(tab);
     expect(screen.getByText("Coat")).toBeTruthy();
   });
 });
