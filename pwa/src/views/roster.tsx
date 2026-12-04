@@ -1,6 +1,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { packUrl } from "../api";
 import { curveOf } from "../levels";
+import { milestoneMarkers, milestoneViews } from "../catalogue";
 import { heldIds, isDone, possession, usableBy } from "../items";
 import { locale, t } from "../i18n";
 import { useCast } from "../known";
@@ -12,6 +13,7 @@ import type { Ability, AbilityKind, GameData, Gauge, RosterCharacter, RosterPage
 import { Bar, Check } from "../ui";
 import { ItemIcon, Tick } from "./items";
 import { LevelGraph, Shape } from "./levelgraph";
+import { MilestoneItem } from "./milestones";
 
 const num = (n: number): string => new Intl.NumberFormat(locale()).format(n);
 
@@ -222,6 +224,12 @@ export function RosterDetail({ data, gameId, page, id, spoilers }: { data: GameD
   const found = usable.filter((e) => isDone(poss(e.id))).length;
   const big = c.portrait_big ?? c.portrait;
   const usedKinds = kinds.filter((k) => c.abilities.some((a) => a.kind === k.id));
+  // Ids outside the catalogue belong to another variant.
+  const goals = c.milestones?.length ? milestoneViews(data.catalogue, data.state).filter((m) => c.milestones!.includes(m.id)) : [];
+  const mapOf = (m: (typeof goals)[number]) => {
+    const k = milestoneMarkers(m).find((x) => data.pack?.maps?.some((y) => y.id === x.map_id));
+    return k ? `/games/${encodeURIComponent(gameId)}/map?map=${encodeURIComponent(k.map_id ?? "")}&focus=${encodeURIComponent(m.id)}` : undefined;
+  };
 
   return (
     <div class="stack">
@@ -269,12 +277,21 @@ export function RosterDetail({ data, gameId, page, id, spoilers }: { data: GameD
         </section>
       )}
 
+      {goals.length > 0 && (
+        <section>
+          <h2 class="section-title">{pt(page.milestones_title) ?? t("Goals")}</h2>
+          <div class="list">
+            {goals.map((m) => <MilestoneItem m={m} gameId={gameId} spoilers={spoilers} key={m.id} mapHref={mapOf(m)} />)}
+          </div>
+        </section>
+      )}
+
       {eq && usable.length > 0 && (
         <section>
           <div class="row">
             <h2 class="section-title grow">{pageTitle(eq)}</h2>
             <a class="chip" href={`${pageHref(gameId, eq.id)}?owner=${encodeURIComponent(c.name)}`}>
-              {t("{done} of {total}", { done: found, total: usable.length })}
+              {data.guest ? t("All {n}", { n: usable.length }) : t("{done} of {total}", { done: found, total: usable.length })}
             </a>
           </div>
           <div class="list">

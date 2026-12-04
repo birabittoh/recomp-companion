@@ -138,6 +138,9 @@ test("pages are validated", () => {
   assert.match(errs([ITEMS, { ...ROSTER, characters: [ROSTER.characters[0], ROSTER.characters[0]] }]), /duplicate id a/);
   assert.match(errs(one({ id: "Bad Id" })), /bad id/);
   assert.match(errs(one({ portrait: "../x.webp" })), /bad portrait/);
+  assert.equal(errs(one({ milestones: ["outfit_a"] }, { milestones_title: "Outfits" })), "");
+  assert.match(errs(one({ milestones: ["Bad Id"] })), /milestones must be/);
+  assert.match(errs(one({}, { milestones_title: 3 })), /milestones_title must be a string/);
   assert.match(errs(m({ kind: "grey" })), /unknown kind/);
   assert.equal(errs(m({ kind: "grey" }, { ability_kinds: undefined })), "");
   assert.match(errs(m({ level: 0 })), /level must be a positive integer/);

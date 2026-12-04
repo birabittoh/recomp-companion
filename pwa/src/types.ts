@@ -324,6 +324,8 @@ export interface RosterCharacter {
   joined?: string;
   variants?: string[];
   abilities: Ability[];
+  /** Milestone ids listed on the character page. */
+  milestones?: string[];
 }
 
 export interface AbilityKind {
@@ -350,6 +352,7 @@ export interface RosterPage extends PageBase {
   ability_kinds?: AbilityKind[];
   ability_fields?: { id: string; label: string }[];
   abilities_title?: string;
+  milestones_title?: string;
   levels?: number[];
   gauges?: Gauge[];
 }

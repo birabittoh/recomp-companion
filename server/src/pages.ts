@@ -129,6 +129,8 @@ export interface RosterCharacter {
   joined?: string;
   variants?: string[];
   abilities: Ability[];
+  /** Milestones listed on the character page, e.g. their outfits. */
+  milestones?: string[];
 }
 
 export interface AbilityKind {
@@ -159,6 +161,8 @@ export interface RosterPage extends PageBase {
   ability_kinds?: AbilityKind[];
   ability_fields?: { id: string; label: string }[];
   abilities_title?: string;
+  /** Heading of the characters' `milestones` section. */
+  milestones_title?: string;
   /** Ascending totals: levels[i] is the experience at which level i + 1 starts. */
   levels?: number[];
   gauges?: Gauge[];
@@ -321,6 +325,7 @@ function rosterOk(p: Record<string, unknown>, at: string, ids: Set<string>, erro
   if (p.request !== undefined && (typeof p.request !== "string" || !KIND_RE.test(p.request))) errors.push(`${at}.request: bad request kind`);
   if (p.items !== undefined && (typeof p.items !== "string" || !ids.has(p.items))) errors.push(`${at}.items: no such page`);
   if (!optStr(p.abilities_title, 100)) errors.push(`${at}.abilities_title must be a string`);
+  if (!optStr(p.milestones_title, 100)) errors.push(`${at}.milestones_title must be a string`);
   const kinds = new Set<string>();
   if (p.ability_kinds !== undefined) {
     if (!Array.isArray(p.ability_kinds)) errors.push(`${at}.ability_kinds must be an array`);
@@ -364,6 +369,8 @@ function rosterOk(p: Record<string, unknown>, at: string, ids: Set<string>, erro
     if (c.portrait_big !== undefined && !safeRel(c.portrait_big)) errors.push(`${ct}: bad portrait_big`);
     if (c.joined !== undefined && (typeof c.joined !== "string" || !ID_RE.test(c.joined))) errors.push(`${ct}: bad joined`);
     if (c.variants !== undefined && badVariants(c.variants)) errors.push(`${ct}: bad variants`);
+    if (c.milestones !== undefined && (!Array.isArray(c.milestones) || c.milestones.length > 64 || c.milestones.some((m) => typeof m !== "string" || !ID_RE.test(m))))
+      errors.push(`${ct}: milestones must be up to 64 milestone ids`);
     if (!Array.isArray(c.abilities)) return void errors.push(`${ct}: abilities must be an array`);
     const aids = new Map<string, Set<string> | null>();
     c.abilities.forEach((m, j) => {

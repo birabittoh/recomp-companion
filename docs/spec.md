@@ -589,6 +589,10 @@ about who is with the player now.
 * `gauges` draw a bar per member from two answer keys; `colors` spread one
   gradient over the whole track, otherwise the theme's bar is used.
 * `items` names an items page whose entries the character page lists by owner.
+* A character's optional `milestones` (up to 64 ids) are listed on their page
+  under `milestones_title` (default "Goals"), like the goals list: done state,
+  description, image with spoilers on and a link to the map. Ids not in the
+  catalogue for the effective variant are skipped.
 
 **`album`**: how to show `state.album` (§1).
 

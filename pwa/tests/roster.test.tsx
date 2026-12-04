@@ -155,6 +155,22 @@ describe("RosterDetail", () => {
     expect(screen.getAllByLabelText("Held now")).toHaveLength(2);
     expect(screen.getAllByLabelText("Held before")).toHaveLength(1);
   });
+  it("lists the character's milestones of the current variant under the page's heading", () => {
+    const d = applyVariant({
+      ...data(false, { milestones: { outfit_1: { done: true } } }),
+      catalogue: { categories: [], stats: [], achievements: [], milestones: [
+        { id: "outfit_1", title: "Red coat", markers: [{ map_id: "m1", x: 1, y: 2 }] },
+        { id: "outfit_2", title: "Blue coat", variants: ["b"] },
+        { id: "other", title: "Not hers" },
+      ] },
+    });
+    const page = { ...rosterPage(d), milestones_title: "Outfits", characters: [{ ...crew.characters[0], milestones: ["outfit_1", "outfit_2"] }] };
+    render(<RosterDetail data={d} gameId="g" page={page} id="ada" spoilers />);
+    expect(screen.getByText("Outfits")).toBeTruthy();
+    expect(screen.getByText("Red coat").closest(".item")!.className).toContain("done");
+    expect(screen.queryByText("Blue coat")).toBeNull();
+    expect(screen.queryByText("Not hers")).toBeNull();
+  });
   it("marks not found items and counts only found ones", () => {
     render(<RosterDetail data={data(false, { inventory: { items: {}, worn: {} } })} gameId="g" page={rosterPage(data(false, { inventory: { items: {}, worn: {} } }))} id="ada" spoilers />);
     expect(screen.getByText("0 of 3")).toBeTruthy();
