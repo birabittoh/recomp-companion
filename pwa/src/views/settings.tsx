@@ -3,7 +3,8 @@ import { ApiError, api, loginUrl } from "../api";
 import { formatDate } from "../format";
 import { brand } from "../brand";
 import { LANGS, LANG_NAMES, currentLang, isLang, setLang, t } from "../i18n";
-import type { Device, User } from "../types";
+import type { Device, GameSummary, User } from "../types";
+import { guestVariant, setGuestVariant } from "../guest";
 import { Avatar, ErrorBanner, Spinner, TopBar } from "../ui";
 
 export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onLoggedOut: () => void; onSetting: (p: { spoilers?: boolean; share_stats?: boolean }) => void }) {
@@ -129,7 +130,9 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
 }
 
 /** Browsing without an account: language and spoilers stay in this browser. */
-export function GuestSettingsView({ user, onLeave, onSetting }: { user: User; onLeave: () => void; onSetting: (p: { spoilers?: boolean }) => void }) {
+export function GuestSettingsView({ user, games, onLeave, onSetting }: { user: User; games: GameSummary[] | null; onLeave: () => void; onSetting: (p: { spoilers?: boolean }) => void }) {
+  const [, redraw] = useState(0);
+  const multi = (games ?? []).filter((g) => (g.variants?.length ?? 0) > 1);
   return (
     <main class="app">
       <TopBar title={t("Settings")} back="/" />
@@ -152,6 +155,19 @@ export function GuestSettingsView({ user, onLeave, onSetting }: { user: User; on
         <span class="grow"><b>{t("Show spoilers")}</b><span class="muted small desc">{t("Reveal secrets and where to find things.")}</span></span>
         <span class="switch"><input type="checkbox" role="switch" checked={!!user.settings?.spoilers} onChange={(e) => onSetting({ spoilers: (e.target as HTMLInputElement).checked })} /></span>
       </label>
+      {multi.map((g) => {
+        const cur = guestVariant(g.game_id) ?? g.default_variant ?? g.variants![0].id;
+        return (
+          <div class="card pref" key={g.game_id}>
+            <span class="grow"><b>{t("Game version")}</b>{games!.length > 1 && <span class="muted small desc">{g.title}</span>}</span>
+            <div class="chips" role="group" aria-label={t("Game version")} style={{ margin: 0 }}>
+              {g.variants!.map((v) => (
+                <button class="chip" key={v.id} aria-pressed={cur === v.id} onClick={() => { setGuestVariant(g.game_id, v.id); redraw((n) => n + 1); }}>{v.label}</button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </main>
   );
 }

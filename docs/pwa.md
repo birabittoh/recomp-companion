@@ -68,8 +68,10 @@ The landing has a "Browse without an account" button next to the login. It
 sets a guest flag in `localStorage` (`src/guest.ts`) and the app runs with a
 stand in user: the games list and game views read `/api/v1/browse` instead
 (spec 3.6), loaded once, with no polling, live socket, requests or community
-numbers. Spoilers and the release picked per game (a picker under the logo on
-the game home when the pack names several variants) stay in the browser.
+numbers. Spoilers and the release picked per game stay in the browser. The site
+cannot tell which release is being played, so when the pack names several variants
+a toggle under the logo on the game home, and one per game in Settings,
+switches between them.
 
 * Views that only show a player's progress or live data are left out:
   overview, timeline, stats, trophies, photos, community and album pages.

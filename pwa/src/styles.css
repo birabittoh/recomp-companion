@@ -293,8 +293,9 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .home-logo img { max-width: min(82%, 360px); max-height: 24vh; object-fit: contain; filter: drop-shadow(0 4px 14px rgb(0 0 0 / 0.6)); }
 .home-logo h1 { font-size: clamp(2rem, 9vw, 3rem); text-align: center; text-shadow: 0 2px 12px rgb(0 0 0 / 0.7); padding: 14px 0; }
 .home-logo .pill { background: rgb(0 0 0 / 0.45); color: #fff; backdrop-filter: blur(4px); }
-.home-variant { font: inherit; font-size: 0.85rem; padding: 4px 12px; border-radius: calc(var(--radius) * 8); border: 0; background: rgb(0 0 0 / 0.45); color: #fff; backdrop-filter: blur(4px); }
-.home-variant option { color: initial; background: initial; }
+.home-variant { display: inline-flex; padding: 3px; gap: 3px; border-radius: calc(var(--radius) * 8 + 3px); background: rgb(0 0 0 / 0.45); backdrop-filter: blur(4px); }
+.home-variant button { font: inherit; font-size: 0.85rem; min-height: 32px; padding: 0 14px; border: 0; border-radius: calc(var(--radius) * 8); background: transparent; color: rgb(255 255 255 / 0.75); cursor: pointer; }
+.home-variant button[aria-pressed="true"] { background: var(--primary); color: #fff; }
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 14px; max-width: 520px; margin: 0 auto; }
 .tile { display: grid; gap: 8px; justify-items: center; align-content: start; -webkit-user-select: none; user-select: none; }
 .tile-frame { --ink: #6b3f1d; --gold: color-mix(in srgb, var(--accent) 70%, #8a6a2a); position: relative; width: 100%; aspect-ratio: 1; display: grid; place-items: center; border-radius: var(--radius); transition: transform 0.12s ease, filter 0.12s ease; box-shadow: 0 6px 14px rgb(0 0 0 / 0.5); color: var(--ink); }

@@ -263,7 +263,7 @@ const it: Record<string, string> = {
   "You are browsing without an account. Log in to pair your game and follow your progress.": "Stai sfogliando senza account. Accedi per associare il gioco e seguire i tuoi progressi.",
   "Stop browsing": "Smetti di sfogliare",
   "Reveal secrets and where to find things.": "Mostra i segreti e dove trovare le cose.",
-  "Release": "Versione",
+  "Game version": "Versione del gioco",
 };
 
 export default it;

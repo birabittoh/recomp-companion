@@ -84,9 +84,11 @@ export function GameHome(props: {
           <PresencePill online={pres.online} playing={pres.playing} last_seen={pres.last_seen} label={data.state.session?.label} />
         )}
         {props.onVariant && (pack?.variants?.length ?? 0) > 1 && (
-          <select class="home-variant" aria-label={t("Release")} value={data.variant ?? ""} onChange={(e) => props.onVariant!((e.target as HTMLSelectElement).value)}>
-            {pack!.variants!.map((v) => <option value={v.id} key={v.id}>{pt(v.label)}</option>)}
-          </select>
+          <div class="home-variant" role="group" aria-label={t("Game version")}>
+            {pack!.variants!.map((v) => (
+              <button key={v.id} aria-pressed={data.variant === v.id} onClick={() => data.variant !== v.id && props.onVariant!(v.id)}>{pt(v.label)}</button>
+            ))}
+          </div>
         )}
       </div>
 

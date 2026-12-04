@@ -495,6 +495,9 @@ export interface GameSummary {
   collected_total?: number;
   online?: boolean;
   playing?: boolean;
+  /** Releases a guest can pick from, default first (guest list only). */
+  variants?: { id: string; label: string }[];
+  default_variant?: string | null;
 }
 
 export interface Presence {
