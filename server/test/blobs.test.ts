@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { readOk, readValue, type Read } from "../src/derive.js";
+import { validatePack } from "../src/packs.js";
+import { mk } from "./helpers.js";
+
+const b = new Uint8Array([0x05, 0x00, 0xff, 0x01, 1, 0, 3, 0, 9, 0]);
+const rd = (r: Omit<Read, "blob">) => readValue({ s: b }, { blob: "s", ...r });
+
+test("readValue: integers, fields, bit counts and records", () => {
+  assert.equal(rd({ at: 2, type: "u16" }), 0x1ff);
+  assert.equal(rd({ at: 2, type: "u16", shift: 4, bits: 5 }), 0x1f);
+  assert.equal(rd({ at: 0, type: "bits", shift: 1, bits: 23 }), 9);
+  assert.equal(rd({ at: 4, type: "u16", count: 3, stride: 2, min: 3 }), 2);
+  assert.equal(rd({ at: 4, type: "u16", count: 3, stride: 2, agg: "max" }), 9);
+  assert.equal(rd({ at: 4, type: "u16", count: 3, stride: 2, agg: "sum", count_from: { at: 4 } }), 1);
+  assert.equal(rd({ at: 0, scale: 60, plus: [{ blob: "s", at: 4 }] }), 301);
+  assert.equal(rd({ at: 0, min: 5, max: 5 }), 1);
+  assert.equal(rd({ at: 9, type: "u16" }), undefined);
+  assert.equal(readValue({}, { blob: "s", at: 0 }), undefined);
+  assert.ok(readOk({ blob: "s", at: 0 }) && !readOk({ blob: "s", at: -1 }) && !readOk({ at: 0 }) && !readOk({ blob: "s", at: 0, type: "i8" }));
+});
+
+test("the server and the PWA share one derive.ts", () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+  const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8").replace(/\r/g, "");
+  assert.equal(read("pwa/src/derive.ts"), read("server/src/derive.ts"));
+});
+
+test("packs: custom pages, marker kinds and reads are validated", () => {
+  const base = { schema: 1, id: "g", title: "G" };
+  const errs = (x: object) => validatePack({ ...base, ...x }, "g").errors;
+  assert.deepEqual(errs({ pages: [{ id: "a", type: "custom", component: "x", data: { any: 1 } }], marker_kinds: [{ id: "tree", label: "Trees", color: "#0f0", spoiler: "plain" }], flags_read: { blob: "s", at: 0, bytes: 4, first: 0 } }), []);
+  assert.equal(errs({ pages: [{ id: "a", type: "custom" }] }).length, 1);
+  assert.equal(errs({ marker_kinds: [{ id: "T", label: "x" }] }).length, 1);
+  assert.equal(errs({ milestones: [{ id: "m", title: "m", read: { blob: "s" } }] }).length, 1);
+});
+
+test("blobs drive milestones, stats and flags, and are fetched apart", async () => {
+  const t = mk();
+  try {
+    const pack = t.ctx.packs.get("auth")!;
+    pack.milestones.push({ id: "kills", title: "Kills", total: 10, read: { blob: "save", at: 0 } }, { id: "key", title: "Key", read: { blob: "save", at: 1, bits: 1 } });
+    pack.stats.push({ id: "gold", title: "Gold", read: { blob: "save", at: 2, type: "u16" } });
+    pack.flags_read = { blob: "save", at: 4, bytes: 1, first: 100 };
+    const ck = await t.login();
+    const { token } = await t.pair(ck, "auth");
+    const sync = (state: object, full = false) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "auth", full, state } });
+    const blob = (...x: number[]) => ({ blobs: { save: Buffer.from(x).toString("base64") } });
+    assert.equal((await sync(blob(4, 1, 0x10, 1, 2), true)).status, 200);
+    let g = (await t.call("GET", "/api/v1/games/auth", { cookie: ck })).json;
+    assert.deepEqual(g.state.milestones.kills, { done: false, progress: 4, at: 0 });
+    assert.equal(g.state.milestones.key.done, true);
+    assert.equal(g.state.stats.gold, 0x110);
+    assert.deepEqual(g.state.flags, { first: 100, bits: "Ag==" });
+    assert.equal(g.state.blobs.save.size, 5);
+    assert.equal(g.state.blobs.save.data, undefined);
+    // The first blob is the baseline; what changes later is an event.
+    const events = async () => (await t.call("GET", "/api/v1/games/auth/timeline", { cookie: ck })).json.events.map((e: { id: string }) => e.id);
+    assert.deepEqual(await events(), []);
+    await sync(blob(12, 0, 0, 0, 0));
+    assert.deepEqual(await events(), ["kills"]);
+    // Loading an older save lowers stats, not milestones; a full sync with no save keeps both.
+    await sync({}, true);
+    g = (await t.call("GET", "/api/v1/games/auth", { cookie: ck })).json;
+    assert.ok(g.state.milestones.kills.done && g.state.milestones.key.done);
+    assert.equal(g.state.stats.gold, 0);
+    const raw = await t.call("GET", `/api/v1/games/auth/blobs/save?v=${g.state.blobs.save.hash}`, { cookie: ck });
+    assert.deepEqual([...new Uint8Array(await raw.res.arrayBuffer())], [12, 0, 0, 0, 0]);
+    assert.equal((await t.call("GET", "/api/v1/games/auth/blobs/constructor", { cookie: ck })).status, 404);
+    assert.equal((await t.call("GET", "/api/v1/games/auth/blobs/save", { cookie: await t.login("bob") })).status, 404);
+    assert.equal((await sync({ blobs: { save: "!!" } })).status, 400);
+    assert.equal((await sync({ blobs: { save: Buffer.alloc(200_000).toString("base64") } })).status, 413);
+  } finally {
+    t.close();
+  }
+});

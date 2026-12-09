@@ -259,7 +259,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return {
       id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`,
       theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, ...(pack.community === false ? { community: false } : {}),
-      ...(pack.play_time_stat ? { play_time_stat: pack.play_time_stat } : {}),
+      ...(pack.play_time_stat ? { play_time_stat: pack.play_time_stat } : {}), ...(pack.marker_kinds ? { marker_kinds: pack.marker_kinds } : {}), ...(pack.flags_read ? { flags_read: pack.flags_read } : {}),
       maps: mapsForVariant(pack.maps, variant), overview: overviewForVariant(pack.overview, variant),
       home: projectHomeFor(pack.home, gid, variant, pages.map((p) => p.id)), pages,
       screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => /^[a-z0-9_-]{1,16}$/.test(typeof v === "string" ? v : String(v?.id))), strings: stringsInfo(gid),
@@ -437,6 +437,18 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const out: Record<string, string> = { ...headers, "content-type": r.mime };
     if (h.req.query("download") === "1") out["content-disposition"] = `attachment; filename="${gid}-album-${h.req.param("key").replace(/[^a-z0-9_.-]/g, "_")}.${r.mime === "image/webp" ? "webp" : "jpg"}"`;
     return h.body(new Uint8Array(buf), 200, out);
+  });
+
+  app.get("/api/v1/games/:game_id/blobs/:name", async (h) => {
+    const u = await user(h);
+    const b = mergedState(c, u.id, h.req.param("game_id")).blobs;
+    const name = h.req.param("name");
+    const hit = b && Object.prototype.hasOwnProperty.call(b, name) ? b[name] : undefined;
+    if (!hit) throw new HttpError(404, "not_found");
+    const tag = `"${hit.h}"`;
+    const headers = { etag: tag, "cache-control": h.req.query("v") === hit.h ? "private, max-age=86400, immutable" : "private, no-cache" };
+    if (h.req.header("if-none-match") === tag) return h.body(null, 304, headers);
+    return h.body(new Uint8Array(Buffer.from(hit.data, "base64")), 200, { ...headers, "content-type": "application/octet-stream" });
   });
 
   app.delete("/api/v1/screenshots/:id", async (h) => {

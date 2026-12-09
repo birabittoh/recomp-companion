@@ -196,7 +196,14 @@ export interface AlbumPage extends PageBase {
   image?: { effects?: AlbumEffect[]; transition_s?: number; save_when?: Cond; pending_label?: string };
 }
 
-export type Page = ChecklistPage | ItemsPage | RosterPage | AlbumPage;
+/** Drawn by a component the app's extension registers; the module passes `data` through untouched. */
+export interface CustomPage extends PageBase {
+  type: "custom";
+  component: string;
+  data?: Record<string, unknown>;
+}
+
+export type Page = ChecklistPage | ItemsPage | RosterPage | AlbumPage | CustomPage;
 
 /** Built-in views; a page id may not take one of these routes. */
 export const BUILTIN_VIEWS = ["overview", "goals", "stats", "trophies", "photos", "map", "community", "settings", "timeline"];
@@ -453,7 +460,10 @@ export function validatePages(pages: unknown, errors: string[]): void {
     else if (p.type === "items") itemsOk(p, at, ids, errors);
     else if (p.type === "roster") rosterOk(p, at, ids, errors);
     else if (p.type === "album") albumOk(p, at, errors);
-    else errors.push(`${at}: unknown type`);
+    else if (p.type === "custom") {
+      if (typeof p.component !== "string" || !PAGE_ID_RE.test(p.component)) errors.push(`${at}: bad component`);
+      if (p.data !== undefined && !isObj(p.data)) errors.push(`${at}: data must be an object`);
+    } else errors.push(`${at}: unknown type`);
     if (p.events !== undefined && p.type !== "checklist" && p.type !== "items") errors.push(`${at}.events: only checklist and items pages record events`);
     if (p.collection !== undefined && p.type !== "checklist" && p.type !== "items") errors.push(`${at}.collection: only checklist and items pages have one`);
   });

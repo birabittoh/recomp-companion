@@ -4,6 +4,7 @@ import path from "node:path";
 import { GAME_RE, ID_RE } from "./util.js";
 import { loadPackStrings, type Lang, type LoadedStrings } from "./strings.js";
 import { BUILTIN_VIEWS, type Page, safeRel, validatePages } from "./pages.js";
+import { type FlagRead, flagReadOk, type Read, readOk } from "./derive.js";
 
 export interface Entry {
   id: string;
@@ -34,6 +35,19 @@ export interface Entry {
   daily_total?: boolean;
   /** Shown only for these game variants ("pc", "console"); absent means always. */
   variants?: string[];
+  /** Milestones and stats: where a reported blob holds the value (spec 4.4). */
+  read?: Read;
+}
+
+/** How the PWA shows a kind of map marker (spec 4). */
+export interface MarkerKind {
+  id: string;
+  label: string;
+  one?: string;
+  icon?: string;
+  color?: string;
+  hidden?: boolean;
+  spoiler?: "plain" | "name" | "kind" | "hide";
 }
 
 export const VARIANT_RE = /^[a-z0-9_-]{1,16}$/;
@@ -69,6 +83,10 @@ export interface Pack {
   labels?: Record<string, Record<string, string>>;
   /** Pages the pack registers (spec 4.3). */
   pages?: Page[];
+  /** Marker kinds this game adds or restyles. */
+  marker_kinds?: MarkerKind[];
+  /** Where a reported blob holds the flag bitset (spec 4.4). */
+  flags_read?: FlagRead;
   /** Id of the stat holding play time in seconds, used for the per day summary. */
   play_time_stat?: string;
   /** False turns off community numbers for this game. */
@@ -206,6 +224,23 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
   if (raw.variant_labels !== undefined) {
     const v = raw.variant_labels;
     if (!isObj(v) || Object.entries(v).some(([k, l]) => !VARIANT_RE.test(k) || typeof l !== "string")) errors.push("variant_labels must map variant ids to strings");
+  }
+  if (raw.flags_read !== undefined && !flagReadOk(raw.flags_read)) errors.push("bad flags_read");
+  for (const k of ["milestones", "stats"]) {
+    const l = raw[k];
+    if (Array.isArray(l)) l.forEach((e, i) => isObj(e) && e.read !== undefined && !readOk(e.read) && errors.push(`${k}[${i}]: bad read`));
+  }
+  if (raw.marker_kinds !== undefined) {
+    if (!Array.isArray(raw.marker_kinds) || raw.marker_kinds.length > 64) errors.push("marker_kinds must be an array of at most 64");
+    else
+      raw.marker_kinds.forEach((k, i) => {
+        const str = (v: unknown) => v === undefined || (typeof v === "string" && !!v && v.length <= 64);
+        if (!isObj(k) || typeof k.id !== "string" || !/^[a-z0-9_]{1,16}$/.test(k.id) || !k.label || !str(k.label) || !str(k.one)) return void errors.push(`marker_kinds[${i}]: id and label required`);
+        if (k.icon !== undefined && !safeRel(k.icon)) errors.push(`marker_kinds[${i}]: bad icon`);
+        if (k.color !== undefined && (typeof k.color !== "string" || !/^#[0-9a-fA-F]{3,8}$/.test(k.color))) errors.push(`marker_kinds[${i}]: bad color`);
+        if (k.hidden !== undefined && typeof k.hidden !== "boolean") errors.push(`marker_kinds[${i}]: bad hidden`);
+        if (k.spoiler !== undefined && !["plain", "name", "kind", "hide"].includes(k.spoiler as string)) errors.push(`marker_kinds[${i}]: bad spoiler`);
+      });
   }
   if (raw.authoritative !== undefined && typeof raw.authoritative !== "boolean") errors.push("authoritative must be a boolean");
   if (raw.community !== undefined && typeof raw.community !== "boolean") errors.push("community must be a boolean");

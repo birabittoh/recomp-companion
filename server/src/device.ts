@@ -12,6 +12,7 @@ import { albumMissing, storeAlbumImage } from "./album.js";
 import { pendingFor, storeResponses } from "./live.js";
 import { type Entry, type Pack, VARIANT_RE } from "./packs.js";
 import { recordEvents, recordSnapshot } from "./history.js";
+import { readFlags, readMilestone, readValue } from "./derive.js";
 
 const PAIR_TTL_S = 600;
 const MAX_PENDING_PAIRS = 5000;
@@ -180,6 +181,11 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
     const added = markSeen(out, out.inventory, t);
     if (hadSeen) touched.items = added;
   }
+  if (v.blobs === null) delete out.blobs;
+  else if (v.blobs !== undefined) out.blobs = parseBlobs(v.blobs, cur.blobs, t);
+  // A full sync sent before a save is loaded has no blobs: the last ones stay.
+  else if (full && cur.blobs) out.blobs = cur.blobs;
+  derive(out, cur, t, pack, touched);
   if (v.album === null) delete out.album;
   else if (v.album !== undefined) out.album = { entries: parseAlbum(v.album), t };
   if (v.session === null) delete out.session;
@@ -194,6 +200,56 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
     };
   }
   return { doc: out, ignored, touched };
+}
+
+const BLOB_RE = /^[a-z0-9_-]{1,32}$/;
+export const MAX_BLOBS = { n: 8, bytes: 128 * 1024 };
+
+/** Named base64 documents, replaced one by one; null removes one. */
+function parseBlobs(v: unknown, cur: StateDoc["blobs"], t: number): StateDoc["blobs"] {
+  if (!isObj(v)) throw new HttpError(400, "bad_request");
+  const out = { ...cur };
+  for (const [name, d] of Object.entries(v)) {
+    if (!BLOB_RE.test(name)) throw new HttpError(400, "bad_id");
+    if (d === null) {
+      delete out[name];
+      continue;
+    }
+    if (typeof d !== "string" || d.length % 4 !== 0 || !B64_RE.test(d)) throw new HttpError(400, "bad_request");
+    const bytes = Buffer.from(d, "base64");
+    out[name] = { data: d, h: sha256Hex(bytes).slice(0, 16), size: bytes.length, t };
+  }
+  const all = Object.values(out);
+  if (all.length > MAX_BLOBS.n) throw new HttpError(413, "too_many");
+  if (all.reduce((n, b) => n + b.size, 0) > MAX_BLOBS.bytes) throw new HttpError(413, "too_large");
+  return out;
+}
+
+/**
+ * Milestones, stats and flags the pack reads out of the blobs (spec 4.4). Milestones are sticky
+ * across saves. What the first blobs of a device already hold is its baseline, not news.
+ */
+function derive(out: StateDoc, cur: StateDoc, t: number, pack: Pack | undefined, touched: Touched): void {
+  if (!pack || !out.blobs) return;
+  const bytes = Object.fromEntries(Object.entries(out.blobs).map(([k, b]) => [k, new Uint8Array(Buffer.from(b.data, "base64"))]));
+  const first = !cur.blobs || !Object.keys(cur.blobs).length;
+  for (const m of pack.milestones) {
+    const r = m.read && readMilestone(bytes, m);
+    if (!r) continue;
+    const was = cur.milestones?.[m.id];
+    const done = r.done || !!was?.done;
+    out.milestones[m.id] = { done, progress: Math.max(r.progress, was?.progress ?? 0), at: was?.done ? was.at : done && !first ? t : 0 };
+    if (done && !was?.done && !first) touched.milestones.push(m.id);
+  }
+  for (const s of pack.stats) {
+    const v = s.read && readValue(bytes, s.read);
+    if (v !== undefined) out.stats[s.id] = { v, t };
+  }
+  const bits = pack.flags_read && readFlags(bytes, pack.flags_read);
+  if (bits) {
+    out.flags = { first: pack.flags_read!.first, bits: Buffer.from(bits).toString("base64"), t };
+    if (cur.flags) touched.flags.push(...newFlags(watchedFlags(pack), cur.flags, out.flags));
+  }
 }
 
 /** Validates a location from a device; an empty map_id is a label-only location with no coordinates. */
@@ -465,7 +521,7 @@ export function registerDevice(app: Hono, c: Ctx): void {
 
   app.post("/api/v1/device/state", async (h) => {
     const d = authDevice(c, h, await readJson(h));
-    const { location, session, ...rest } = publicState(mergedState(c, d.user_id, d.game_id));
+    const { location, session, blobs: _b, ...rest } = publicState(mergedState(c, d.user_id, d.game_id));
     const strip = <T extends { updated_at: number }>(o: T | null) => (o ? (({ updated_at: _u, ...r }) => r)(o) : undefined);
     return h.json({ ok: true, state: { ...rest, ...(location && { location: strip(location) }), ...(session && { session: strip(session) }) } });
   });

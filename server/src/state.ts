@@ -20,6 +20,8 @@ export function flagReader(f: Pick<Flags, "first" | "bits">): (n: number) => boo
 export interface Inventory { items: Record<string, number>; worn: Record<string, string[]>; t: number }
 /** One picture of an in-game album with the numeric fields the game reports; the pack says what they mean. */
 export interface AlbumEntry { key: string; taken_at: number; fields: Record<string, number>; image?: string }
+/** An opaque document the game reports (a save image), base64; `h` is the start of its SHA-256. */
+export interface Blob { data: string; h: string; size: number; t: number }
 export interface Sess { playing: boolean; label?: string; variant?: string; t: number }
 
 /** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */
@@ -33,6 +35,7 @@ export interface StateDoc {
   session?: Sess;
   flags?: Flags;
   inventory?: Inventory;
+  blobs?: Record<string, Blob>;
   /** Replaced as a whole; the newest device wins. */
   album?: { entries: AlbumEntry[]; t: number };
   /** Every item id ever reported held or worn, with the first time seen. Never lowered. */
@@ -76,6 +79,10 @@ export function mergeStates(docs: StateDoc[]): StateDoc {
     if (d.location && (!out.location || d.location.t >= out.location.t)) out.location = { ...d.location };
     if (d.flags && (!out.flags || d.flags.t >= out.flags.t)) out.flags = { ...d.flags };
     if (d.inventory && (!out.inventory || d.inventory.t >= out.inventory.t)) out.inventory = { ...d.inventory };
+    for (const [name, b] of Object.entries(d.blobs ?? {})) {
+      const o = (out.blobs ??= {});
+      if (!o[name] || b.t >= o[name].t) o[name] = b;
+    }
     if (d.album && (!out.album || d.album.t >= out.album.t)) out.album = { ...d.album };
     for (const [id, at] of Object.entries(d.inventory_seen ?? {})) {
       const seen = (out.inventory_seen ??= {});
@@ -94,6 +101,8 @@ export interface PublicState {
   flags?: { first: number; bits: string };
   inventory?: { items: Record<string, number>; worn: Record<string, string[]> };
   album?: AlbumEntry[];
+  /** Fetched apart (`/games/:id/blobs/:name`), so a poll stays small. */
+  blobs?: Record<string, { hash: string; size: number; updated_at: number }>;
   inventory_seen?: Record<string, number>;
   session: { playing: boolean; label?: string; variant?: string; updated_at: number } | null;
 }
@@ -116,6 +125,7 @@ export function publicState(s: StateDoc): PublicState {
     ...(s.flags ? { flags: { first: s.flags.first, bits: s.flags.bits } } : {}),
     ...(s.inventory ? { inventory: { items: s.inventory.items, worn: s.inventory.worn } } : {}),
     ...(s.album ? { album: s.album.entries } : {}),
+    ...(s.blobs && Object.keys(s.blobs).length ? { blobs: Object.fromEntries(Object.entries(s.blobs).map(([k, b]) => [k, { hash: b.h, size: b.size, updated_at: b.t }])) } : {}),
     ...(s.inventory_seen ? { inventory_seen: s.inventory_seen } : {}),
   };
 }
