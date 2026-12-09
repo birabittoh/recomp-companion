@@ -17,8 +17,8 @@ export interface Read extends Field {
   /** Records to go through, `stride` bytes apart; without it the field is read once. */
   count?: number;
   stride?: number;
-  /** Where the blob itself keeps how many of the `count` records are in use. */
-  count_from?: Field;
+  /** Where the blob itself keeps how many of the `count` records are in use; several fields are added up. */
+  count_from?: Field | Field[];
   /** What to make of the records: how many are within min..max (default), the largest, or the sum. */
   agg?: "count" | "max" | "sum";
   min?: number;
@@ -58,8 +58,15 @@ export function readValue(blobs: Record<string, Uint8Array | undefined>, r: Read
     v = field(b, r, 0);
     if (v !== undefined && (r.min !== undefined || r.max !== undefined)) v = v >= (r.min ?? -Infinity) && v <= (r.max ?? Infinity) ? 1 : 0;
   } else {
-    const used = r.count_from ? field(b, r.count_from, 0) : r.count;
-    if (used === undefined) return undefined;
+    let used = r.count;
+    if (r.count_from) {
+      used = 0;
+      for (const f of [r.count_from].flat()) {
+        const n = field(b, f, 0);
+        if (n === undefined) return undefined;
+        used += n;
+      }
+    }
     v = 0;
     for (let i = 0; i < Math.min(used, r.count); i++) {
       const x = field(b, r, i * (r.stride ?? 1));
@@ -119,10 +126,12 @@ function fieldOk(f: unknown): boolean {
   return optInt(f.shift, 0, top) && optInt(f.bits, 1, top);
 }
 
+const countOk = (f: unknown): boolean => (Array.isArray(f) ? f.length > 0 && f.length <= 4 && f.every(fieldOk) : fieldOk(f));
+
 /** Checks a pack's `read`; nesting is one level deep. */
 export function readOk(r: unknown, nested = false): boolean {
   if (!isObj(r) || !fieldOk(r) || typeof r.blob !== "string" || !/^[a-z0-9_-]{1,32}$/.test(r.blob)) return false;
-  if (!optInt(r.count, 1, 65536) || !optInt(r.stride, 1, 65536) || (r.count_from !== undefined && !fieldOk(r.count_from))) return false;
+  if (!optInt(r.count, 1, 65536) || !optInt(r.stride, 1, 65536) || (r.count_from !== undefined && !countOk(r.count_from))) return false;
   if (r.agg !== undefined && !["count", "max", "sum"].includes(r.agg as string)) return false;
   if (!optNum(r.min) || !optNum(r.max) || !optNum(r.scale)) return false;
   return r.plus === undefined || (!nested && Array.isArray(r.plus) && r.plus.length <= 8 && r.plus.every((p) => readOk(p, true)));

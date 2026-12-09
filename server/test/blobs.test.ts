@@ -17,6 +17,8 @@ test("readValue: integers, fields, bit counts and records", () => {
   assert.equal(rd({ at: 4, type: "u16", count: 3, stride: 2, min: 3 }), 2);
   assert.equal(rd({ at: 4, type: "u16", count: 3, stride: 2, agg: "max" }), 9);
   assert.equal(rd({ at: 4, type: "u16", count: 3, stride: 2, agg: "sum", count_from: { at: 4 } }), 1);
+  assert.equal(rd({ at: 4, type: "u16", count: 3, stride: 2, agg: "sum", count_from: [{ at: 4 }, { at: 4 }] }), 1 + rd({ at: 6, type: "u16" })!);
+  assert.ok(readOk({ blob: "s", at: 0, count: 2, count_from: [{ at: 0 }, { at: 1 }] }) && !readOk({ blob: "s", at: 0, count: 2, count_from: [] }));
   assert.equal(rd({ at: 0, scale: 60, plus: [{ blob: "s", at: 4 }] }), 301);
   assert.equal(rd({ at: 0, min: 5, max: 5 }), 1);
   assert.equal(rd({ at: 9, type: "u16" }), undefined);

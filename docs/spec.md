@@ -646,7 +646,7 @@ A milestone or stat with a `read` takes its value from a blob, on the server:
   `shift` and `bits` cut a field out. `type: "bits"` counts the set bits of a run of
   `bits` bits from bit `shift`.
 * `min` / `max` alone turn the value into 1 (within) or 0.
-* `count` records `stride` bytes apart (`count_from`: a field holding how many are
+* `count` records `stride` bytes apart (`count_from`: a field, or a list of fields to add up, holding how many are
   used) are combined by `agg`: `count` those within `min` (default 1) to `max`, `max`
   or `sum`.
 * `scale` multiplies, `plus` adds up to 8 more reads.
