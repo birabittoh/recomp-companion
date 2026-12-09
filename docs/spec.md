@@ -663,7 +663,8 @@ colour image, drawn in white on `color`. `hidden` kinds start switched off. `spo
 says what is left with spoilers off: `plain` everything, `name` the title, `kind`
 (default) only the kind, `hide` nothing until the marker's flag is set.
 A marker may also have `links: [{ "page", "id", "title" }]`, chips in its card, and a
-map `"pixelated": true`, which enlarges low resolution art with hard edges.
+map `"pixelated": true`, which enlarges low resolution art with hard edges. A map's
+`aliases: ["20043"]` are other ids the game reports for the same map.
 
 ## 5. Screenshots: storage budget
 

@@ -10,6 +10,7 @@ import type { PackStrings } from "../packstrings";
 import { extension } from "../ext";
 import { useLocalBlobs, withLocal } from "../local";
 import { guestVariant, isGuest, setGuestVariant } from "../guest";
+import { resolveAliases } from "../mapalias";
 import { applyTheme } from "../theme";
 import type { Aggregate, GameData, Location, User } from "../types";
 import { applyVariant } from "../variant";
@@ -66,7 +67,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   }, [gameId, lang, stringsUrl, !!raw?.pack]);
   setPackStrings(strings);
   useEffect(() => () => setPackStrings(null), []);
-  const data = useMemo(() => (raw ? localizeGame(local ? withLocal(raw, local, spoilers) : raw, strings) : null), [raw, strings, local, spoilers]);
+  const data = useMemo(() => (raw ? localizeGame(resolveAliases(local ? withLocal(raw, local, spoilers) : raw), strings) : null), [raw, strings, local, spoilers]);
   const [at, setAt] = useState<number>(() => cacheGet<GameData>(key)?.at ?? 0);
   const [stale, setStale] = useState(false);
   const [missing, setMissing] = useState(false);

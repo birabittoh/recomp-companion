@@ -75,7 +75,13 @@ export function declutter(rects: (Rect | null)[], pad = 4): boolean[] {
 }
 
 /** The map under the overview point (x, y), if any. */
-export const mapAt = (maps: OverviewMap[], x: number, y: number) => maps.find((m) => x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h);
+/** The map at a point; where pictures overlap, the one whose centre is nearest. */
+export function mapAt(maps: OverviewMap[], x: number, y: number): OverviewMap | undefined {
+  const far = (m: OverviewMap) => ((x - m.x - m.w / 2) / m.w) ** 2 + ((y - m.y - m.h / 2) / m.h) ** 2;
+  let best: OverviewMap | undefined;
+  for (const m of maps) if (x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h && (!best || far(m) < far(best))) best = m;
+  return best;
+}
 
 /** Scale ceiling: past every map's handover scale, where zooming in opens the map instead. */
 export const overviewMax = (maps: OverviewMap[], content: Size, box: Size, full: (id: string) => Size | undefined) =>

@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import ext from "virtual:rcomp-ext";
-import type { CustomPage, GameData } from "./types";
+import type { CustomPage, GameData, GameMap } from "./types";
 
 /** What a page component of an extension gets. */
 export interface PageProps {
@@ -23,6 +23,8 @@ export interface Extension {
   subTitle?: (p: Omit<PageProps, "params" | "online" | "spoilers"> & { sub: string; spoilers: boolean }) => string | undefined;
   /** Shown under the tiles of the game's home (a guest's "open a save", a party summary). */
   home?: ComponentType<{ data: GameData; gameId: string; spoilers: boolean }>;
+  /** Shown under the open map (what can be met there, say). */
+  mapInfo?: ComponentType<{ data: GameData; gameId: string; map: GameMap; spoilers: boolean }>;
 }
 
 export const extension: Extension = ext;

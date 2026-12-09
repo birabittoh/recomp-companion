@@ -133,6 +133,8 @@ export interface GameMap {
   alt?: MapAlt;
   /** Low resolution art: enlarged with hard pixel edges. */
   pixelated?: boolean;
+  /** Other ids the game reports for this same map. */
+  aliases?: string[];
 }
 
 /** A kind of map marker the pack defines (spec 4). */

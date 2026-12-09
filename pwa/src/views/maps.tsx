@@ -8,6 +8,8 @@ import { linkHref } from "../pages";
 import { KindGlyph, kindInfo, kindStyle, useMarkerKinds } from "../markerkinds";
 import type { GameData, GameMap, Marker, Overview } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
+import { extension } from "../ext";
+import { findMap } from "../mapalias";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
 import { onControl, usePanZoom } from "../panzoom";
@@ -527,7 +529,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   const lastLoc = data.state.location ?? null;
   // The cached location outlives the game: only a live one draws a pin.
   const loc = online ? lastLoc : null;
-  const requested = params.get("map");
+  const asked = params.get("map");
+  const requested = findMap(maps, asked)?.id ?? asked;
   const [mapId, setMapId] = useState(() => requested ?? (lastLoc && maps.some((m) => m.id === lastLoc.map_id) ? lastLoc.map_id : maps[0]?.id));
   const [arrive, setArrive] = useState<string | null>(null);
   // Set once Find me jumps maps, so a ?focus= marker does not out-rank the player framing.
@@ -797,6 +800,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         <span data-progress><i class="ok" />{t("Done")}</span>
         <span data-progress><i />{t("To do")}</span>
       </div>
+      {extension.mapInfo && !ovOpen && <extension.mapInfo key={map.id} data={data} gameId={gameId} map={map} spoilers={spoilers} />}
     </div>
   );
 }
