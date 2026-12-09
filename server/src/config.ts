@@ -9,6 +9,8 @@ export interface Config {
   pwaDir: string;
   discordClientId: string;
   discordClientSecret: string;
+  /** Path of the OAuth redirect, for a host shared with something else. */
+  discordCallback: string;
   sessionSecret: string;
   devLogin: boolean;
   trustProxy: boolean;
@@ -78,6 +80,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pwaDir: env.RCOMP_PWA_DIR ? path.resolve(env.RCOMP_PWA_DIR) : "",
     discordClientId: env.RCOMP_DISCORD_CLIENT_ID ?? "",
     discordClientSecret: env.RCOMP_DISCORD_CLIENT_SECRET ?? "",
+    discordCallback: /^\/auth\/[a-z0-9/_-]+$/.test(env.RCOMP_DISCORD_CALLBACK ?? "") ? env.RCOMP_DISCORD_CALLBACK! : "/auth/discord/callback",
     sessionSecret: env.RCOMP_SESSION_SECRET ?? "",
     devLogin: flag(env.RCOMP_DEV_LOGIN),
     trustProxy: flag(env.RCOMP_TRUST_PROXY),

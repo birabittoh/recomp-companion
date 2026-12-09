@@ -19,7 +19,7 @@ keeps all state in the `/data` volume and has a `HEALTHCHECK` on `/healthz`.
 ## Discord application
 
 1. https://discord.com/developers/applications, New Application.
-2. OAuth2: add the redirect `<RCOMP_PUBLIC_URL>/auth/discord/callback`
+2. OAuth2: add the redirect `<RCOMP_PUBLIC_URL>/auth/discord/callback` (another path under `/auth/` with `RCOMP_DISCORD_CALLBACK`)
    (exactly, including scheme and no trailing slash).
 3. Copy the Client ID and Client Secret into `RCOMP_DISCORD_CLIENT_ID` and
    `RCOMP_DISCORD_CLIENT_SECRET`. Only the `identify` scope is used.

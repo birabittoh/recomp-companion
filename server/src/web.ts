@@ -30,7 +30,7 @@ function discordAvatar(id: string, hash: string | null | undefined): string {
 }
 
 export function registerWeb(app: Hono, c: Ctx): void {
-  const redirectUri = `${c.cfg.publicUrl}/auth/discord/callback`;
+  const redirectUri = `${c.cfg.publicUrl}${c.cfg.discordCallback}`;
   const discordOn = !!(c.cfg.discordClientId && c.cfg.discordClientSecret);
   const user = (h: Context) => requireUser(c, h);
 
@@ -55,7 +55,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.redirect(u.toString(), 302);
   });
 
-  app.get("/auth/discord/callback", async (h) => {
+  app.get(c.cfg.discordCallback, async (h) => {
     if (!discordOn) throw new HttpError(503, "discord_disabled");
     const state = await readTempCookie(c, h, "rcomp_state");
     const next = safeNext(await readTempCookie(c, h, "rcomp_next"));
