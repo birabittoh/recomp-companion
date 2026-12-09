@@ -52,7 +52,11 @@ export function WorldOverview(props: {
 
   const byId = useMemo(() => new Map(props.maps.map((m) => [m.id, m])), [props.maps]);
   const ovById = useMemo(() => new Map(ov.maps.map((m) => [m.id, m])), [ov]);
-  const labels = useMemo(() => groupLabels(ov.maps, (id) => byId.get(id)?.group), [ov, byId]);
+  const labels = useMemo(() => {
+    // One label over the whole world would say nothing.
+    const all = groupLabels(ov.maps, (id) => byId.get(id)?.group);
+    return all.length > 1 ? all : [];
+  }, [ov, byId]);
   const fullOf = (id: string): Size | undefined => {
     const g = byId.get(id);
     return g ? { w: g.width, h: g.height } : undefined;
@@ -198,6 +202,7 @@ export function WorldOverview(props: {
       ref={box}
       role="region"
       aria-label={t("World overview")}
+      style={ov.color ? { background: ov.color } : undefined}
       {...pz.handlers}
       onScroll={(e) => {
         // Focusing a thumbnail would scroll the clipped box to it: the view must not move.

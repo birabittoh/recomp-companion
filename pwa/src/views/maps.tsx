@@ -694,7 +694,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   };
   const ovSrcs = overviewSources(data.pack?.overview);
   const openOverview = ovSrcs.length
-    ? (view: View) => {
+    ? (view: View | null) => {
         if (ovBusy.current) return;
         ovBusy.current = true;
         Promise.all(ovSrcs.map((s) => loadOverview(gameId, s)))
@@ -702,12 +702,16 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
             const got = pickOverview(files, maps, map.id);
             if (got) {
               setFollow(false);
-              setOvOpen({ ov: got.all[got.at], all: got.all, from: { view, map: { w: map.width, h: map.height } } });
+              setOvOpen({ ov: got.all[got.at], all: got.all, from: view && { view, map: { w: map.width, h: map.height } } });
             }
           })
           .finally(() => (ovBusy.current = false));
       }
     : undefined;
+  // With no map asked for and no player to look for, the world is the place to start.
+  useEffect(() => {
+    if (!requested && !lastLoc && !params.get("focus")) openOverview?.(null);
+  }, []);
   const [startView, setStartView] = useState<{ id: string; view: View } | null>(null);
   useEffect(() => {
     if (startView && startView.id !== curId) setStartView(null);
@@ -731,7 +735,10 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
 
   return (
     <div>
-      {rows.length >= PICKER_MIN && <MapPicker maps={rows} current={map} hereId={hereRow} onPick={pick} />}
+      <div class="map-top">
+        {rows.length >= PICKER_MIN && <MapPicker maps={rows} current={map} hereId={hereRow} onPick={pick} />}
+        {openOverview && !ovOpen && <button class="chip" onClick={() => openOverview(null)}><Icon name="globe" /> {t("World")}</button>}
+      </div>
       {rows.length > 1 && rows.length < PICKER_MIN && (
         <div class="chips" role="tablist">
           {rows.map((m) => (

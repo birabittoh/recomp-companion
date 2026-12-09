@@ -7,6 +7,8 @@ export interface PublicBrand {
   font_family?: string;
   font_body_family?: string;
   community?: boolean;
+  /** Visitors start browsing without an account, with everything shown until they open a save. */
+  browse?: boolean;
 }
 
 declare const __BRAND__: PublicBrand | undefined;

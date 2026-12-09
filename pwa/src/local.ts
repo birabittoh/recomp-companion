@@ -23,6 +23,22 @@ export function localBlobs(gameId: string): Blobs | null {
   return mem.get(gameId) ?? null;
 }
 
+/** Whether a save of any game is open in this browser. */
+export function anyLocalBlobs(): boolean {
+  if ([...mem.values()].some(Boolean)) return true;
+  try {
+    return Object.keys(localStorage).some((k) => k.startsWith(KEY) && !mem.has(k.slice(KEY.length)));
+  } catch {
+    return false;
+  }
+}
+
+/** Calls back when a save is opened or closed. */
+export function onLocalBlobs(fn: () => void): () => void {
+  window.addEventListener(EVT, fn);
+  return () => window.removeEventListener(EVT, fn);
+}
+
 /** Opens blobs as a guest's own state; null closes them. */
 export function setLocalBlobs(gameId: string, blobs: Blobs | null): void {
   mem.set(gameId, blobs);
@@ -40,8 +56,7 @@ export function useLocalBlobs(gameId: string): Blobs | null {
   useEffect(() => {
     const on = () => set(localBlobs(gameId));
     on();
-    window.addEventListener(EVT, on);
-    return () => window.removeEventListener(EVT, on);
+    return onLocalBlobs(on);
   }, [gameId]);
   return b;
 }

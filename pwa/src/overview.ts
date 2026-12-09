@@ -28,11 +28,12 @@ export function parseOverview(j: unknown): Overview | null {
   );
   const title = typeof o.title === "string" ? o.title : undefined;
   const icon = typeof o.icon === "string" ? o.icon : undefined;
+  const color = typeof o.color === "string" && /^#[0-9a-f]{3,8}$/i.test(o.color) ? o.color : undefined;
   const markers = (Array.isArray(o.markers) ? o.markers : []).filter(
     (k): k is OverviewMarker => !!k && typeof k.kind === "string" && num(k.x) && num(k.y),
   );
   return maps.length
-    ? { ...(title ? { title } : {}), ...(icon ? { icon } : {}), width: o.width, height: o.height, maps, links, ...(markers.length ? { markers } : {}) }
+    ? { ...(title ? { title } : {}), ...(icon ? { icon } : {}), ...(color ? { color } : {}), width: o.width, height: o.height, maps, links, ...(markers.length ? { markers } : {}) }
     : null;
 }
 

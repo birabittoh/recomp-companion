@@ -6,6 +6,7 @@ import { t } from "./i18n";
 import { cacheClear, cacheGet, cacheSet } from "./cache";
 import { interceptLinks, navigate, useRoute } from "./router";
 import { guestOn, guestUser, isGuest, setGuestOn, setGuestSpoilers } from "./guest";
+import { onLocalBlobs } from "./local";
 import { applyTheme } from "./theme";
 import type { AppConfig, GameSummary, User } from "./types";
 import { Spinner } from "./ui";
@@ -68,6 +69,7 @@ function Shell() {
     );
   }, []);
   const guest = auth.status === "user" && isGuest(auth.user);
+  useEffect(() => (guest ? onLocalBlobs(() => setAuth({ status: "user", user: guestUser() })) : undefined), [guest]);
   const browse = () => {
     setGuestOn(true);
     setAuth({ status: "user", user: guestUser() });

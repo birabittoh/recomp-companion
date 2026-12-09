@@ -383,7 +383,8 @@ overview units. `x, y, w, h` is the pack relative `thumb` image's rectangle and 
 target; map pixel `(px, py)` sits at `(ox + k*px, oy + k*py)`, which places the player
 pin. A `link` is `edge` (maps touching: solid line) or anything else, drawn as a dashed
 door line with end dots. Optional `markers: [{ x, y, kind, title?, map?, flag?, dest? }]`
-(overview units) draw like map markers, filtered by the same kind chips; `flag` ticks a chest. Ids missing from the variant's `maps` are skipped, titles and
+(overview units) draw like map markers, filtered by the same kind chips; `flag` ticks a chest. An optional `color` fills what no map covers.
+Ids missing from the variant's `maps` are skipped, titles and
 region labels (the `group`s) come from `maps`.
 Members of one `alt` group may share a rectangle (each with its own `k`, `ox`, `oy`);
 only one is drawn: the player's, else the last one the viewer opened, else the

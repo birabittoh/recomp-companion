@@ -206,6 +206,8 @@ export interface Overview {
   title?: string;
   /** Switcher icon: "globe", else a map. */
   icon?: string;
+  /** Fills what no map covers (the sea). */
+  color?: string;
   width: number;
   height: number;
   maps: OverviewMap[];

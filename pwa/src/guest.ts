@@ -1,3 +1,5 @@
+import { brand } from "./brand";
+import { anyLocalBlobs } from "./local";
 import type { User } from "./types";
 
 // Browsing without an account: preferences live in this browser only.
@@ -31,10 +33,10 @@ const save = (patch: Prefs) => write((mem = { ...mem, ...patch }));
 export const GUEST_ID = "guest";
 export const isGuest = (u: User | null | undefined): boolean => u?.id === GUEST_ID;
 
-export const guestOn = (): boolean => !!mem.on;
+export const guestOn = (): boolean => mem.on ?? !!brand.browse;
 export const setGuestOn = (on: boolean): void => save({ on });
 
-export const guestUser = (): User => ({ id: GUEST_ID, name: "", settings: { spoilers: !!mem.spoilers } });
+export const guestUser = (): User => ({ id: GUEST_ID, name: "", settings: { spoilers: mem.spoilers ?? (!!brand.browse && !anyLocalBlobs()) } });
 export const setGuestSpoilers = (spoilers: boolean): void => save({ spoilers });
 
 /** The release a guest picked for a game; undefined lets the server use the pack's default. */

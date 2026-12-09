@@ -208,6 +208,7 @@ optional `icons/` directory.
 | `font_family` | headings (a pack `theme.font` wins inside a game) |
 | `font_body_family` | body text |
 | `font_css_url` | stylesheet that provides the fonts (the only optional external request) |
+| `browse` | `true` starts visitors in guest mode (no landing page), with spoilers shown until they open a save or choose |
 | `community` | `false` hides the "Share my stats anonymously" preference |
 | `corner_radius` | corner radius in px (default 14, 0 for square corners); a pack `theme.radius` wins inside a game |
 

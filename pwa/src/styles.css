@@ -226,6 +226,10 @@ a.equip-link { color: inherit; text-decoration: none; }
 .chip.kind svg { width: 16px; height: 16px; color: var(--kc); }
 .chip.kind[aria-pressed="false"] { opacity: 0.5; }
 .chip.kind[aria-pressed="true"] { background: var(--surface); color: var(--text); border-color: var(--kc); }
+.map-top { display: flex; align-items: center; gap: 8px; }
+.map-top > .picker { min-width: 0; }
+.map-top > .chip { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.map-top > .chip svg { width: 18px; height: 18px; }
 .picker { padding: 4px 0 8px; }
 .picker-btn { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
 .picker-btn svg { width: 18px; height: 18px; flex: none; }

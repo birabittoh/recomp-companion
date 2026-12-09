@@ -218,6 +218,7 @@ const ja: Record<string, string> = {
   "you have it": "獲得済み",
   "You": "あなた",
   "Zoom in": "拡大",
+  "World": "世界",
   "Zoom out": "縮小",
   "Back to {name}": "{name}に戻る",
   "World overview": "ワールド全体",
