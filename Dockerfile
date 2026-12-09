@@ -1,17 +1,24 @@
 # SRC lets a deployment repo build this from a submodule (e.g. ext/recomp-companion);
-# BRAND_DIR, relative to the context, holds a brand.json for a single-game build.
+# BRAND_DIR, relative to the context, holds a brand.json for a single-game build;
+# EXT_DIR a game's own pages (docs/pwa.md, "Extensions").
 ARG SRC=.
 ARG BRAND_DIR=${SRC}/pwa/brand.none
+ARG EXT_DIR=${SRC}/pwa/ext.none
 
 FROM node:24-alpine AS pwa
 ARG SRC
 ARG BRAND_DIR
+ARG EXT_DIR
 WORKDIR /pwa
 COPY ${SRC}/pwa/package*.json ./
 RUN npm ci
 COPY ${SRC}/pwa/ ./
 COPY ${BRAND_DIR}/ /brand/
-RUN if [ -f /brand/brand.json ]; then RCOMP_BRAND_DIR=/brand npm run build; else npm run build; fi
+COPY ${EXT_DIR}/ /ext/
+RUN if [ -f /ext/package-lock.json ]; then cd /ext && npm ci --omit=dev; fi
+RUN if [ -f /brand/brand.json ]; then export RCOMP_BRAND_DIR=/brand; fi; \
+    if [ -f /ext/index.ts ] || [ -f /ext/index.tsx ]; then export RCOMP_EXT_DIR=/ext; fi; \
+    npm run build
 
 FROM node:24-alpine AS server
 ARG SRC

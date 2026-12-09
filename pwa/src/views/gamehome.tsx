@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { pageById } from "../pages";
 import { pt } from "../packstrings";
 import type { GameData, Page } from "../types";
+import { extension } from "../ext";
 import { KebabMenu, PresencePill } from "../ui";
 
 const TILE_ICON: Record<string, Parameters<typeof Icon>[0]["name"]> = {
@@ -21,7 +22,7 @@ const TILE_ICON: Record<string, Parameters<typeof Icon>[0]["name"]> = {
   settings: "settings",
 };
 /** A page tile without a pack icon shows one for its type. */
-const PAGE_ICON: Record<Page["type"], Parameters<typeof Icon>[0]["name"]> = { roster: "star", album: "album", checklist: "list", items: "gem" };
+const PAGE_ICON: Record<Page["type"], Parameters<typeof Icon>[0]["name"]> = { roster: "star", album: "album", checklist: "list", items: "gem", custom: "grid" };
 
 function TileLink({ tile, gameId, frames, type }: { tile: Tile; gameId: string; frames?: { light?: string; dark?: string }; type?: Page["type"] }) {
   const frame = frames?.[tile.style];
@@ -44,6 +45,7 @@ export function GameHome(props: {
   gameId: string;
   data: GameData;
   showBack: boolean;
+  spoilers?: boolean;
   /** Set for a guest, who picks the release to browse. */
   onVariant?: (v: string) => void;
 }) {
@@ -97,6 +99,7 @@ export function GameHome(props: {
           <TileLink key={`${t.view}${i}`} tile={t} gameId={gameId} frames={home?.tile_frame} type={pageById(data, t.view)?.type} />
         ))}
       </nav>
+      {extension.home && <extension.home data={data} gameId={gameId} spoilers={!!props.spoilers} />}
     </div>
   );
 }

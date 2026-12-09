@@ -1,3 +1,4 @@
+import { extension } from "./ext";
 import { tileTitle } from "./packstrings";
 import type { GameData, Page, PageLink, RosterPage } from "./types";
 
@@ -24,6 +25,8 @@ export function pageHasContent(p: Page): boolean {
       return p.characters.length > 0 || !!p.request;
     case "album":
       return true;
+    case "custom":
+      return !!extension.pages?.[p.component];
   }
 }
 

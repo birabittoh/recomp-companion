@@ -7,6 +7,8 @@ import { t, useLang } from "../i18n";
 import { openLive } from "../livesock";
 import { cachedPackStrings, loadPackStrings, localizeGame, setPackStrings } from "../packstrings";
 import type { PackStrings } from "../packstrings";
+import { extension } from "../ext";
+import { useLocalBlobs, withLocal } from "../local";
 import { guestVariant, isGuest, setGuestVariant } from "../guest";
 import { applyTheme } from "../theme";
 import type { Aggregate, GameData, Location, User } from "../types";
@@ -48,7 +50,11 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
     setGuestVariant(gameId, v);
     setPick(v);
   };
-  const key = guest ? `browse:${gameId}:${pick ?? ""}:${spoilers ? "s" : "n"}` : `game:${gameId}:${spoilers ? "s" : "n"}`;
+  const blobs = useLocalBlobs(gameId);
+  const local = guest ? blobs : null;
+  // Secrets are redacted here once the opened blobs say which are done.
+  const askSpoilers = spoilers || !!local;
+  const key = guest ? `browse:${gameId}:${pick ?? ""}:${askSpoilers ? "s" : "n"}` : `game:${gameId}:${spoilers ? "s" : "n"}`;
   const lang = useLang();
   const [raw, setData] = useState<GameData | null>(() => cacheGet<GameData>(key)?.data ?? null);
   const [strings, setStrings] = useState<PackStrings | null>(() => cachedPackStrings(gameId, lang, raw?.pack ?? null));
@@ -60,7 +66,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   }, [gameId, lang, stringsUrl, !!raw?.pack]);
   setPackStrings(strings);
   useEffect(() => () => setPackStrings(null), []);
-  const data = useMemo(() => (raw ? localizeGame(raw, strings) : null), [raw, strings]);
+  const data = useMemo(() => (raw ? localizeGame(local ? withLocal(raw, local, spoilers) : raw, strings) : null), [raw, strings, local, spoilers]);
   const [at, setAt] = useState<number>(() => cacheGet<GameData>(key)?.at ?? 0);
   const [stale, setStale] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -88,7 +94,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
 
   const load = useCallback(async () => {
     try {
-      const d = applyVariant(guest ? await api.browseGame(gameId, pick, spoilers) : await api.game(gameId));
+      const d = applyVariant(guest ? await api.browseGame(gameId, pick, askSpoilers) : await api.game(gameId));
       // A socket sample at least as new as the polled one stays.
       const sock = sockLoc.current;
       if (sock && sock.gameId === gameId && (sock.loc.updated_at ?? 0) >= (d.state.location?.updated_at ?? 0)) d.state.location = sock.loc;
@@ -138,6 +144,9 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   const page = pageById(data, view);
   const base = `/games/${encodeURIComponent(gameId)}`;
   const character = page?.type === "roster" && sub ? page.characters.find((c) => c.id === sub) : undefined;
+  const custom = page?.type === "custom" ? page : undefined;
+  const Custom = custom && extension.pages?.[custom.component];
+  const subTitle = character ? pt(character.name) : custom && sub && data ? extension.subTitle?.({ data, gameId, page: custom, sub, spoilers }) : undefined;
   const title = pack?.title ?? data?.summary?.title ?? gameId;
 
   if (missing && !data && guest) {
@@ -171,7 +180,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
         {data ? (
           <>
             <div style={{ padding: "0 16px" }}>{banners}</div>
-            <GameHome gameId={gameId} data={data} showBack={showBack} onVariant={guest ? onVariant : undefined} />
+            <GameHome gameId={gameId} data={data} showBack={showBack} spoilers={spoilers} onVariant={guest ? onVariant : undefined} />
           </>
         ) : stale ? (
           <div class="empty">{t("Offline and nothing saved for this game yet.")}</div>
@@ -183,10 +192,10 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   }
 
   return (
-    <main class={`app${guest ? " guest" : ""}`}>
+    <main class={`app${guest && !local ? " guest" : ""}`}>
       <TopBar
-        title={character ? pt(character.name) : (routeTitle(view, data) ?? "")}
-        back={page?.type === "roster" && sub ? `${base}/${encodeURIComponent(page.id)}` : base}
+        title={subTitle ?? routeTitle(view, data) ?? ""}
+        back={page && (page.type === "roster" || custom) && sub ? `${base}/${encodeURIComponent(page.id)}` : base}
         user={user}
         onSpoilers={onSpoilers}
         sub={
@@ -213,6 +222,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
           {page?.type === "roster" &&
             (sub ? <RosterDetail data={data} gameId={gameId} page={page} id={sub} spoilers={spoilers} /> : <RosterView data={data} gameId={gameId} page={page} spoilers={spoilers} />)}
           {page?.type === "checklist" && <ChecklistView data={data} gameId={gameId} page={page} spoilers={spoilers} focus={params.get("focus")} />}
+          {custom && Custom && <Custom key={`${custom.id}/${sub ?? ""}`} data={data} gameId={gameId} page={custom} sub={sub} params={params} spoilers={spoilers} online={onlineRef.current} />}
           {page?.type === "album" && <AlbumView data={data} gameId={gameId} page={page} />}
           {page?.type === "items" && <ItemsView data={data} gameId={gameId} page={page} spoilers={spoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}
         </>

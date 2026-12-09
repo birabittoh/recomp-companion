@@ -460,3 +460,9 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .top .icon-btn[aria-pressed="false"] { color: var(--muted); }
 .eye-wrap { position: relative; flex: none; }
 .eye-hint { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; white-space: nowrap; padding: 6px 10px; font-size: 0.8rem; font-weight: 600; background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: 0 4px 14px rgb(0 0 0 / 0.35); pointer-events: none; }
+
+/* Marker kinds a pack defines: a single colour image drawn in the marker's colour. */
+.kind-img { display: inline-block; width: 16px; height: 16px; background: var(--kc, currentColor); mask: var(--img) center / contain no-repeat; -webkit-mask: var(--img) center / contain no-repeat; }
+.marker.k .kind-img { position: absolute; left: 7px; top: 7px; width: 14px; height: 14px; background: #fff; }
+.map-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 30vh; overflow-y: auto; }
+.pixelated { image-rendering: pixelated; }

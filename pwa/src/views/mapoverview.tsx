@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { packUrl } from "../api";
 import { Icon } from "../icons";
+import { KindGlyph, kindStyle } from "../markerkinds";
 import { t } from "../i18n";
 import { pt } from "../packstrings";
 import { pinAngle } from "../pin";
@@ -264,10 +265,9 @@ export function WorldOverview(props: {
         ))}
         {ov.markers?.filter((k) => !props.hidden?.includes(k.kind)).map((k) => {
           const opened = typeof k.flag === "number" ? props.flag?.(k.flag) : undefined;
-          const icon = k.kind === "chest" || k.kind === "passage" ? k.kind : "marker";
           return (
-            <span key={`${k.kind}:${k.x},${k.y}`} class={`marker k k-${icon === "marker" ? "other" : icon} ov-mk${opened ? " opened" : ""}`} style={{ left: `${k.x}px`, top: `${k.y}px` }} title={k.title ? pt(k.title) : undefined}>
-              <Icon name={icon} />
+            <span key={`${k.kind}:${k.x},${k.y}`} class={`marker k k-${k.kind === "chest" || k.kind === "passage" ? k.kind : "other"} ov-mk${opened ? " opened" : ""}`} style={{ left: `${k.x}px`, top: `${k.y}px`, ...kindStyle(k.kind) }} title={k.title ? pt(k.title) : undefined}>
+              <KindGlyph kind={k.kind} gameId={props.gameId} />
               {opened && <i class="tick"><Icon name="check" /></i>}
             </span>
           );

@@ -421,3 +421,34 @@ until held. A met character not with the player is greyed on all three. With
 spoilers on everyone counts as met. Character names stay English in the data and
 are translated with `pt()` where shown; the English name is the filter key.
 
+## Extensions
+
+What only one game needs (its own lists, calculators, models) is not part of this
+module. `RCOMP_EXT_DIR=/path/to/app` builds a folder of the game's companion repo
+in: its `index.ts` or `index.tsx` default exports an `Extension` (`src/ext.ts`).
+
+```tsx
+import type { Extension } from "rcomp/ext";
+import { Monsters } from "./monsters";
+
+export default { pages: { monsters: Monsters } } satisfies Extension;
+```
+
+* `pages` maps a `component` name to the component of every pack page
+  `{ "type": "custom", "component": "monsters", "data": {...} }` (spec 4.3). It
+  gets `PageProps`: the game data, the page, the URL segment after it (`sub`), the
+  query, the spoiler setting. Use `lazy` imports for heavy ones.
+* `subTitle` names a detail screen in the top bar; `home` is drawn under the tiles.
+* `rcomp/<file>` is this module's `src/<file>`: `useBlob` (`rcomp/blobs`) reads a
+  document the game reported, `pt` and `useLang` translate, `packUrl` finds pack
+  files, `rcomp/ui` has the shared parts.
+* The folder may have its own `package.json`; the Docker build installs it
+  (`EXT_DIR` build argument). `preact` always resolves to this module's copy.
+
+## A save without an account
+
+A guest can open blobs (4.4) in the browser: `setLocalBlobs(gameId, { save: bytes })`
+from `rcomp/local`. The pack's `read` rules run in the browser, so goals, stats,
+flags and every custom page work as for a paired game. The bytes stay in this
+browser's storage and are never uploaded. What file to take and how to check it is
+up to the extension.

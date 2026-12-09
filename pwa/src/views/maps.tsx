@@ -4,6 +4,8 @@ import { milestoneMarkers, milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
 import { t } from "../i18n";
 import { pt } from "../packstrings";
+import { linkHref } from "../pages";
+import { KindGlyph, kindInfo, kindStyle, useMarkerKinds } from "../markerkinds";
 import type { GameData, GameMap, Marker, Overview } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
@@ -35,6 +37,7 @@ interface Pt {
   linked?: boolean;
   /** Pack relative image of what it holds. */
   icon?: string;
+  links?: Marker["links"];
 }
 
 /** A live actor in map pixels. */
@@ -57,35 +60,23 @@ interface Pin {
 }
 
 const KIND_IDS = ["chest", "npc", "save", "shop", "interact", "passage", "enemy"];
-const kindNames = (k: string): { label: string; one: string } | undefined =>
-  ({
-    chest: { label: t("Chests"), one: t("Chest") },
-    npc: { label: t("NPCs"), one: t("NPC") },
-    save: { label: t("Save points"), one: t("Save point") },
-    shop: { label: t("Shops"), one: t("Shop") },
-    interact: { label: t("Interactables"), one: t("Interactable") },
-    passage: { label: t("Passages"), one: t("Passage") },
-    enemy: { label: t("Enemies"), one: t("Enemy") },
-  })[k];
-const kindInfo = (k: string) => {
-  const cap = k.charAt(0).toUpperCase() + k.slice(1);
-  const names = kindNames(k);
-  return { label: names?.label ?? pt(cap), one: names?.one ?? pt(cap), icon: names ? k : "marker" };
-};
 const kindClass = (k: string) => (KIND_IDS.includes(k) ? k : "other");
 
+// Kinds the pack starts hidden are stored as the viewer's choice once they touch any chip.
 const HIDDEN_KEY = "rcomp.map.hidden-kinds";
-const loadHidden = (): string[] => {
+const hiddenKey = (pack: GameData["pack"]) => (pack?.marker_kinds ? `${HIDDEN_KEY}:${pack.id}` : HIDDEN_KEY);
+const loadHidden = (pack: GameData["pack"]): string[] => {
+  const initial = (pack?.marker_kinds ?? []).filter((k) => k.hidden).map((k) => k.id);
   try {
-    const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+    const v = JSON.parse(localStorage.getItem(hiddenKey(pack)) ?? "null");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : initial;
   } catch {
-    return [];
+    return initial;
   }
 };
-const saveHidden = (v: string[]) => {
+const saveHidden = (v: string[], pack: GameData["pack"]) => {
   try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify(v));
+    localStorage.setItem(hiddenKey(pack), JSON.stringify(v));
   } catch {
     // storage can be blocked; the choice then lasts for the session only
   }
@@ -96,11 +87,15 @@ const PLAIN_KINDS = new Set(["passage", "save"]);
 
 // Names, dialogue, loot and encounters give the story away; the kind says what the marker is.
 function redact(p: Pt): Pt {
+  const rule = p.kind ? kindInfo(p.kind).spoiler : undefined;
+  // What the player has already opened or done is no spoiler.
+  if (rule === "plain" || (rule && p.opened)) return p;
+  if (rule === "name") return { ...p, detail: undefined, links: undefined, icon: undefined };
   if (!p.kind) return p.focusId ? { ...p, title: t("Milestone"), detail: undefined } : p;
   if (PLAIN_KINDS.has(p.kind)) return p;
   // NPC names always show; their detail is what they give.
   if (p.kind === "npc") return { ...p, detail: undefined };
-  return { ...p, title: kindInfo(p.kind).one, detail: undefined, icon: undefined };
+  return { ...p, title: kindInfo(p.kind).one, detail: undefined, icon: undefined, links: undefined };
 }
 
 // One fetch per file for the life of the page; failures are not cached so a retry works.
@@ -138,6 +133,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
       ...(Array.isArray(m.flags) && m.flags.length ? { opened: allSet(m.flags, flag) } : {}),
       ...(m.focus ? { focusId: m.focus, linked: true } : {}),
       ...(m.icon ? { icon: m.icon } : {}),
+      ...(m.links?.length ? { links: m.links } : {}),
       ...(typeof m.object_id === "number" ? { objectId: m.object_id } : {}),
     }));
 }
@@ -348,19 +344,19 @@ function MapCanvas(props: {
           visibility: "hidden",
         }}
       >
-        <img src={props.src} width={map.width} height={map.height} alt={map.title ?? map.id} draggable={false} />
+        <img class={map.pixelated ? "pixelated" : undefined} src={props.src} width={map.width} height={map.height} alt={map.title ?? map.id} draggable={false} />
         {points.map((p) => (
           <button
             key={p.key}
             class={`marker${p.kind ? ` k k-${kindClass(p.kind)}` : ""}${p.done ? " done" : ""}${p.opened ? " opened" : ""}${sel?.key === p.key ? " sel" : ""}`}
-            style={{ left: `${p.x}px`, top: `${p.y}px` }}
+            style={{ left: `${p.x}px`, top: `${p.y}px`, ...(p.kind ? kindStyle(p.kind) : {}) }}
             aria-label={p.title}
             onClick={(e) => {
               e.stopPropagation();
               if (!gesture.current.moved) setSel(p);
             }}
           >
-            {p.kind && <Icon name={kindInfo(p.kind).icon} />}
+            {p.kind && <KindGlyph kind={p.kind} gameId={props.gameId} />}
             {p.opened && <i class="tick"><Icon name="check" /></i>}
           </button>
         ))}
@@ -432,6 +428,11 @@ function MapCanvas(props: {
           </b>
           {sel.kind && <div class="muted small">{kindInfo(sel.kind).one}</div>}
           {cur.detail && <div class="detail">{cur.detail}</div>}
+          {!!cur.links?.length && (
+            <div class="map-links">
+              {cur.links.map((l) => <a key={`${l.page}:${l.id}`} class="chip" href={linkHref(props.gameId, l)}>{pt(l.title)}</a>)}
+            </div>
+          )}
           {cur.opened !== undefined && (
             <div class="muted small" data-progress>
               {cur.linked
@@ -532,7 +533,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   // Set once Find me jumps maps, so a ?focus= marker does not out-rank the player framing.
   const [dropFocus, setDropFocus] = useState(false);
   const [follow, setFollow] = useState(() => params.get("locate") === "1");
-  const [hidden, setHidden] = useState<string[]>(loadHidden);
+  useMarkerKinds(data.pack);
+  const [hidden, setHidden] = useState<string[]>(() => loadHidden(data.pack));
   const [fetched, setFetched] = useState<{ id: string; list: Marker[] }>({ id: "", list: [] });
   // The world overview replaces the map while open; `from` is how the map looked when it left.
   const [ovOpen, setOvOpen] = useState<{ ov: Overview; all: Overview[]; from: OverviewEntry | null } | null>(null);
@@ -587,7 +589,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           out.push({ key: `ms:${m.id}:${n}`, x: k.x, y: k.y, title: milestoneTitle(m), detail: pt(k.detail), done: m.done, focusId: m.id });
       });
     }
-    return spoilers ? out : out.map(redact);
+    return spoilers ? out : out.filter((p) => !p.kind || kindInfo(p.kind).spoiler !== "hide" || p.opened).map(redact);
   }, [map, data.catalogue, data.state.milestones, fetched, flag, liveHere, spoilers]);
 
   const tf = map?.transform;
@@ -647,7 +649,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   const toggle = (k: string) => {
     const next = hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k];
     setHidden(next);
-    saveHidden(next);
+    saveHidden(next, data.pack);
   };
 
   if (!map) return <div class="empty">{t("This game has no maps.")}</div>;
@@ -739,8 +741,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       {chipKinds.length > 0 && (
         <div class="chips kinds">
           {chipKinds.map(([k, n]) => (
-            <button class={`chip kind k-${kindClass(k)}`} key={k} aria-pressed={!hidden.includes(k)} onClick={() => toggle(k)}>
-              <Icon name={kindInfo(k).icon} />
+            <button class={`chip kind k-${kindClass(k)}`} style={kindStyle(k)} key={k} aria-pressed={!hidden.includes(k)} onClick={() => toggle(k)}>
+              <KindGlyph kind={k} gameId={gameId} />
               {kindInfo(k).label} {n.flagged && n.flagged === n.n ? `${n.opened}/${n.flagged}` : n.n}
             </button>
           ))}

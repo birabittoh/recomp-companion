@@ -1,3 +1,5 @@
+import type { FlagRead, Read } from "./derive";
+
 export type Unit = "count" | "seconds" | "currency" | "percent" | "distance" | "raw";
 
 export interface User {
@@ -48,6 +50,8 @@ export interface Marker {
   focus?: string;
   /** Pack relative image of what the marker holds (a chest's item), shown in its card. */
   icon?: string;
+  /** Page entries the card links to (what lives here, what a chest holds). */
+  links?: (PageLink & { title: string })[];
   /** Enemy markers: the game's object id, matches a live actor id. */
   object_id?: number;
   /** Shown only for these game variants. */
@@ -68,6 +72,8 @@ export interface Milestone {
   /** More places, each shown only for its variants (a piece that lives elsewhere per release). */
   markers?: Marker[];
   variants?: string[];
+  /** Where a blob holds its value (spec 4.4). */
+  read?: Read;
 }
 
 export interface Stat {
@@ -92,6 +98,7 @@ export interface Stat {
   /** Shows the running total under the day's change. */
   daily_total?: boolean;
   variants?: string[];
+  read?: Read;
 }
 
 export type StatValue = number | Record<string, number>;
@@ -124,6 +131,23 @@ export interface GameMap {
   transform?: MapTransform;
   /** Marks this map as one version of a place that other maps share (day and night). */
   alt?: MapAlt;
+  /** Low resolution art: enlarged with hard pixel edges. */
+  pixelated?: boolean;
+}
+
+/** A kind of map marker the pack defines (spec 4). */
+export interface MarkerKind {
+  id: string;
+  label: string;
+  /** Singular, for a marker's card; `label` otherwise. */
+  one?: string;
+  /** Pack relative single colour image, drawn in the marker's colour. */
+  icon?: string;
+  color?: string;
+  /** Off until the viewer turns it on. */
+  hidden?: boolean;
+  /** With spoilers off: plain shows all, name hides the detail, kind (default) the title too, hide the marker unless it is done. */
+  spoiler?: "plain" | "name" | "kind" | "hide";
 }
 
 /** Alternate of a place: maps with the same `group` are one place, switched by `label`. */
@@ -385,7 +409,14 @@ export interface AlbumPage extends PageBase {
   image?: { effects?: AlbumEffect[]; transition_s?: number; save_when?: Cond; pending_label?: string };
 }
 
-export type Page = ChecklistPage | ItemsPage | RosterPage | AlbumPage;
+/** Drawn by a component of the extension (ext.ts); `data` is the extension's own. */
+export interface CustomPage extends PageBase {
+  type: "custom";
+  component: string;
+  data?: Record<string, unknown>;
+}
+
+export type Page = ChecklistPage | ItemsPage | RosterPage | AlbumPage | CustomPage;
 
 /** One picture of the game's album: numeric fields the pack's album page labels. */
 export interface AlbumEntry {
@@ -419,6 +450,8 @@ export interface Pack {
   play_time_stat?: string;
   /** Language to the versioned URL of the pack's translations (spec 4.2). */
   strings?: Record<string, string>;
+  marker_kinds?: MarkerKind[];
+  flags_read?: FlagRead;
   /** False: the game shows no community numbers. */
   community?: boolean;
   /** Releases a guest can pick from, default first (guest replies only). */
@@ -463,6 +496,14 @@ export interface Location {
   updated_at?: number;
 }
 
+/** A document the game reported; the bytes are fetched apart (blobs.ts) unless they are local. */
+export interface BlobInfo {
+  hash: string;
+  size: number;
+  updated_at: number;
+  bytes?: Uint8Array;
+}
+
 export interface GameState {
   milestones?: Record<string, { done?: boolean; progress?: number; at?: number }>;
   stats?: Record<string, StatValue>;
@@ -476,6 +517,7 @@ export interface GameState {
   inventory_seen?: Record<string, number>;
   /** The in-game photo album in display order; absent when the game reports none. */
   album?: AlbumEntry[];
+  blobs?: Record<string, BlobInfo>;
 }
 
 /** What the loaded save holds: loose item counts and what each holder wears. */
@@ -519,6 +561,8 @@ export interface GameData {
   variant?: string | null;
   /** Browsed without an account: the pack alone, no progress. */
   guest?: boolean;
+  /** A guest with blobs opened in this browser: progress without an account. */
+  local?: boolean;
 }
 
 export interface Device {

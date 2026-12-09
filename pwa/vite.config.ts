@@ -2,6 +2,7 @@
 import { defineConfig, loadEnv } from "vite";
 import preact from "@preact/preset-vite";
 import { brandPlugin } from "./tooling/brand.ts";
+import { extPlugin } from "./tooling/ext.ts";
 import { mockPlugin } from "./mock/plugin.ts";
 
 export default defineConfig(({ mode }) => {
@@ -12,7 +13,7 @@ export default defineConfig(({ mode }) => {
     ? undefined
     : Object.fromEntries(["/api", "/auth", "/packs"].map((p) => [p, { target, changeOrigin: false, ws: p === "/api" }]));
   return {
-    plugins: [preact(), brandPlugin(env.RCOMP_BRAND_DIR), ...(mock ? [mockPlugin()] : [])],
+    plugins: [preact(), brandPlugin(env.RCOMP_BRAND_DIR), extPlugin(env.RCOMP_EXT_DIR), ...(mock ? [mockPlugin()] : [])],
     server: { host: true, proxy },
     build: { target: "es2022", sourcemap: false },
     test: {

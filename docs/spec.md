@@ -619,6 +619,52 @@ about who is with the player now.
 * `save_when` holds back the save button until it holds; `pending_label`
   replaces "No picture yet" while the game has not uploaded the picture.
 
+**`custom`**: `{ "id", "type": "custom", "component": "monsters", "data": {...} }`,
+drawn by a component of the app's extension (docs/pwa.md, "Extensions"). The server
+only checks `component` (`[a-z0-9_-]`, 1 to 32 chars) and passes `data` on. An app
+built without that component does not list the page.
+
+### 4.4 Blobs and reads
+
+A game whose save or memory already holds everything can report it as it is:
+`state.blobs: { "save": "<base64>" }` in a sync. At most 8 blobs, 128 KiB together
+(413), names `[a-z0-9_-]{1,32}`. Each is replaced on its own, `null` removes it, the
+newest device wins, and a full sync without `blobs` keeps the last ones (no save is
+loaded yet). Replies carry `state.blobs.<name>: {hash, size, updated_at}`; the bytes
+are at `GET /api/v1/games/:game_id/blobs/:name?v=<hash>`.
+
+A milestone or stat with a `read` takes its value from a blob, on the server:
+
+```json
+{ "id": "monsters", "title": "...", "total": 307, "read": { "blob": "save", "at": 16044, "type": "u32", "bits": 9 } }
+{ "id": "play_time", "unit": "seconds", "read": { "blob": "save", "at": 16024, "type": "u16", "scale": 3600,
+  "plus": [ { "blob": "save", "at": 16026, "scale": 60 } ] } }
+```
+
+* `at` is a byte offset; `type` `u8` (default), `u16`, `u32` (little endian), then
+  `shift` and `bits` cut a field out. `type: "bits"` counts the set bits of a run of
+  `bits` bits from bit `shift`.
+* `min` / `max` alone turn the value into 1 (within) or 0.
+* `count` records `stride` bytes apart (`count_from`: a field holding how many are
+  used) are combined by `agg`: `count` those within `min` (default 1) to `max`, `max`
+  or `sum`.
+* `scale` multiplies, `plus` adds up to 8 more reads.
+* A milestone is done once the value reaches `total` (1 without one) and stays done.
+  What the first blob of a device already holds is a baseline: no timeline events.
+* `flags_read: { "blob", "at", "bytes", "first" }` (pack level) takes `state.flags`
+  out of a blob.
+
+### 4.5 Marker kinds
+
+`marker_kinds: [{ "id": "gather", "label": "Gathering spots", "one": "Gathering spot",
+"icon": "assets/leaf.svg", "color": "#3c8d40", "hidden": true, "spoiler": "name" }]`
+(at most 64) adds kinds to the map or restyles the built-in ones. `icon` is a single
+colour image, drawn in white on `color`. `hidden` kinds start switched off. `spoiler`
+says what is left with spoilers off: `plain` everything, `name` the title, `kind`
+(default) only the kind, `hide` nothing until the marker's flag is set.
+A marker may also have `links: [{ "page", "id", "title" }]`, chips in its card, and a
+map `"pixelated": true`, which enlarges low resolution art with hard edges.
+
 ## 5. Screenshots: storage budget
 
 Client side (defaults, overridable, and the server's `/sync` reply may lower

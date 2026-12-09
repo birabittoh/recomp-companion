@@ -46,10 +46,13 @@ export function tileHref(gameId: string, t: HomeTile): string {
   return t.view === "goals" && t.params?.category ? `${base}?category=${encodeURIComponent(t.params.category)}` : base;
 }
 
+const LOCAL_VIEWS = ["overview", "stats"];
+
 /** Whether a route can show anything for this game: a built-in view with data, or a page with content. */
 export function viewAvailable(view: string, data: GameData): boolean {
   if (view === "settings") return true;
-  if (data.guest && GUEST_HIDDEN_VIEWS.includes(view)) return false;
+  // A save opened in the browser has progress and numbers, but no history or pictures.
+  if (data.guest && GUEST_HIDDEN_VIEWS.includes(view) && !(data.local && LOCAL_VIEWS.includes(view))) return false;
   if (view === "map") return (data.pack?.maps?.length ?? 0) > 0;
   if (view === "community") return data.pack?.community !== false;
   if (BUILTIN_VIEWS.includes(view)) return true;

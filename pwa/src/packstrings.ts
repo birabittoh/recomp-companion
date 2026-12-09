@@ -129,6 +129,8 @@ function localizePage(p: Page, s: PackStrings): Page {
         })),
         image: p.image && { ...p.image, pending_label: pt(p.image.pending_label, s) },
       };
+    case "custom":
+      return { ...p, ...base };
   }
 }
 
@@ -170,6 +172,7 @@ export function localizeGame(data: GameData, s: PackStrings | null): GameData {
     pages: data.pack.pages?.map((p) => localizePage(p, s)),
     screenshot_variants: data.pack.screenshot_variants,
     labels: labelTables(data.pack.labels, s),
+    marker_kinds: data.pack.marker_kinds?.map((k) => ({ ...k, label: pt(k.label, s), one: pt(k.one, s) })),
   };
   return { ...data, catalogue, pack };
 }
