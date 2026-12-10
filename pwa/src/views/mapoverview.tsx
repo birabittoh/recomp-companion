@@ -25,6 +25,8 @@ export function WorldOverview(props: {
   /** The variant filtered pack maps; titles and groups arrive translated. */
   maps: GameMap[];
   currentId: string;
+  /** The map this overview stands for: a player on it gets a pin too. */
+  world?: GameMap;
   /** Live location only; null hides the pin. */
   loc: Location | null;
   from: OverviewEntry | null;
@@ -184,16 +186,18 @@ export function WorldOverview(props: {
   });
   const zoomBy = (f: number) => pz.zoomBy(f, size.w / 2, size.h / 2);
 
-  // Only the map the player is on can carry the pin.
+  // Only the map the player is on can carry the pin, or the world itself.
   const here = props.loc ? ovById.get(props.loc.map_id) : undefined;
   const pin = useMemo(() => {
     const l = props.loc;
-    const m = here && l ? byId.get(here.id) : undefined;
-    if (!l || !here || !m) return null;
+    const onWorld = !!l && !here && props.world?.id === l.map_id;
+    const m = onWorld ? props.world : here && byId.get(here.id);
+    const place = onWorld ? props.world?.world : here;
+    if (!l || !place || !m) return null;
     const tf = m.transform;
-    const p = toOverview(here, tf ? tf.sx * l.x + tf.ox : l.x, tf ? tf.sz * l.y + tf.oz : l.y);
+    const p = toOverview(place, tf ? tf.sx * l.x + tf.ox : l.x, tf ? tf.sz * l.y + tf.oz : l.y);
     return { ...p, angle: typeof l.heading === "number" && Number.isFinite(l.heading) ? pinAngle(l.heading, tf) : null };
-  }, [props.loc, here, byId]);
+  }, [props.loc, here, byId, props.world]);
 
   const cur = byId.get(props.currentId);
   return (

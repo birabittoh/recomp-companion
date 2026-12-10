@@ -54,7 +54,7 @@ export interface Marker {
   /** Pack relative image of what the marker holds (a chest's item), shown in its card. */
   icon?: string;
   /** Page entries the card links to (what lives here, what a chest holds). */
-  links?: (PageLink & { title: string })[];
+  links?: (PageLink & { title: string; icon?: string })[];
   /** Enemy markers: the game's object id, matches a live actor id. */
   object_id?: number;
   /** Shown only for these game variants. */
@@ -142,6 +142,8 @@ export interface GameMap {
   aliases?: string[];
   /** The map this one is inside of: zooming out goes there instead of to the world. */
   parent?: string;
+  /** This map is the whole world: the first overview opens instead. Its pixel (px, py) is at overview (ox + k*px, oy + k*py). */
+  world?: { k: number; ox: number; oy: number };
 }
 
 /** A kind of map marker the pack defines (spec 4). */

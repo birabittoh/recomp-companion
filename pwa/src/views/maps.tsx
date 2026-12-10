@@ -455,7 +455,12 @@ function MapCanvas(props: {
           {cur.detail && <div class="detail">{cur.detail}</div>}
           {!!cur.links?.length && (
             <div class="map-links">
-              {cur.links.map((l) => <a key={`${l.page}:${l.id}`} class="chip" href={linkHref(props.gameId, l)}>{pt(l.title)}</a>)}
+              {cur.links.map((l) => (
+                <a key={`${l.page}:${l.id}`} class="chip" href={linkHref(props.gameId, l)}>
+                  {l.icon && <img class="item-icon" src={packUrl(props.gameId, l.icon)} alt="" width={24} height={24} loading="lazy" />}
+                  {pt(l.title)}
+                </a>
+              ))}
             </div>
           )}
           {cur.opened !== undefined && (
@@ -547,13 +552,17 @@ function MapPicker(props: { maps: GameMap[]; current: GameMap; hereId: string | 
 }
 
 export function MapsTab({ data, gameId, params, spoilers, online }: { data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; online: boolean }) {
-  const maps = data.pack?.maps ?? [];
+  const ovSrcs = overviewSources(data.pack?.overview);
+  // The map the overview stands for: never shown itself.
+  const world = ovSrcs.length ? data.pack?.maps?.find((m) => m.world) : undefined;
+  const maps = useMemo(() => (data.pack?.maps ?? []).filter((m) => m !== world), [data.pack?.maps, world]);
   const variant = effectiveVariant(data);
   const lastLoc = data.state.location ?? null;
   // The cached location outlives the game: only a live one draws a pin.
   const loc = online ? lastLoc : null;
   const asked = params.get("map");
-  const requested = findMap(maps, asked)?.id ?? asked;
+  const askedWorld = !!world && findMap(data.pack?.maps, asked) === world;
+  const requested = askedWorld ? null : (findMap(maps, asked)?.id ?? asked);
   const [mapId, setMapId] = useState(() => requested ?? (lastLoc && maps.some((m) => m.id === lastLoc.map_id) ? lastLoc.map_id : maps[0]?.id));
   const [arrive, setArrive] = useState<string | null>(null);
   // Set once Find me jumps maps, so a ?focus= marker does not out-rank the player framing.
@@ -594,10 +603,14 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
     const prev = hereRef.current;
     const now = loc?.map_id;
     hereRef.current = now;
-    if (!prev || !now || prev === now || !maps.some((m) => m.id === now)) return;
+    const toWorld = !!now && now === world?.id;
+    if (!prev || !now || prev === now || (!toWorld && !maps.some((m) => m.id === now))) return;
+    // Watching them cross the world: land with them.
+    if (ovOpen && prev === world?.id) return pick(now);
     // Alternates of one place count as the same map.
     const here = maps.find((m) => m.id === curId);
     if (curId === prev || sameAltGroup(here, maps.find((m) => m.id === prev)) || follow) {
+      if (toWorld) return openOverview?.(null);
       setArrive(null);
       setMapId(now);
     }
@@ -710,11 +723,12 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           label: pt(loc.label),
         }
       : null;
-  const unmapped = loc && !maps.some((m) => m.id === loc.map_id) ? loc : null;
+  const onWorld = !!loc && loc.map_id === world?.id;
+  const unmapped = loc && !onWorld && !maps.some((m) => m.id === loc.map_id) ? loc : null;
 
   // Opens the player's map already following; MapCanvas remounts per map and centres on the pin at mount.
   const findElsewhere =
-    loc && !pin && maps.some((m) => m.id === loc.map_id)
+    onWorld ? () => openOverview?.(null) : loc && !pin && maps.some((m) => m.id === loc.map_id)
       ? () => {
           setArrive(null);
           setDropFocus(true);
@@ -724,6 +738,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       : null;
 
   const go = async (id: string) => {
+    if (id === world?.id) return openOverview?.(null);
     const dest = maps.find((m) => m.id === id);
     if (!dest) return;
     // Load first so the way back can be framed on arrival.
@@ -733,7 +748,6 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
     setFollow(false);
     setMapId(id);
   };
-  const ovSrcs = overviewSources(data.pack?.overview);
   const openOverview = ovSrcs.length
     ? (view: View | null) => {
         if (ovBusy.current) return;
@@ -754,7 +768,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   useEffect(() => {
     const first = !entered.current;
     entered.current = true;
-    if (!requested && (params.get("world") || (first && !lastLoc && !params.get("focus")))) openOverview?.(null);
+    const nowhere = !lastLoc || lastLoc.map_id === world?.id;
+    if (!requested && (askedWorld || params.get("world") || (first && nowhere && !params.get("focus")))) openOverview?.(null);
   }, [params]);
   const [startView, setStartView] = useState<{ id: string; view: View } | null>(null);
   useEffect(() => {
@@ -773,6 +788,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
     setFollow(false);
     setMapId(id);
   };
+
+  const info = ovOpen ? world : map;
 
   // One row per alt group: the open member, else the player's, else the last chosen, else the first.
   const rows = collapseAlts(maps, [map.id, loc?.map_id]);
@@ -811,6 +828,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           ov={ovOpen.ov}
           maps={maps}
           currentId={map.id}
+          world={ovOpen.ov === ovOpen.all[0] ? world : undefined}
           loc={loc}
           key={ovOpen.all.indexOf(ovOpen.ov)}
           from={ovOpen.from}
@@ -836,7 +854,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         onFollow={setFollow}
         onFindElsewhere={findElsewhere}
         destTitle={(id) => {
-          const m = maps.find((x) => x.id === id);
+          const m = id === world?.id ? world : maps.find((x) => x.id === id);
           return m ? (m.title ?? m.id) : null;
         }}
         onGo={go}
@@ -852,7 +870,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         <span data-progress><i class="ok" />{t("Done")}</span>
         <span data-progress><i />{t("To do")}</span>
       </div>
-      {extension.mapInfo && !ovOpen && <extension.mapInfo key={map.id} data={data} gameId={gameId} map={map} spoilers={spoilers} />}
+      {extension.mapInfo && info && <extension.mapInfo key={info.id} data={data} gameId={gameId} map={info} spoilers={spoilers} />}
     </div>
   );
 }

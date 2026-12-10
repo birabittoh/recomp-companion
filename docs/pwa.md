@@ -55,8 +55,8 @@ login `?name=empty`) to see the "not enough players" state. State is in memory a
 ## Offline
 
 A service worker (`tooling/sw.js`, generated into `dist/sw.js`) precaches the
-shell and serves it when the network fails. `/packs/*` is stale while
-revalidate. `/api/*`, `/auth/*` and all cross-origin requests (Discord avatars,
+shell and serves it when the network fails. `/packs/*` pictures are
+stale while revalidate, its JSON comes from the network, or the stored copy offline. `/api/*`, `/auth/*` and all cross-origin requests (Discord avatars,
 presigned screenshot URLs) are never handled by the worker, so screenshots are
 never stored past what the server's own HTTP caching allows. The last fetched
 game data lives in `localStorage` (`src/cache.ts`); when a refresh fails the

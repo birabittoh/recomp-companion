@@ -39,13 +39,15 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(
       caches.open(PACKS).then((c) =>
         c.match(req).then((hit) => {
-          const net = fetch(req)
+          // Past the HTTP cache, or an updated pack would stay hidden for as long as that lasts.
+          const net = fetch(req, { cache: "no-cache" })
             .then((res) => {
               if (res.ok) c.put(req, res.clone());
               return res;
             })
             .catch(() => hit || Response.error());
-          return hit || net;
+          // Data must match the app: the stored copy is for offline. Pictures show it, then refresh.
+          return url.pathname.endsWith(".json") ? net : hit || net;
         }),
       ),
     );

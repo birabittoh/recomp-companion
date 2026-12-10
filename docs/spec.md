@@ -670,10 +670,13 @@ A milestone or stat with a `read` takes its value from a blob, on the server:
 colour image, drawn in white on `color`. `hidden` kinds start switched off. `spoiler`
 says what is left with spoilers off: `plain` everything, `name` the title, `kind`
 (default) only the kind, `hide` nothing until the marker's flag is set.
-A marker may also have `links: [{ "page", "id", "title" }]`, chips in its card, and a
+A marker may also have `links: [{ "page", "id", "title", "icon"? }]`, chips in its card (`icon` a pack relative image), and a
 map `"pixelated": true`, which enlarges low resolution art with hard edges. A map's
 `aliases: ["20043"]` are other ids the game reports for the same map. A map's
 `parent: "100"` is the map it is inside of: zooming out goes there, not to the overview.
+A map's `world: { "k", "ox", "oy" }` says it is the whole world (a game's sailing map): the
+PWA opens the first overview instead, leaves it out of the picker, and draws a player on it
+at `(ox + k*px, oy + k*py)`. It is ignored in a pack with no overview.
 A marker's `read` and `total` work as a milestone's (§4.4), evaluated in the PWA: it is
 done once they, or its flags, say so.
 

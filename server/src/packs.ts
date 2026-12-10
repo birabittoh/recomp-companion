@@ -201,6 +201,10 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
   if (m.markers_src !== undefined && !safeRel(m.markers_src)) errors.push(`${at}: bad markers_src`);
   if (m.variants !== undefined && badVariants(m.variants)) errors.push(`${at}: variants must be a non empty array of variant ids`);
   if (m.parent !== undefined && typeof m.parent !== "string") errors.push(`${at}: bad parent`);
+  if (m.world !== undefined) {
+    const w = m.world;
+    if (!isObj(w) || ["k", "ox", "oy"].some((k) => typeof w[k] !== "number" || !Number.isFinite(w[k]))) errors.push(`${at}: world needs finite k, ox, oy`);
+  }
   if (m.transform !== undefined) {
     const t = m.transform;
     if (!isObj(t) || ["sx", "ox", "sz", "oz"].some((k) => typeof t[k] !== "number" || !Number.isFinite(t[k]))) errors.push(`${at}: transform needs finite sx, ox, sz, oz`);

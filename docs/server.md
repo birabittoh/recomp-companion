@@ -354,7 +354,7 @@ logs a warning (`pack <id>: strings ... ignored`) and is skipped; the pack alway
 ## Packs
 
 `packs/<game_id>/pack.json` per `docs/spec.md` section 4, served at
-`/packs/<game_id>/...`. `pack.json` is `no-cache`, other files cache for an hour.
+`/packs/<game_id>/...`. JSON files are `no-cache`, other files cache for an hour.
 Reload after editing with `docker compose kill -s HUP companion` (or
 `kill -HUP <pid>`). `packs/example` is a small fictional game to copy from;
 its `icon-512.png` comes from `server/scripts/gen-icon.mjs`. It is

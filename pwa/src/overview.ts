@@ -95,7 +95,7 @@ export const overviewMax = (maps: OverviewMap[], content: Size, box: Size, full:
 export const fillRatio = (m: OverviewMap, scale: number, box: Size) => Math.max((m.w * scale) / box.w, (m.h * scale) / box.h);
 
 /** A point in a map's own pixels, in overview units. */
-export const toOverview = (m: OverviewMap, px: number, py: number) => ({ x: m.ox + m.k * px, y: m.oy + m.k * py });
+export const toOverview = (m: Pick<OverviewMap, "k" | "ox" | "oy">, px: number, py: number) => ({ x: m.ox + m.k * px, y: m.oy + m.k * py });
 
 /** Each group's label sits on its largest map: a scattered group's centroid can land on nothing. */
 export function groupLabels(maps: OverviewMap[], groupOf: (id: string) => string | undefined): { group: string; x: number; y: number; n: number }[] {

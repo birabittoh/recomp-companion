@@ -72,6 +72,27 @@ describe("maps inside maps", () => {
     await waitFor(() => expect(location.search).toBe("?map=town"));
   });
 
+  it("opens the world for the map that stands for it", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      width: 100, height: 100, links: [], maps: [{ id: "town", thumb: "t.png", x: 0, y: 0, w: 50, h: 50, k: 0.1, ox: 0, oy: 0 }],
+    }))));
+    const sea = { id: "sea", title: "Sea", image: "s.png", width: 100, height: 100, transform: { sx: 2, ox: 10, sz: 2, oz: 20 }, world: { k: 0.5, ox: 3, oy: 4 } };
+    const d = data();
+    d.pack!.overview = ["sea.json"];
+    d.pack!.maps = [sea, { ...maps[0], markers: [{ x: 9, y: 9, kind: "passage", title: "Port", dest: "sea" }] }];
+    d.state.location = { map_id: "sea", x: 10, y: 10 };
+    const open = (q: string) => render(<MapsTab data={d} gameId="g" params={new URLSearchParams(q)} spoilers online />);
+    const { container } = open("map=sea");
+    expect(await screen.findByRole("region", { name: "World overview" })).toBeTruthy();
+    expect(container.querySelector<HTMLElement>(".pin")!.style.left).toBe("18px");
+    expect(container.querySelector<HTMLElement>(".pin")!.style.top).toBe("24px");
+    cleanup();
+    open("map=town");
+    fireEvent.click(screen.getByRole("button", { name: "Port" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go to Sea" }));
+    expect(await screen.findByRole("region", { name: "World overview" })).toBeTruthy();
+  });
+
   it("takes a marker's state from a blob", async () => {
     const { container } = show("house", 5);
     await waitFor(() => expect(container.querySelector(".marker.opened")).toBeTruthy());

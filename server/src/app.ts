@@ -144,7 +144,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
     await next();
     const p = h.req.path;
     if (h.res.status !== 200 || h.res.headers.has("cache-control") || p.startsWith("/api/")) return;
-    const volatile = p.endsWith("/pack.json") || p.endsWith(".html") || p.endsWith("/sw.js") || p === "/sw.js" || !/\.[a-z0-9]{1,8}$/i.test(p);
+    const volatile = (p.startsWith("/packs/") && p.endsWith(".json")) || p.endsWith(".html") || p.endsWith("/sw.js") || p === "/sw.js" || !/\.[a-z0-9]{1,8}$/i.test(p);
     h.res.headers.set("cache-control", volatile ? "no-cache" : p.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=3600");
   });
 
