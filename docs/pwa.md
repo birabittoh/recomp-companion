@@ -446,7 +446,8 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
   gets `PageProps`: the game data, the page, the URL segment after it (`sub`), the
   query, the spoiler setting. Use `lazy` imports for heavy ones.
 * `subTitle` names a detail screen in the top bar; `home` is drawn under the tiles, `mapInfo` under
-  the open map.
+  the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels) and
+  gets the id a link asked for (`focus`).
 * `rcomp/<file>` is this module's `src/<file>`: `useBlob` (`rcomp/blobs`) reads a
   document the game reported, `pt` and `useLang` translate, `packUrl` finds pack
   files, `rcomp/ui` has the shared parts.

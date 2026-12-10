@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { packUrl } from "../api";
 import { milestoneMarkers, milestoneViews, milestoneTitle } from "../catalogue";
 import { Icon } from "../icons";
@@ -10,6 +10,7 @@ import { KindGlyph, kindInfo, kindStyle, useMarkerKinds } from "../markerkinds";
 import type { GameData, GameMap, Marker, Overview } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
 import { extension } from "../ext";
+import type { MapArea } from "../ext";
 import { findMap } from "../mapalias";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
@@ -163,6 +164,7 @@ function MapCanvas(props: {
   src: string;
   gameId: string;
   points: Pt[];
+  areas: MapArea[];
   pin: Pin | null;
   actors: ActorPin[];
   focusId: string | null;
@@ -370,6 +372,11 @@ function MapCanvas(props: {
         }}
       >
         <img class={map.pixelated ? "pixelated" : undefined} src={props.src} width={map.width} height={map.height} alt={map.title ?? map.id} draggable={false} />
+        {props.areas.length > 0 && (
+          <svg class="map-areas" width={map.width} height={map.height} viewBox={`0 0 ${map.width} ${map.height}`} aria-hidden="true">
+            {props.areas.map((a, i) => <path key={i} class={a.faint ? "faint" : undefined} d={a.path} fill={a.color} stroke={a.color} />)}
+          </svg>
+        )}
         {points.map((p) => (
           <button
             key={p.key}
@@ -568,6 +575,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   const [arrive, setArrive] = useState<string | null>(null);
   // Set once Find me jumps maps, so a ?focus= marker does not out-rank the player framing.
   const [dropFocus, setDropFocus] = useState(false);
+  const [shaded, setShaded] = useState<{ id: string; areas: MapArea[] } | null>(null);
   const [follow, setFollow] = useState(() => params.get("locate") === "1");
   useMarkerKinds(data.pack);
   const [hidden, setHidden] = useState<string[]>(() => loadHidden(data.pack));
@@ -791,6 +799,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   };
 
   const info = ovOpen ? world : map;
+  const infoId = info?.id;
+  const shade = useCallback((areas: MapArea[]) => infoId && setShaded({ id: infoId, areas }), [infoId]);
 
   // One row per alt group: the open member, else the player's, else the last chosen, else the first.
   const rows = collapseAlts(maps, [map.id, loc?.map_id]);
@@ -845,6 +855,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         src={packUrl(gameId, map.image)}
         gameId={gameId}
         points={points}
+        areas={shaded?.id === map.id ? shaded.areas : []}
         pin={pin}
         actors={shownActors}
         focusId={dropFocus ? null : params.get("focus")}
@@ -871,7 +882,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         <span data-progress><i class="ok" />{t("Done")}</span>
         <span data-progress><i />{t("To do")}</span>
       </div>
-      {extension.mapInfo && info && <extension.mapInfo key={info.id} data={data} gameId={gameId} map={info} spoilers={spoilers} />}
+      {extension.mapInfo && info && <extension.mapInfo key={info.id} data={data} gameId={gameId} map={info} spoilers={spoilers} focus={info.id === requested ? params.get("focus") : null} shade={shade} />}
     </div>
   );
 }

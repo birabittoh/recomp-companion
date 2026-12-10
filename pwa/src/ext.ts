@@ -15,6 +15,21 @@ export interface PageProps {
   online: boolean;
 }
 
+/** A part of a map to colour in: an SVG path in the map's pixels. */
+export interface MapArea { path: string; color: string; /** Less of a match than the others. */ faint?: boolean }
+
+/** What the component under the open map gets. */
+export interface MapInfoProps {
+  data: GameData;
+  gameId: string;
+  map: GameMap;
+  spoilers: boolean;
+  /** The id a link to this map asked for (?focus=). */
+  focus: string | null;
+  /** Colours areas of the map, under its markers; an empty list clears them. */
+  shade: (areas: MapArea[]) => void;
+}
+
 /** A game's own code, built in from RCOMP_EXT_DIR (docs/pwa.md, "Extensions"). */
 export interface Extension {
   /** Components of `custom` pages, by the page's `component`. */
@@ -24,7 +39,7 @@ export interface Extension {
   /** Shown under the tiles of the game's home (a guest's "open a save", a party summary). */
   home?: ComponentType<{ data: GameData; gameId: string; spoilers: boolean }>;
   /** Shown under the open map (what can be met there, say). */
-  mapInfo?: ComponentType<{ data: GameData; gameId: string; map: GameMap; spoilers: boolean }>;
+  mapInfo?: ComponentType<MapInfoProps>;
 }
 
 export const extension: Extension = ext;
