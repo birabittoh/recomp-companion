@@ -240,6 +240,8 @@ export interface HomeTile {
 export interface Home {
   background?: string;
   logo?: string;
+  /** The logo in other languages, by language code; `logo` is used for the rest. */
+  logos?: Record<string, string>;
   tile_frame?: { light?: string; dark?: string };
   tiles?: HomeTile[];
 }

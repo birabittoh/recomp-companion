@@ -91,6 +91,7 @@ square framed `tiles`. Every field is optional:
 | missing | fallback |
 | --- | --- |
 | `background` | gradient from the pack theme |
+| `logos.<lang>` | `logo` |
 | `logo` | the title in the display font |
 | `tile_frame.<style>` | a CSS drawn frame (gold border, inner shadow, corner ornaments), parchment for `light`, dark for `dark` |
 | tile `icon` | built-in SVG icon for the view |

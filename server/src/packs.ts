@@ -2,7 +2,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { GAME_RE, ID_RE } from "./util.js";
-import { loadPackStrings, type Lang, type LoadedStrings } from "./strings.js";
+import { LANGS, loadPackStrings, type Lang, type LoadedStrings } from "./strings.js";
 import { BUILTIN_VIEWS, type Page, safeRel, validatePages } from "./pages.js";
 import { type FlagRead, flagReadOk, type Read, readOk } from "./derive.js";
 
@@ -101,6 +101,8 @@ const isHomeView = (v: string, pages: string[]): boolean => BUILTIN_VIEWS.includ
 export interface HomeOut {
   background?: string;
   logo?: string;
+  /** The logo in other languages, by language code. */
+  logos?: Partial<Record<Lang, string>>;
   tile_frame?: { light?: string; dark?: string };
   tiles?: { view: string; title?: string; icon?: string; style?: "light" | "dark"; params?: { category?: string }; variants?: string[] }[];
 }
@@ -119,6 +121,14 @@ export function projectHome(gameId: string, raw: unknown, pages: string[] = []):
   if (bg) out.background = bg;
   const logo = url(raw.logo);
   if (logo) out.logo = logo;
+  if (isObj(raw.logos)) {
+    const logos: NonNullable<HomeOut["logos"]> = {};
+    for (const l of LANGS) {
+      const u = Object.hasOwn(raw.logos, l) ? url(raw.logos[l]) : undefined;
+      if (u) logos[l] = u;
+    }
+    if (Object.keys(logos).length) out.logos = logos;
+  }
   if (isObj(raw.tile_frame)) {
     const light = url(raw.tile_frame.light);
     const dark = url(raw.tile_frame.dark);

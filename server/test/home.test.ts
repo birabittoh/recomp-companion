@@ -24,6 +24,12 @@ test("home: paths become absolute pack urls and escapes are dropped", () => {
   assert.deepEqual(h?.tiles?.[2], { view: "photos" });
 });
 
+test("home: a logo per language, known languages and safe paths only", () => {
+  const h = projectHome("g", { logo: "a/en.png", logos: { fr: "a/fr.png", ja: "../x.png", xx: "a/xx.png", de: 3 } });
+  assert.deepEqual(h, { logo: "/packs/g/a/en.png", logos: { fr: "/packs/g/a/fr.png" } });
+  assert.deepEqual(projectHome("g", { logos: { fr: "/x.png" } }), {});
+});
+
 test("home: tile variants are kept when valid", () => {
   const h = projectHome("g", { tiles: [{ view: "goals", variants: ["ps3"] }, { view: "stats", variants: [] }, { view: "photos", variants: ["Bad!"] }] });
   assert.deepEqual(h?.tiles?.[0], { view: "goals", variants: ["ps3"] });

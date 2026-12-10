@@ -328,6 +328,7 @@ per device (429). The key does not have to be in the synced album yet.
   "home": {
     "background": "assets/home_bg.webp",
     "logo": "assets/logo.png",
+    "logos": { "fr": "assets/logo_fr.png" },
     "tile_frame": { "light": "assets/frame_light.png", "dark": "assets/frame_dark.png" },
     "tiles": [ { "view": "goals", "title": "Story", "icon": "assets/icons/goals.png",
                  "style": "light", "params": { "category": "story" } } ]
@@ -342,7 +343,7 @@ a grid of tiles. `tiles[].view` is a built-in view (`overview`, `timeline`,
 of one of the pack's pages (§4.3);
 `params.category` opens `goals` filtered to that category; a tile may carry
 `variants` like a milestone (§4.1), so a section one release lacks has no tile there; `style` is `light`
-or `dark`. Every `home` field is optional and the PWA falls back to the theme,
+or `dark`. `logos` replaces `logo` in the languages it has (by language code). Every `home` field is optional and the PWA falls back to the theme,
 the title, a CSS frame, built-in icons and a default tile set. The server
 rewrites `home` paths to absolute `/packs/<id>/...` URLs and drops any that
 escape the pack folder. Paths are relative to the pack folder.

@@ -3,7 +3,7 @@ import { packUrl } from "../api";
 import { resolveTiles } from "../home";
 import type { Tile } from "../home";
 import { Icon } from "../icons";
-import { t } from "../i18n";
+import { currentLang, t } from "../i18n";
 import { pageById } from "../pages";
 import { pt } from "../packstrings";
 import type { GameData, Page } from "../types";
@@ -52,6 +52,7 @@ export function GameHome(props: {
   const { gameId, data } = props;
   const pack = data.pack;
   const home = pack?.home ?? null;
+  const logo = home?.logos?.[currentLang()] ?? home?.logo;
   const tiles = resolveTiles(gameId, home, data);
   const pres = data.presence;
   const bg = home?.background ? packUrl(gameId, home.background) : null;
@@ -77,8 +78,8 @@ export function GameHome(props: {
       </header>
 
       <div class="home-logo">
-        {home?.logo ? (
-          <img src={packUrl(gameId, home.logo)} alt={pack?.title ?? gameId} draggable={false} />
+        {logo ? (
+          <img src={packUrl(gameId, logo)} alt={pack?.title ?? gameId} draggable={false} />
         ) : (
           <h1>{pack?.title ?? data.summary?.title ?? gameId}</h1>
         )}
