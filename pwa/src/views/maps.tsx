@@ -5,6 +5,7 @@ import { Icon } from "../icons";
 import { t } from "../i18n";
 import { pt } from "../packstrings";
 import { linkHref } from "../pages";
+import { showQuery } from "../router";
 import { KindGlyph, kindInfo, kindStyle, useMarkerKinds } from "../markerkinds";
 import type { GameData, GameMap, Marker, Overview } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
@@ -569,10 +570,22 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       setMapId(requested);
       setOvOpen(null);
     }
-  }, [requested]);
+  }, [params]);
 
   const map = maps.find((m) => m.id === mapId) ?? maps[0];
   const curId = map?.id;
+
+  // The address follows the map on screen. What else the link asked for goes once the viewer moves on.
+  const opened = useRef<{ params: URLSearchParams; id?: string } | null>(null);
+  useEffect(() => {
+    if (!curId) return;
+    if (opened.current?.params !== params) opened.current = { params, id: requested ?? curId };
+    if (ovOpen) return showQuery(new URLSearchParams({ world: "1" }));
+    const q = new URLSearchParams(opened.current.id === curId ? params : undefined);
+    q.delete("world");
+    q.set("map", curId);
+    showQuery(q);
+  }, [params, curId, !!ovOpen]);
 
   // The player walked onto another map: come along if we were looking at their old
   // map or following them, but never pull someone away from a map they chose.
@@ -737,9 +750,12 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       }
     : undefined;
   // With no map asked for and no player to look for, the world is the place to start.
+  const entered = useRef(false);
   useEffect(() => {
-    if (!requested && !lastLoc && !params.get("focus")) openOverview?.(null);
-  }, []);
+    const first = !entered.current;
+    entered.current = true;
+    if (!requested && (params.get("world") || (first && !lastLoc && !params.get("focus")))) openOverview?.(null);
+  }, [params]);
   const [startView, setStartView] = useState<{ id: string; view: View } | null>(null);
   useEffect(() => {
     if (startView && startView.id !== curId) setStartView(null);

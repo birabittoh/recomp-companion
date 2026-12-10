@@ -33,6 +33,12 @@ export function navigate(to: string, replace = false): void {
   window.scrollTo(0, 0);
 }
 
+/** Changes the query of the address shown, so it can be copied or reloaded; the page stays as it is. */
+export function showQuery(q: URLSearchParams): void {
+  const to = `${location.pathname}?${q}`;
+  if (to !== location.pathname + location.search) history.replaceState(history.state, "", to);
+}
+
 export function useRoute(): Route {
   const read = () => parseRoute(location.pathname, location.search);
   const [route, setRoute] = useState(read);

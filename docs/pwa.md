@@ -255,6 +255,9 @@ definitions are in spec.md, pack format. The mock serves harbor, harbor_inn,
 tide_keep, tide_vault and ember_gate to exercise all of it (`npm run dev:mock`);
 the mock player walks a circle in Harbor Town with a heading.
 
+The address follows what is on screen without adding history entries: `?map=<id>`
+(an alias works too) or `?world=1` for the overview, so any map can be linked.
+
 A link may carry `at=<x>,<y>` (pack pixels, parsed by `parseAt` in
 `src/viewport.ts`): the map frames those exact pixels and opens the card of the
 marker within 2 px, when there is one. Items page sources use it, since a

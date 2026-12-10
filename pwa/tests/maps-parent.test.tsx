@@ -47,6 +47,31 @@ describe("maps inside maps", () => {
     expect(scale(container)).toBe(fit);
   });
 
+  it("keeps the address on the map shown", async () => {
+    history.replaceState(null, "", "/games/g/map?map=house&at=10,10");
+    const { container } = render(<MapsTab data={data()} gameId="g" params={new URLSearchParams("map=house&at=10,10")} spoilers online />);
+    await waitFor(() => expect(new URLSearchParams(location.search).get("at")).toBe("10,10"));
+    const before = history.length;
+    fireEvent.click(await screen.findByRole("button", { name: "Go to Town" }));
+    await waitFor(() => expect(container.querySelector("img")!.getAttribute("alt")).toBe("Town"));
+    await waitFor(() => expect(location.search).toBe("?map=town"));
+    expect(history.length).toBe(before);
+  });
+
+  it("opens the world from the address", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      width: 100, height: 100, links: [], maps: [{ id: "town", thumb: "t.png", x: 0, y: 0, w: 50, h: 50, k: 0.1, ox: 0, oy: 0 }],
+    }))));
+    const d = data();
+    d.pack!.overview = ["world.json"];
+    d.state.location = { map_id: "house", x: 1, y: 1 };
+    render(<MapsTab data={d} gameId="g" params={new URLSearchParams("world=1")} spoilers online />);
+    expect(await screen.findByRole("region", { name: "World overview" })).toBeTruthy();
+    await waitFor(() => expect(location.search).toBe("?world=1"));
+    fireEvent.click(screen.getByRole("button", { name: "Town" }));
+    await waitFor(() => expect(location.search).toBe("?map=town"));
+  });
+
   it("takes a marker's state from a blob", async () => {
     const { container } = show("house", 5);
     await waitFor(() => expect(container.querySelector(".marker.opened")).toBeTruthy());
