@@ -292,7 +292,8 @@ function MapCanvas(props: {
     const wanted = props.focusKey ? points.find((p) => p.key === props.focusKey) : undefined;
     const at = props.focusAt;
     const atPt = at ? points.find((p) => Math.abs(p.x - at.x) <= 2 && Math.abs(p.y - at.y) <= 2) : undefined;
-    const id = `${map.id}|${props.focusId}|${props.locate}|${wanted ? props.focusKey : ""}|${at ? `${at.x},${at.y},${atPt?.key ?? ""}` : ""}`;
+    const focusPt = props.focusId ? points.find((p) => p.focusId === props.focusId) : undefined;
+    const id = `${map.id}|${props.focusId}|${focusPt?.key ?? ""}|${props.locate}|${wanted ? props.focusKey : ""}|${at ? `${at.x},${at.y},${atPt?.key ?? ""}` : ""}`;
     if (framed.current === id) {
       set(viewRef.current);
       return;
@@ -309,7 +310,7 @@ function MapCanvas(props: {
       return setSel(wanted);
     }
     const target =
-      (props.focusId ? points.find((p) => p.focusId === props.focusId) : at ? (atPt ?? at) : (props.locate || followAtMount.current) && pin ? pin : null);
+      focusPt ?? (at ? (atPt ?? at) : !props.focusId && (props.locate || followAtMount.current) && pin ? pin : null);
     if (target) {
       commit(clampView(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), content, size));
       if ("title" in target) setSel(target as Pt);

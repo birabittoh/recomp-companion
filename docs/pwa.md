@@ -262,7 +262,8 @@ The address follows what is on screen without adding history entries: `?map=<id>
 A link may carry `at=<x>,<y>` (pack pixels, parsed by `parseAt` in
 `src/viewport.ts`): the map frames those exact pixels and opens the card of the
 marker within 2 px, when there is one. Items page sources use it, since a
-marker there has no `focus` id.
+marker there has no `focus` id. With both, the `focus` marker wins and `at` is
+framed when it is not shown.
 
 Alternates (`alt` in spec.md §4, `src/alts.ts`): the picker, chips and sheet show one
 row per `alt.group`, opening the member the viewer is on, else the player's, else the
