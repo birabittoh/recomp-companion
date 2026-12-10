@@ -57,6 +57,7 @@ const ja: Record<string, string> = {
   "Delete screenshot": "スクリーンショットを削除",
   "Delete": "削除",
   "Deleting your account removes your progress, stats and screenshots from {name}. This cannot be undone.": "アカウントを削除すると、{name}から進捗、統計、スクリーンショットが削除されます。この操作は取り消せません。",
+  "Details": "詳細",
   "Dev login": "開発用ログイン",
   "Done {n}": "完了 {n}",
   "Done": "完了",

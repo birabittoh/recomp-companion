@@ -39,6 +39,9 @@ test("packs: custom pages, marker kinds and reads are validated", () => {
   assert.equal(errs({ pages: [{ id: "a", type: "custom" }] }).length, 1);
   assert.equal(errs({ marker_kinds: [{ id: "T", label: "x" }] }).length, 1);
   assert.equal(errs({ milestones: [{ id: "m", title: "m", read: { blob: "s" } }] }).length, 1);
+  assert.deepEqual(errs({ milestones: [{ id: "m", title: "m", link: { page: "monsters", id: "1" } }] }), []);
+  assert.equal(errs({ milestones: [{ id: "m", title: "m", link: { page: "Monsters!", id: "1" } }] }).length, 1);
+  assert.equal(errs({ milestones: [{ id: "m", title: "m", link: { page: "monsters" } }] }).length, 1);
 });
 
 test("blobs drive milestones, stats and flags, and are fetched apart", async () => {

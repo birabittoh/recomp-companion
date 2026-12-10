@@ -57,6 +57,7 @@ const es: Record<string, string> = {
   "Delete screenshot": "Eliminar captura",
   "Delete": "Eliminar",
   "Deleting your account removes your progress, stats and screenshots from {name}. This cannot be undone.": "Al eliminar tu cuenta se borran de {name} tu progreso, tus estadísticas y tus capturas. No se puede deshacer.",
+  "Details": "Detalles",
   "Dev login": "Acceso de desarrollo",
   "Done {n}": "Hechos {n}",
   "Done": "Hecho",

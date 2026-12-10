@@ -398,6 +398,12 @@ sees, `detail` is the card text (hidden by the map's Spoilers checkbox), and
 `variants` filters like any other variant entry (server and PWA). The PWA's
 `map?focus=<milestone id>` frames the first marker on the opened map.
 
+A milestone may carry `link: { page, id }`, an entry of another page it is
+about (the enemy to defeat, the item to make): the goal shows a "Details" chip
+opening `page?focus=id`. `page` must be the id of a page the pack registers;
+the chip is skipped for a goal whose secret is still redacted. The chip carries
+`data-page-link`, for a game to style it.
+
 Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
 developer. Translations live in `strings/` (section 4.2).

@@ -57,6 +57,7 @@ const fr: Record<string, string> = {
   "Delete screenshot": "Supprimer la capture",
   "Delete": "Supprimer",
   "Deleting your account removes your progress, stats and screenshots from {name}. This cannot be undone.": "La suppression de votre compte efface de {name} votre progression, vos statistiques et vos captures. Cette action est irréversible.",
+  "Details": "Détails",
   "Dev login": "Connexion de développement",
   "Done {n}": "Faits {n}",
   "Done": "Fait",

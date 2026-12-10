@@ -72,6 +72,8 @@ export interface Milestone {
   marker?: Marker | null;
   /** Pack relative picture shown below the entry. */
   image?: string;
+  /** The page entry this goal is about (the enemy to defeat, the place to reach): a link beside it. */
+  link?: PageLink;
   /** More places, each shown only for its variants (a piece that lives elsewhere per release). */
   markers?: Marker[];
   variants?: string[];

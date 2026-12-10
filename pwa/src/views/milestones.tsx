@@ -5,9 +5,12 @@ import { communityLine } from "../community";
 import { t } from "../i18n";
 import type { Aggregate, GameData } from "../types";
 import { packUrl } from "../api";
+import { linkHref } from "../pages";
 import { Bar, Check, CommunityNote, useFlash } from "../ui";
 
 type Filter = "all" | "left" | "done";
+
+const chipStyle = { minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" };
 
 export function MilestoneItem({ m, gameId, spoilers, mapHref, pct, flash }: { m: MilestoneView; gameId: string; spoilers?: boolean; mapHref?: string; pct?: number; flash?: boolean }) {
   const c = counter(m);
@@ -26,7 +29,12 @@ export function MilestoneItem({ m, gameId, spoilers, mapHref, pct, flash }: { m:
         )}
       </div>
       {c && <span class="counter" data-progress>{c}</span>}
-      {mapHref && !m.hidden && <a class="chip" style={{ minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" }} href={mapHref}>{t("Map")}</a>}
+      {m.link && !m.hidden && (
+        <a class="chip" data-page-link={m.link.page} href={linkHref(gameId, m.link)}>
+          {t("Details")}
+        </a>
+      )}
+      {mapHref && !m.hidden && <a class="chip" style={chipStyle} href={mapHref}>{t("Map")}</a>}
     </div>
   );
 }

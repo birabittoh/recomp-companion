@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { GAME_RE, ID_RE } from "./util.js";
 import { LANGS, loadPackStrings, type Lang, type LoadedStrings } from "./strings.js";
-import { BUILTIN_VIEWS, type Page, safeRel, validatePages } from "./pages.js";
+import { BUILTIN_VIEWS, PAGE_ID_RE, type Page, safeRel, validatePages } from "./pages.js";
 import { type FlagRead, flagReadOk, type Read, readOk } from "./derive.js";
 
 export interface Entry {
@@ -21,6 +21,8 @@ export interface Entry {
   icon?: string;
   /** Pack relative picture shown below a milestone. */
   image?: string;
+  /** The page entry a milestone is about: the goal links to it (spec 4.3). */
+  link?: { page: string; id: string };
   /** Stat shown in the stats page Collection section. */
   collection?: boolean;
   source?: "pack" | "runtime";
@@ -270,7 +272,13 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
   }
   if (Array.isArray(raw.milestones)) {
     raw.milestones.forEach((m, i) => {
-      if (isObj(m) && m.image !== undefined && !safeRel(m.image)) errors.push(`milestones[${i}]: bad image`);
+      if (!isObj(m)) return;
+      if (m.image !== undefined && !safeRel(m.image)) errors.push(`milestones[${i}]: bad image`);
+      if (m.link !== undefined) {
+        const l = m.link;
+        if (!isObj(l) || typeof l.page !== "string" || !PAGE_ID_RE.test(l.page) || typeof l.id !== "string" || !ID_RE.test(l.id))
+          errors.push(`milestones[${i}]: link needs a page id and an entry id`);
+      }
     });
   }
   if (!Array.isArray(raw.stats)) return;
