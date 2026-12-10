@@ -188,6 +188,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
   if (m.group !== undefined && (typeof m.group !== "string" || m.group.length > 100)) errors.push(`${at}: bad group`);
   if (m.markers_src !== undefined && !safeRel(m.markers_src)) errors.push(`${at}: bad markers_src`);
   if (m.variants !== undefined && badVariants(m.variants)) errors.push(`${at}: variants must be a non empty array of variant ids`);
+  if (m.parent !== undefined && typeof m.parent !== "string") errors.push(`${at}: bad parent`);
   if (m.transform !== undefined) {
     const t = m.transform;
     if (!isObj(t) || ["sx", "ox", "sz", "oz"].some((k) => typeof t[k] !== "number" || !Number.isFinite(t[k]))) errors.push(`${at}: transform needs finite sx, ox, sz, oz`);
@@ -212,6 +213,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
       if (k.dest !== undefined && typeof k.dest !== "string") errors.push(`${at}.markers[${j}]: bad dest`);
       if (k.flag !== undefined && typeof k.flag !== "number") errors.push(`${at}.markers[${j}]: bad flag`);
       if (k.flags !== undefined && (!Array.isArray(k.flags) || !k.flags.length || k.flags.some((f) => !isFlag(f)))) errors.push(`${at}.markers[${j}]: bad flags`);
+      if (k.read !== undefined && !readOk(k.read)) errors.push(`${at}.markers[${j}]: bad read`);
       if (k.focus !== undefined && (typeof k.focus !== "string" || !ID_RE.test(k.focus))) errors.push(`${at}.markers[${j}]: bad focus`);
       if (k.icon !== undefined && !safeRel(k.icon)) errors.push(`${at}.markers[${j}]: bad icon`);
       if (k.variants !== undefined && badVariants(k.variants)) errors.push(`${at}.markers[${j}]: bad variants`);

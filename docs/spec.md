@@ -357,7 +357,7 @@ stays in pixels. A heading maps the same way: the pixel direction is
 `(sx*sin h, sz*cos h)` with a transform, `(sin h, cos h)` without. Marker fields beyond `x`, `y`, `id`, `title`: `kind`
 (`chest`, `npc`, `save`, `shop`, `interact`, `passage`, `enemy`; other values render
 as a generic marker), `detail` (text in the marker card), `dest` (passages:
-destination map id, the card offers a button to go there and frames the
+destination map id, the card offers a button to go there, which picks the
 passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `flags` (numbers: done once every one is set, for an NPC with several rewards), `icon` (a pack relative image of what the marker holds, shown in its card and hidden with spoilers off), `focus` (the id of a page entry the marker stands for, §4.3: `?focus=` frames it, it reads done or not done, and it stays on the map while live actors replace the other NPC markers), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
 map pixels.
 
@@ -665,7 +665,10 @@ says what is left with spoilers off: `plain` everything, `name` the title, `kind
 (default) only the kind, `hide` nothing until the marker's flag is set.
 A marker may also have `links: [{ "page", "id", "title" }]`, chips in its card, and a
 map `"pixelated": true`, which enlarges low resolution art with hard edges. A map's
-`aliases: ["20043"]` are other ids the game reports for the same map.
+`aliases: ["20043"]` are other ids the game reports for the same map. A map's
+`parent: "100"` is the map it is inside of: zooming out goes there, not to the overview.
+A marker's `read` and `total` work as a milestone's (§4.4), evaluated in the PWA: it is
+done once they, or its flags, say so.
 
 ## 5. Screenshots: storage budget
 

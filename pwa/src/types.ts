@@ -46,6 +46,9 @@ export interface Marker {
   flag?: number;
   /** Several flags: done once every one is set (an NPC with several rewards). */
   flags?: number[];
+  /** Done once this value of a blob reaches `total` (1 without one), or the flags say so. */
+  read?: Read;
+  total?: number;
   /** Id of the page entry this marker stands for, so ?focus= can frame it. */
   focus?: string;
   /** Pack relative image of what the marker holds (a chest's item), shown in its card. */
@@ -135,6 +138,8 @@ export interface GameMap {
   pixelated?: boolean;
   /** Other ids the game reports for this same map. */
   aliases?: string[];
+  /** The map this one is inside of: zooming out goes there instead of to the world. */
+  parent?: string;
 }
 
 /** A kind of map marker the pack defines (spec 4). */

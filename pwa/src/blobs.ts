@@ -22,6 +22,23 @@ async function load(gameId: string, name: string, info: BlobInfo): Promise<Uint8
   return bytes;
 }
 
+/** The named blobs of the game's state that are here; the others arrive with a later render. */
+export function useBlobs(data: GameData, gameId: string, names: string[]): Record<string, Uint8Array | undefined> {
+  const [got, setGot] = useState<Record<string, Uint8Array | undefined>>({});
+  const key = names.map((n) => `${n}:${data.state.blobs?.[n]?.hash ?? ""}`).join();
+  useEffect(() => {
+    let live = true;
+    Promise.all(
+      names.map(async (n) => {
+        const info = data.state.blobs?.[n];
+        return [n, info && (info.bytes ?? (await load(gameId, n, info).catch(() => undefined)))] as const;
+      }),
+    ).then((l) => live && setGot(Object.fromEntries(l)));
+    return () => void (live = false);
+  }, [gameId, key]);
+  return got;
+}
+
 /** A blob of the game's state; null when there is none, undefined while it loads. An update keeps the old bytes until the new ones are here. */
 export function useBlob(data: GameData, gameId: string, name: string): Uint8Array | null | undefined {
   const info = data.state.blobs?.[name];

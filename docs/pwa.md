@@ -236,8 +236,9 @@ thumbnail opens that map, the back button returns to the current one. Pan and zo
 come from `src/panzoom.ts`, shared with the map. `markers_src` files load lazily
 and are cached per page. Marker `kind`s get a coloured icon and a filter
 chip with a count (hidden kinds persist in `localStorage`); a passage card
-with `dest` has a "Go to" button that switches map and frames the passage
-leading back. The player pin uses the map's `transform` when present. With a
+with `dest` has a "Go to" button that opens the whole other map with the passage
+leading back picked. On a map with a `parent`, zooming out past the fit scale opens
+that one the same way; the overview comes after the outermost. The player pin uses the map's `transform` when present. With a
 `heading` it is a triangle pointing the way the player faces (pixel direction
 `(sx*sin h, sz*cos h)`, see `src/pin.ts`), otherwise a dot. When the location
 changes on the same map the pin glides (and turns the short way round) from the

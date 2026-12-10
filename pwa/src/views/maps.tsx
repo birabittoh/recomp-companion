@@ -12,6 +12,8 @@ import { extension } from "../ext";
 import { findMap } from "../mapalias";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
+import { useBlobs } from "../blobs";
+import { readMilestone } from "../derive";
 import { onControl, usePanZoom } from "../panzoom";
 import { loadOverview, overviewSources, pickOverview } from "../overview";
 import { AltSwitch } from "./altswitch";
@@ -84,6 +86,9 @@ const saveHidden = (v: string[], pack: GameData["pack"]) => {
   }
 };
 
+// Marker kinds that are opened, not found.
+const OPENS = new Set(["chest", "door"]);
+
 // Marker kinds whose text stays as is with spoilers off: where things lead, not what they hold.
 const PLAIN_KINDS = new Set(["passage", "save"]);
 
@@ -125,14 +130,26 @@ function allSet(flags: number[], flag: (n: number) => boolean | undefined): bool
   return got.includes(undefined) ? undefined : got.every(Boolean);
 }
 
+type Blobs = Parameters<typeof readMilestone>[0];
+
+// Any of flag, flags and read may say a marker is done; undefined when none is known.
+function markerDone(m: Marker, flag: (n: number) => boolean | undefined, blobs: Blobs): boolean | undefined {
+  const got = [
+    typeof m.flag === "number" ? flag(m.flag) : undefined,
+    Array.isArray(m.flags) && m.flags.length ? allSet(m.flags, flag) : undefined,
+    m.read ? readMilestone(blobs, { id: "", read: m.read, total: m.total })?.done : undefined,
+  ].filter((v) => v !== undefined);
+  return got.length ? got.includes(true) : undefined;
+}
+
 // Inline and lazily loaded markers merged; the index keeps keys identical for every caller.
-function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolean | undefined = () => undefined): Pt[] {
+function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolean | undefined = () => undefined, blobs: Blobs = {}): Pt[] {
   return [...(map.markers ?? []), ...fetched]
     .filter((m) => !m.map_id || m.map_id === map.id)
     .map((m, i) => ({
       key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: pt(m.title) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
-      ...(typeof m.flag === "number" ? { flag: m.flag, opened: flag(m.flag) } : {}),
-      ...(Array.isArray(m.flags) && m.flags.length ? { opened: allSet(m.flags, flag) } : {}),
+      ...(typeof m.flag === "number" ? { flag: m.flag } : {}),
+      opened: markerDone(m, flag, blobs),
       ...(m.focus ? { focusId: m.focus, linked: true } : {}),
       ...(m.icon ? { icon: m.icon } : {}),
       ...(m.links?.length ? { links: m.links } : {}),
@@ -160,7 +177,7 @@ function MapCanvas(props: {
   onGo: (id: string) => void;
   /** The view to open with (a zoom in from the overview); wins over the fit framing. */
   startView?: View | null;
-  /** Set when the pack has an overview: a zoom out at fit opens it, given the current view. */
+  /** A zoom out at fit, given the current view: opens the map around this one, else the overview. */
   onOverview?: (view: View) => void;
   /** The alternates of this place in switch order; the switch shows from two. */
   alts?: GameMap[];
@@ -285,8 +302,12 @@ function MapCanvas(props: {
     const layer = layerEl.current;
     if (layer) layer.style.visibility = "visible";
     if (first && startAtMount.current) return commit(clampView(startAtMount.current, content, size));
+    // Through a passage: the whole map, with the way back picked.
+    if (wanted) {
+      commit(clampView(fitView(content, size), content, size));
+      return setSel(wanted);
+    }
     const target =
-      wanted ??
       (props.focusId ? points.find((p) => p.focusId === props.focusId) : at ? (atPt ?? at) : (props.locate || followAtMount.current) && pin ? pin : null);
     if (target) {
       commit(clampView(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), content, size));
@@ -353,6 +374,7 @@ function MapCanvas(props: {
             class={`marker${p.kind ? ` k k-${kindClass(p.kind)}` : ""}${p.done ? " done" : ""}${p.opened ? " opened" : ""}${sel?.key === p.key ? " sel" : ""}`}
             style={{ left: `${p.x}px`, top: `${p.y}px`, ...(p.kind ? kindStyle(p.kind) : {}) }}
             aria-label={p.title}
+            title={p.title}
             onClick={(e) => {
               e.stopPropagation();
               if (!gesture.current.moved) setSel(p);
@@ -439,7 +461,7 @@ function MapCanvas(props: {
             <div class="muted small" data-progress>
               {cur.linked
                 ? cur.opened ? t("Done") : t("Not done yet")
-                : cur.opened ? (cur.kind === "chest" ? t("Opened") : t("Found")) : cur.kind === "chest" ? t("Not opened yet") : t("Not found yet")}
+                : cur.opened ? (OPENS.has(cur.kind ?? "") ? t("Opened") : t("Found")) : OPENS.has(cur.kind ?? "") ? t("Not opened yet") : t("Not found yet")}
             </div>
           )}
           {selDest && <button class="btn small" onClick={() => props.onGo(sel.dest!)}>{t("Go to {name}", { name: selDest })}</button>}
@@ -583,9 +605,15 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   // The game reports the enemies and NPCs on the player's map: the pack's static markers then step aside.
   const liveHere = !!map && !!loc && loc.map_id === map.id && Array.isArray(loc.actors);
 
+  const blobNames = useMemo(
+    () => [...new Set([...(map?.markers ?? []), ...(fetched.id === map?.id ? fetched.list : [])].flatMap((m) => (m.read ? [m.read.blob, ...(m.read.plus ?? []).map((p) => p.blob)] : [])))],
+    [map, fetched],
+  );
+  const blobs = useBlobs(data, gameId, blobNames);
+
   const all = useMemo<Pt[]>(() => {
     if (!map) return [];
-    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag).filter((p) => p.linked || !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
+    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag, blobs).filter((p) => p.linked || !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
     for (const m of milestoneViews(data.catalogue, data.state)) {
       milestoneMarkers(m).forEach((k, n) => {
         if ((k.map_id ?? map.id) === map.id)
@@ -593,7 +621,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       });
     }
     return spoilers ? out : out.filter((p) => !p.kind || kindInfo(p.kind).spoiler !== "hide" || p.opened).map(redact);
-  }, [map, data.catalogue, data.state.milestones, fetched, flag, liveHere, spoilers]);
+  }, [map, data.catalogue, data.state.milestones, fetched, flag, blobs, liveHere, spoilers]);
 
   const tf = map?.transform;
   const actors = useMemo<ActorPin[]>(() => {
@@ -687,8 +715,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
     if (!dest) return;
     // Load first so the way back can be framed on arrival.
     const list = await loadMarkers(gameId, dest, variant);
-    const back = packPoints(dest, list).find((p) => p.dest === map.id);
-    setArrive(back?.key ?? null);
+    const back = packPoints(dest, list).filter((p) => p.dest === map.id);
+    setArrive((back.find((p) => p.kind === "passage") ?? back[0])?.key ?? null);
     setFollow(false);
     setMapId(id);
   };
@@ -721,6 +749,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
     setArrive(null);
     setMapId(m.id);
   };
+  const parent = findMap(maps, map.parent);
   const pick = (id: string, view?: View) => {
     setStartView(view ? { id, view } : null);
     setOvOpen(null);
@@ -795,7 +824,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           return m ? (m.title ?? m.id) : null;
         }}
         onGo={go}
-        onOverview={openOverview}
+        onOverview={parent && parent !== map ? () => void go(parent.id) : openOverview}
         startView={startView?.id === map.id ? startView.view : null}
         alts={altMembers(maps, map)}
         onAlt={switchAlt}
