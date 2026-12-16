@@ -681,9 +681,10 @@ A marker's `read` and `total` work as a milestone's (§4.4), evaluated in the PW
 done once they, or its flags, say so.
 
 Timeline (pack level, optional): `timeline: { "read": {...}, "stops": [{ "value", "label", "detail"? }] }`,
-stops ascending, labels are pack strings. The map then offers a slider over the stops: it starts
-at the last stop not past the value `read` gives (the first without one) and, with spoilers off,
-goes no further. While it is out, a marker with `during: [[from, to], ...]` shows only when the
+stops ascending, labels are pack strings. A map where something changes along it (a marker's
+`during`, or a `read` equal to the timeline's) offers a slider over the stops at which something there
+changes, the first one included; other maps offer none. It starts at the last of those not past the
+value `read` gives (the first without one) and, with spoilers off, goes no further. While it is out, a marker with `during: [[from, to], ...]` shows only when the
 slider's value is in one of the ranges (`to` included), one with `timeline_only: true` only then; a
 marker whose `read` equals the timeline's is done from its `total` on; away from the save's own stop
 the save's flags and live actors are left out.

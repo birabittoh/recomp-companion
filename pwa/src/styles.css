@@ -479,7 +479,8 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .timeline-track { position: relative; flex: 1 1 160px; min-width: 120px; padding-bottom: 6px; }
 .timeline-track input[type="range"] { width: 100%; margin: 0; accent-color: var(--primary); }
 .timeline-ticks { position: absolute; left: 8px; right: 8px; bottom: 0; height: 6px; pointer-events: none; }
-.timeline-ticks i { position: absolute; top: 0; width: 2px; height: 6px; margin-left: -1px; background: var(--muted); border-radius: 1px; }
+.timeline-ticks i { position: absolute; top: 0; width: 2px; height: 4px; margin-left: -1px; background: var(--line); border-radius: 1px; }
+.timeline-ticks i.event { height: 6px; background: var(--muted); }
 .timeline-ticks i.now { width: 4px; margin-left: -2px; background: var(--accent); }
 .timeline-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 100%; order: 10; font-size: 0.9rem; }
 .timeline-text span { color: var(--muted); font-size: 0.85rem; }

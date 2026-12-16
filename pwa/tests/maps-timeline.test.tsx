@@ -10,9 +10,9 @@ const markers: Marker[] = [
   { x: 30, y: 30, kind: "npc", title: "Moved", during: [[5, 9]], timeline_only: true },
   { x: 40, y: 40, kind: "npc", title: "Always" },
 ];
-const data = (value?: number): GameData => ({
+const data = (value?: number, list = markers): GameData => ({
   pack: {
-    id: "g", title: "G", maps: [{ id: "town", title: "Town", image: "a.png", width: 400, height: 400, markers }],
+    id: "g", title: "G", maps: [{ id: "town", title: "Town", image: "a.png", width: 400, height: 400, markers: list }],
     timeline: { read, stops: [{ value: 1, label: "One" }, { value: 2, label: "Two" }, { value: 5, label: "Five", detail: "Battle" }] },
   },
   catalogue: { categories: [], milestones: [], stats: [], achievements: [] },
@@ -43,7 +43,8 @@ describe("map timeline", () => {
   it("starts at the save's point and steps through the game", async () => {
     show(3);
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    expect(await screen.findByText("Two")).toBeTruthy();
+    // Nothing here changes at Two: the slider skips it.
+    expect(await screen.findByText("One")).toBeTruthy();
     expect(shown()).toEqual(["Early", "Always"]);
     expect(screen.queryByRole("button", { name: "Now" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Later" }));
@@ -57,8 +58,14 @@ describe("map timeline", () => {
   it("goes no further than the save without spoilers", async () => {
     show(3, false);
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
-    await screen.findByText("Two");
+    await screen.findByText("One");
     await waitFor(() => expect((screen.getByRole("button", { name: "Later" }) as HTMLButtonElement).disabled).toBe(true));
+  });
+
+  it("is not offered on a map where nothing changes", async () => {
+    render(<MapsTab data={data(3, [markers[3]])} gameId="g" params={new URLSearchParams("map=town")} spoilers online />);
+    await screen.findByRole("button", { name: "Always" });
+    expect(screen.queryByRole("button", { name: "Timeline" })).toBeNull();
   });
 
   it("starts at the beginning without a save", () => {

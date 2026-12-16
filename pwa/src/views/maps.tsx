@@ -98,19 +98,39 @@ const saveTimelineOn = (on: boolean, pack: GameData["pack"]) => {
   }
 };
 
+type Stop = MapTimeline["stops"][number];
+
 // The last stop at or before the value; undefined before the first.
-function stopAt(tl: MapTimeline, value: number): number | undefined {
+function stopAt(stops: Stop[], value: number): number | undefined {
   let at: number | undefined;
-  tl.stops.forEach((s, i) => {
+  stops.forEach((s, i) => {
     if (s.value <= value) at = i;
   });
   return at;
 }
 
+// The stops at which something on this map changes, the first one included; none when nothing ever does.
+function mapStops(tl: MapTimeline, markers: Marker[]): Stop[] {
+  const moving = markers.filter((m) => m.during?.length || (m.read && sameRead(m.read, tl.read)));
+  if (!moving.length) return [];
+  const state = (value: number) => {
+    const at: StoryAt = { value, read: tl.read, away: true };
+    return moving.map((m) => `${onTimeline(m, at) ? 1 : 0}${m.read && sameRead(m.read, tl.read) ? (value >= (m.total ?? 1) ? 1 : 0) : ""}`).join("");
+  };
+  const out: Stop[] = [];
+  let last: string | undefined;
+  for (const s of tl.stops) {
+    const k = state(s.value);
+    if (k !== last) out.push(s);
+    last = k;
+  }
+  return out.length > 1 ? out : [];
+}
+
 /** The progress slider above the map: earlier and later, the stop's label, a way back to the save's point. */
-function TimelineBar(props: { tl: MapTimeline; idx: number; max: number; now?: number; details: boolean; onPick: (i: number) => void }) {
-  const { tl, idx, max, now } = props;
-  const stop = tl.stops[idx];
+function TimelineBar(props: { stops: Stop[]; idx: number; max: number; now?: number; details: boolean; onPick: (i: number) => void }) {
+  const { stops, idx, max, now } = props;
+  const stop = stops[idx];
   const label = pt(stop.label) ?? stop.label;
   const detail = props.details ? pt(stop.detail) : undefined;
   const pos = (i: number) => `${max ? (i / max) * 100 : 0}%`;
@@ -121,7 +141,7 @@ function TimelineBar(props: { tl: MapTimeline; idx: number; max: number; now?: n
         <input type="range" min={0} max={max} step={1} value={idx} aria-label={t("Timeline")} aria-valuetext={label} disabled={!max}
           onInput={(e) => props.onPick(Number((e.target as HTMLInputElement).value))} />
         <div class="timeline-ticks" aria-hidden="true">
-          {props.details && tl.stops.slice(0, max + 1).map((s, i) => (s.detail ? <i key={i} style={{ left: pos(i) }} /> : null))}
+          {stops.slice(0, max + 1).map((s, i) => <i key={i} class={props.details && s.detail ? "event" : undefined} style={{ left: pos(i) }} />)}
           {now !== undefined && now <= max && <i class="now" style={{ left: pos(now) }} />}
         </div>
       </div>
@@ -718,12 +738,18 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
 
   // The timeline: where the save is, how far the slider may go (no further than the save without spoilers).
   const [storyOn, setStoryOn] = useState(() => loadTimelineOn(data.pack));
+  // The value picked, kept from map to map; each map steps only through the points where it changes.
   const [storyPick, setStoryPick] = useState<number | null>(null);
+  const mapMarkers = useMemo(
+    () => [...(map?.markers ?? []), ...(fetched.id === map?.id ? fetched.list : [])].filter((m) => !m.map_id || m.map_id === map?.id),
+    [map, fetched],
+  );
+  const stops = useMemo(() => (tl ? mapStops(tl, mapMarkers) : []), [tl, mapMarkers]);
   const nowValue = tl ? readValue(blobs, tl.read) : undefined;
-  const nowIdx = tl && nowValue !== undefined ? (stopAt(tl, nowValue) ?? 0) : undefined;
-  const storyMax = tl ? (!spoilers && nowIdx !== undefined ? nowIdx : tl.stops.length - 1) : 0;
-  const storyIdx = Math.min(Math.max(storyPick ?? nowIdx ?? 0, 0), storyMax);
-  const storyValue = tl && storyOn ? (storyIdx === nowIdx && nowValue !== undefined ? nowValue : tl.stops[storyIdx].value) : undefined;
+  const nowIdx = stops.length && nowValue !== undefined ? (stopAt(stops, nowValue) ?? 0) : undefined;
+  const storyMax = !spoilers && nowIdx !== undefined ? nowIdx : stops.length - 1;
+  const storyIdx = Math.min(Math.max(storyPick !== null ? (stopAt(stops, storyPick) ?? 0) : (nowIdx ?? 0), 0), Math.max(storyMax, 0));
+  const storyValue = tl && stops.length && storyOn ? (storyIdx === nowIdx && nowValue !== undefined ? nowValue : stops[storyIdx].value) : undefined;
   const storyAway = storyIdx !== nowIdx;
   const storyAt = useMemo<StoryAt | undefined>(
     () => (tl && storyValue !== undefined ? { value: storyValue, read: tl.read, away: storyAway } : undefined),
@@ -903,10 +929,10 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       <div class="map-top">
         {rows.length >= PICKER_MIN && <MapPicker maps={rows} current={map} hereId={hereRow} onPick={pick} />}
         {openOverview && !ovOpen && <button class="chip" onClick={() => openOverview(null)}><Icon name="globe" /> {t("World")}</button>}
-        {tl && !ovOpen && <button class="chip" aria-pressed={storyOn} onClick={toggleStory}><Icon name="timeline" /> {t("Timeline")}</button>}
+        {stops.length > 0 && !ovOpen && <button class="chip" aria-pressed={storyOn} onClick={toggleStory}><Icon name="timeline" /> {t("Timeline")}</button>}
       </div>
-      {tl && storyOn && !ovOpen && (
-        <TimelineBar tl={tl} idx={storyIdx} max={storyMax} now={nowIdx} details={spoilers || nowIdx !== undefined} onPick={setStoryPick} />
+      {stops.length > 0 && storyOn && !ovOpen && (
+        <TimelineBar stops={stops} idx={storyIdx} max={storyMax} now={nowIdx} details={spoilers || nowIdx !== undefined} onPick={(i) => setStoryPick(stops[i].value)} />
       )}
       {rows.length > 1 && rows.length < PICKER_MIN && (
         <div class="chips" role="tablist">
