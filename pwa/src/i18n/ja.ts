@@ -49,6 +49,8 @@ const ja: Record<string, string> = {
   "Could not unpair that device.": "デバイスのペアリングを解除できませんでした。",
   "Currently at": "現在地",
   "Daily progress ({day})": "日別の進捗（{day}）",
+  "Recent": "最近",
+  "All goals": "すべての目標",
   "Daily progress": "日別の進捗",
   "Danger zone": "危険な操作",
   "Data": "データ",

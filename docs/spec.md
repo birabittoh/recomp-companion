@@ -982,7 +982,12 @@ The server keeps, per user and game:
   (shot included) when it came up to the page's `merge_s` seconds before. An
   auto screenshot whose `trigger` names `<kind>:<id>` is attached to that
   event; a trigger may list several, separated by `|` (at most 255
-  characters), so one shot serves a batch. Kept forever (tiny).
+  characters), so one shot serves a batch. Kept forever (tiny). A pack with
+  `"event_shots": true` (goals read from blobs, which the game does not see
+  happen) has the server ask for the picture: a sync recording 1 to 10 such
+  events with no auto shot queues a `screenshot` request (3.7) whose
+  `params.for` is their trigger; the `shot_id` the device answers with is
+  attached to them.
 * **daily snapshots**: for each local day, the stat values first and last
   seen that day; the delta is last minus first (per key for breakdowns).
   Days are in the player's local time, from `tz_offset_min` (minutes east of

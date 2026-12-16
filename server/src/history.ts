@@ -56,7 +56,9 @@ function eventRules(pack: Pack | undefined): EventRules {
  * watched checklist flag set: one event, kept forever. An item a reward gives is shown as the
  * reward alone when both arrive together, or folded into it within the page's merge window.
  */
-export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, touched: Touched): void {
+export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, touched: Touched): string[] {
+  /** Goals ("<kind>:<id>") first recorded now that no auto shot names: a server asked shot may serve them. */
+  const bare: string[] = [];
   const now = nowS(c);
   const ins = c.db.prepare("INSERT OR IGNORE INTO events (user_id, game_id, kind, id, at, day) VALUES (?, ?, ?, ?, ?, ?)");
   const link = c.db.prepare(
@@ -64,12 +66,15 @@ export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, to
        AND instr('|' || trig || '|', '|' || ? || '|') > 0 ORDER BY seq DESC LIMIT 1)
      WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ? AND shot_id IS NULL`,
   );
-  const one = (kind: string, id: string, at: number): void => {
+  const shotOf = c.db.prepare("SELECT shot_id FROM events WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ?");
+  const one = (kind: string, id: string, at: number): boolean => {
     const when = at >= MIN_PLAUSIBLE && at <= now + 86400 ? at : now;
-    if (ins.run(d.user_id, d.game_id, kind, id, when, dayKey(when, tz)).changes) link.run(d.user_id, d.game_id, `${kind}:${id}`, d.user_id, d.game_id, kind, id);
+    if (!ins.run(d.user_id, d.game_id, kind, id, when, dayKey(when, tz)).changes) return false;
+    link.run(d.user_id, d.game_id, `${kind}:${id}`, d.user_id, d.game_id, kind, id);
+    return !(shotOf.get(d.user_id, d.game_id, kind, id) as { shot_id: string | null }).shot_id;
   };
-  for (const id of touched.milestones) if (doc.milestones[id]?.done) one("milestone", id, doc.milestones[id].at);
-  for (const id of touched.achievements) if (doc.achievements[id]?.unlocked) one("achievement", id, doc.achievements[id].at);
+  for (const id of touched.milestones) if (doc.milestones[id]?.done && one("milestone", id, doc.milestones[id].at)) bare.push(`milestone:${id}`);
+  for (const id of touched.achievements) if (doc.achievements[id]?.unlocked && one("achievement", id, doc.achievements[id].at)) bare.push(`achievement:${id}`);
   const rules = eventRules(c.packs.get(d.game_id));
   const folded = new Set(touched.flags.flatMap((f) => (rules.folds.has(f) ? [`${rules.folds.get(f)!.kind}:${rules.folds.get(f)!.id}`] : [])));
   for (const id of touched.items) for (const r of rules.items) if (r.ids.has(id) && !folded.has(`${r.kind}:${id}`)) one(r.kind, id, now);
@@ -87,6 +92,7 @@ export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, to
     drop.run(d.user_id, d.game_id, f.kind, f.id);
     if (prev.shot_id) adopt.run(prev.shot_id, d.user_id, d.game_id, kind, String(flag));
   }
+  return bare;
 }
 
 /** An auto shot arriving after its events were recorded gets attached to each goal its trigger names. */

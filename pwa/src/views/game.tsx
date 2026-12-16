@@ -24,7 +24,7 @@ import { ItemsView } from "./items";
 import { CommunityView } from "./community";
 import { GameHome } from "./gamehome";
 import { MapsTab } from "./maps";
-import { MilestonesTab } from "./milestones";
+import { GoalsView } from "./goals";
 import { Overview } from "./overview";
 import { RosterDetail, RosterView } from "./roster";
 import { pt } from "../packstrings";
@@ -212,9 +212,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
       ) : (
         <>
           {view === "overview" && <Overview data={data} gameId={gameId} />}
-          {view === "goals" && (
-            <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} agg={agg} category={params.get("category")} focus={params.get("focus")} />
-          )}
+          {view === "goals" && <GoalsView data={data} gameId={gameId} params={params} spoilers={spoilers} agg={agg} online={pres ? pres.online : true} />}
           {view === "stats" && <StatsTab data={data} gameId={gameId} spoilers={spoilers} agg={agg} />}
           {view === "trophies" && <AchievementsTab data={data} gameId={gameId} agg={agg} />}
           {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} online={onlineRef.current} />}

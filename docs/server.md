@@ -159,7 +159,10 @@ a pack.
   {device_token}` returns `{ok, state}`: the merged per user state in the
   sync `state` shape.
 * Pack extras: `labels` (tables of `key: text`), stat `breakdown {labels,
-  groups}`, stat `tiers` (strictly ascending numbers), `play_time_stat`. All are
+  groups}`, stat `tiers` (strictly ascending numbers), `play_time_stat`,
+  `goals_recent` (boolean, passed to the PWA as `pack.goals_recent`),
+  `event_shots` (boolean: goals found done in a sync ask the device for a
+  screenshot, spec 8.3). All are
   validated on load; a bad pack is skipped like any invalid one.
 * A breakdown stat is an object `{"<key>" | "<group>/<key>": number}` on the
   wire and in `state.stats` of the games reply. Deltas merge per key, a `full`

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mk } from "./helpers.js";
+import { validatePack } from "../src/packs.js";
 
 async function player(t: ReturnType<typeof mk>, name: string, state: Record<string, unknown>) {
   const cookie = await t.login(name);
@@ -64,5 +65,15 @@ test("a pack can turn community numbers off", async () => {
   t.ctx.packs.get("example")!.community = false;
   assert.deepEqual((await t.call("GET", "/api/v1/games/example/aggregate", { cookie: a })).json, { ok: true, available: false, disabled: true });
   assert.equal((await t.call("GET", "/api/v1/games/example", { cookie: a })).json.pack.community, false);
+  t.close();
+});
+
+test("a pack can put the daily timeline first on the Goals page", async () => {
+  assert.deepEqual(validatePack({ schema: 1, id: "p", title: "P", goals_recent: "yes" }, "p").errors, ["goals_recent must be a boolean"]);
+  const t = mk();
+  const a = await player(t, "a", { milestones: { cave: { done: true } } });
+  assert.equal((await t.call("GET", "/api/v1/games/example", { cookie: a })).json.pack.goals_recent, undefined);
+  t.ctx.packs.get("example")!.goals_recent = true;
+  assert.equal((await t.call("GET", "/api/v1/games/example", { cookie: a })).json.pack.goals_recent, true);
   t.close();
 });

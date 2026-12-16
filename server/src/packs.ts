@@ -95,6 +95,10 @@ export interface Pack {
   play_time_stat?: string;
   /** False turns off community numbers for this game. */
   community?: boolean;
+  /** True puts the daily progress timeline first on the Goals page, as a Recent tab. */
+  goals_recent?: boolean;
+  /** True: goals the server finds done (read from blobs) ask the playing device for a screenshot. */
+  event_shots?: boolean;
   /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
   catalogue_version: string;
 }
@@ -277,6 +281,8 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
   }
   if (raw.authoritative !== undefined && typeof raw.authoritative !== "boolean") errors.push("authoritative must be a boolean");
   if (raw.community !== undefined && typeof raw.community !== "boolean") errors.push("community must be a boolean");
+  if (raw.goals_recent !== undefined && typeof raw.goals_recent !== "boolean") errors.push("goals_recent must be a boolean");
+  if (raw.event_shots !== undefined && typeof raw.event_shots !== "boolean") errors.push("event_shots must be a boolean");
   if (raw.play_time_stat !== undefined && (typeof raw.play_time_stat !== "string" || !ID_RE.test(raw.play_time_stat))) errors.push("bad play_time_stat");
   let tables: Record<string, unknown> = {};
   if (raw.labels !== undefined) {

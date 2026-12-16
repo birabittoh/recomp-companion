@@ -3,6 +3,7 @@ import { type Ctx, type DeviceRow, authDevice, nowS, readJson, requireUser } fro
 import { HttpError, ID_RE, randomHex } from "./util.js";
 import type { Loc, StateDoc } from "./state.js";
 import { parseLocation } from "./device.js";
+import { attachShot } from "./history.js";
 
 export const REQUEST_TTL_S = 60;
 const ONLINE_S = 90;
@@ -42,6 +43,24 @@ function takeRequests(c: Ctx, d: DeviceRow): { id: string; type: string; params:
   return rows.map((r) => ({ id: r.id, type: r.type, params: JSON.parse(r.params) }));
 }
 
+/** At most this many goals in one sync get a server asked shot; more is a save loaded, not play. */
+export const EVENT_SHOT_MAX = 10;
+
+/**
+ * Asks the device for a screenshot of goals the server found done (`event_shots` packs: goals read
+ * from blobs, which the game itself does not know about). The request carries the goals in
+ * `params.for`; the shot it answers with is attached to their events.
+ */
+export function queueEventShot(c: Ctx, d: DeviceRow, goals: string[]): void {
+  if (goals.length === 0 || goals.length > EVENT_SHOT_MAX) return;
+  const t = nowS(c);
+  const pend = (c.db.prepare("SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND status IN ('pending','sent') AND created_at > ?").get(d.user_id, t - REQUEST_TTL_S) as { n: number }).n;
+  if (pend >= MAX_PENDING) return;
+  let trigger = "";
+  for (const g of goals) if (trigger.length + g.length + 1 <= 255) trigger = trigger ? `${trigger}|${g}` : g;
+  c.db.prepare("INSERT INTO requests (id, user_id, game_id, type, params, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(`r_${randomHex(8)}`, d.user_id, d.game_id, "screenshot", JSON.stringify({ for: trigger }), t);
+}
+
 /** Stores responses the game sent for requests assigned to it. */
 export function storeResponses(c: Ctx, d: DeviceRow, v: unknown): void {
   if (v === undefined) return;
@@ -50,9 +69,16 @@ export function storeResponses(c: Ctx, d: DeviceRow, v: unknown): void {
     if (!isObj(r) || typeof r.id !== "string") throw new HttpError(400, "bad_request");
     const body = JSON.stringify({ ok: r.ok !== false, data: r.data ?? null });
     if (body.length > MAX_RESULT_BYTES) throw new HttpError(413, "too_large");
-    c.db
+    const done = c.db
       .prepare("UPDATE requests SET status = 'done', result = ? WHERE id = ? AND device_id = ? AND status = 'sent'")
-      .run(body, r.id, d.id);
+      .run(body, r.id, d.id).changes;
+    // A shot the server asked for goals belongs to their events.
+    const shot = isObj(r.data) && typeof r.data.shot_id === "string" ? r.data.shot_id : undefined;
+    if (!done || r.ok === false || !shot) continue;
+    const req = c.db.prepare("SELECT type, params FROM requests WHERE id = ?").get(r.id) as { type: string; params: string };
+    const goals = req.type === "screenshot" ? (JSON.parse(req.params) as { for?: unknown }).for : undefined;
+    const own = c.db.prepare("SELECT 1 FROM screenshots WHERE id = ? AND user_id = ? AND game_id = ?").get(shot, d.user_id, d.game_id);
+    if (typeof goals === "string" && own) attachShot(c, d, shot, goals);
   }
 }
 

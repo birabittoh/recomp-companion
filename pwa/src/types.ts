@@ -483,6 +483,8 @@ export interface Pack {
   timeline?: MapTimeline;
   /** False: the game shows no community numbers. */
   community?: boolean;
+  /** True: the Goals page opens on a Recent tab, the daily progress timeline. */
+  goals_recent?: boolean;
   /** Releases a guest can pick from, default first (guest replies only). */
   variants?: { id: string; label: string }[];
 }

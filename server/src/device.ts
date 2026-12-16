@@ -9,7 +9,7 @@ import {
 } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { albumMissing, storeAlbumImage } from "./album.js";
-import { pendingFor, storeResponses } from "./live.js";
+import { pendingFor, queueEventShot, storeResponses } from "./live.js";
 import { type Entry, type Pack, VARIANT_RE } from "./packs.js";
 import { recordEvents, recordSnapshot } from "./history.js";
 import { readFlags, readMilestone, readValue } from "./derive.js";
@@ -503,7 +503,8 @@ export function registerDevice(app: Hono, c: Ctx): void {
         .prepare("UPDATE devices SET state = ?, last_sync = ?, game_version = ?, tz_offset_min = ? WHERE id = ?")
         .run(JSON.stringify(next), t, str(b.game_version, 32) || d.game_version, tz, d.id);
       if (defs) saveBase(c, d.user_id, d.game_id, undefined, mergeDefs(loadBase(c, d.user_id, d.game_id).defs, defs));
-      recordEvents(c, d, tz, next, touched);
+      const bare = recordEvents(c, d, tz, next, touched);
+      if (pack?.event_shots) queueEventShot(c, d, bare);
       recordSnapshot(c, d, tz);
     });
     storeResponses(c, d, b.responses);

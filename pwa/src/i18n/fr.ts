@@ -49,6 +49,8 @@ const fr: Record<string, string> = {
   "Could not unpair that device.": "Impossible de dissocier cet appareil.",
   "Currently at": "Vous êtes à",
   "Daily progress ({day})": "Progression du jour ({day})",
+  "Recent": "Récents",
+  "All goals": "Tous les objectifs",
   "Daily progress": "Progression du jour",
   "Danger zone": "Zone de danger",
   "Data": "Données",

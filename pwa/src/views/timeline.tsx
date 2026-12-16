@@ -58,9 +58,14 @@ function EventRow({ e, gameId, onOpen }: { e: TimelineEvent; gameId: string; onO
   );
 }
 
-export function TimelineView({ gameId, data, params, online = true }: { gameId: string; data: GameData; params: URLSearchParams; online?: boolean }) {
+/**
+ * `base` and `keep` place the view under another route (the Goals page's Recent tab keeps its own
+ * query); `eventsOnly` leaves the Data tab out.
+ */
+export function TimelineView({ gameId, data, params, online = true, base: at0, keep, eventsOnly }: {
+  gameId: string; data: GameData; params: URLSearchParams; online?: boolean; base?: string; keep?: Record<string, string>; eventsOnly?: boolean }) {
   const date = params.get("date") ?? undefined;
-  const tab: Tab = params.get("tab") === "data" ? "data" : "timeline";
+  const tab: Tab = !eventsOnly && params.get("tab") === "data" ? "data" : "timeline";
   const [days, setDays] = useState<Day[] | null>(() => cacheGet<Day[]>(`days:${gameId}`)?.data ?? null);
   const [tl, setTl] = useState<Timeline | null>(null);
   const [at, setAt] = useState(0);
@@ -68,10 +73,10 @@ export function TimelineView({ gameId, data, params, online = true }: { gameId: 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const [open, setOpen] = useState<TimelineEvent | null>(null);
-  const base = `/games/${encodeURIComponent(gameId)}/timeline`;
+  const base = at0 ?? `/games/${encodeURIComponent(gameId)}/timeline`;
 
   const go = (next: { date?: string; tab?: Tab }) => {
-    const q = new URLSearchParams();
+    const q = new URLSearchParams(keep);
     const d = next.date ?? date;
     const t = next.tab ?? tab;
     if (d) q.set("date", d);
@@ -138,13 +143,15 @@ export function TimelineView({ gameId, data, params, online = true }: { gameId: 
       {stale && at > 0 && <StaleBanner at={at} onRetry={reload} />}
       {error && <ErrorBanner>{error}</ErrorBanner>}
 
-      <div class="daily-tabs" role="tablist">
-        {(["timeline", "data"] as const).map((k) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => go({ tab: k })}>
-            {k === "timeline" ? t("Timeline") : t("Data")}
-          </button>
-        ))}
-      </div>
+      {!eventsOnly && (
+        <div class="daily-tabs" role="tablist">
+          {(["timeline", "data"] as const).map((k) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => go({ tab: k })}>
+              {k === "timeline" ? t("Timeline") : t("Data")}
+            </button>
+          ))}
+        </div>
+      )}
 
       <h2 class="daily-title">{heading}</h2>
       <div class="daily-meta">

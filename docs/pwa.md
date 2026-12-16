@@ -122,6 +122,11 @@ from `/days`). `?date=YYYY-MM-DD&tab=data` deep links. Cards use the pack
 colours; the ornate look is CSS only, so it follows whatever theme the pack
 sets.
 
+A pack with `"goals_recent": true` also shows that timeline on the Goals page
+(`views/goals.tsx`): two tabs, "Recent" first (the Timeline tab alone, no Data
+tab) and "All goals". Recent opens by default; `?category=` or `?focus=` open the
+list, `?show=recent|all` picks a tab. A guest has no history and gets the list only.
+
 Stats with `breakdown` or `tiers` show the same list and bar on the Stats
 view, using the label tables from `catalogue.labels` (or `pack.labels`).
 Breakdown keys may be `group/key`; `groups` in the stat titles the toggle.

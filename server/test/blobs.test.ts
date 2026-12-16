@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { readOk, readValue, type Read } from "../src/derive.js";
 import { validatePack } from "../src/packs.js";
-import { mk } from "./helpers.js";
+import { mk, shotBody } from "./helpers.js";
 
 const b = new Uint8Array([0x05, 0x00, 0xff, 0x01, 1, 0, 3, 0, 9, 0]);
 const rd = (r: Omit<Read, "blob">) => readValue({ s: b }, { blob: "s", ...r });
@@ -79,6 +79,34 @@ test("blobs drive milestones, stats and flags, and are fetched apart", async () 
     assert.equal((await t.call("GET", "/api/v1/games/auth/blobs/save", { cookie: await t.login("bob") })).status, 404);
     assert.equal((await sync({ blobs: { save: "!!" } })).status, 400);
     assert.equal((await sync({ blobs: { save: Buffer.alloc(200_000).toString("base64") } })).status, 413);
+  } finally {
+    t.close();
+  }
+});
+
+test("event_shots: goals read from a blob ask the device for a picture, attached to their events", async () => {
+  const t = mk();
+  try {
+    const pack = t.ctx.packs.get("auth")!;
+    pack.milestones.push({ id: "kills", title: "Kills", total: 10, read: { blob: "save", at: 0 } });
+    const ck = await t.login();
+    const { token } = await t.pair(ck, "auth");
+    const sync = async (x: number, more: object = {}) =>
+      (await t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "auth", state: { blobs: { save: Buffer.from([x]).toString("base64") } }, ...more } })).json;
+    const asks = (r: { requests: { type: string; params: { for?: string } }[] }) => r.requests.filter((q) => q.type === "screenshot");
+    assert.deepEqual(asks(await sync(1)), []);
+    assert.deepEqual(asks(await sync(12)), [], "off unless the pack asks");
+    pack.event_shots = true;
+    pack.milestones.push({ id: "more", title: "More", total: 20, read: { blob: "save", at: 0 } });
+    assert.deepEqual(asks(await sync(1)), [], "the baseline was set");
+    const [q] = asks(await sync(25)) as unknown as { id: string; params: { for: string } }[];
+    assert.equal(q.params.for, "milestone:more");
+    const shot = (await t.call("POST", "/api/v1/device/screenshot", { body: shotBody(token, { kind: "manual", trigger: "remote" }) })).json.id;
+    await sync(25, { responses: [{ id: q.id, ok: true, data: { shot_id: shot } }] });
+    const evs = (await t.call("GET", "/api/v1/games/auth/timeline", { cookie: ck })).json.events;
+    assert.equal(evs.find((e: { id: string }) => e.id === "more").shot.id, shot);
+    assert.equal(evs.find((e: { id: string }) => e.id === "kills").shot, undefined);
+    assert.ok(validatePack({ schema: 1, id: "p", title: "P", event_shots: 1 }, "p").errors.includes("event_shots must be a boolean"));
   } finally {
     t.close();
   }
