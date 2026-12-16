@@ -473,3 +473,14 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .marker.k .kind-img { position: absolute; left: 7px; top: 7px; width: 14px; height: 14px; background: #fff; }
 .map-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 30vh; overflow-y: auto; }
 .pixelated { image-rendering: pixelated; }
+
+/* map timeline */
+.timeline-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 0 8px; }
+.timeline-track { position: relative; flex: 1 1 160px; min-width: 120px; padding-bottom: 6px; }
+.timeline-track input[type="range"] { width: 100%; margin: 0; accent-color: var(--primary); }
+.timeline-ticks { position: absolute; left: 8px; right: 8px; bottom: 0; height: 6px; pointer-events: none; }
+.timeline-ticks i { position: absolute; top: 0; width: 2px; height: 6px; margin-left: -1px; background: var(--muted); border-radius: 1px; }
+.timeline-ticks i.now { width: 4px; margin-left: -2px; background: var(--accent); }
+.timeline-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 100%; order: 10; font-size: 0.9rem; }
+.timeline-text span { color: var(--muted); font-size: 0.85rem; }
+.timeline-bar > .chip { min-height: 34px; padding: 0 12px; }

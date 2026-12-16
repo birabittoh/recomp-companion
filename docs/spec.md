@@ -680,6 +680,14 @@ at `(ox + k*px, oy + k*py)`. It is ignored in a pack with no overview.
 A marker's `read` and `total` work as a milestone's (§4.4), evaluated in the PWA: it is
 done once they, or its flags, say so.
 
+Timeline (pack level, optional): `timeline: { "read": {...}, "stops": [{ "value", "label", "detail"? }] }`,
+stops ascending, labels are pack strings. The map then offers a slider over the stops: it starts
+at the last stop not past the value `read` gives (the first without one) and, with spoilers off,
+goes no further. While it is out, a marker with `during: [[from, to], ...]` shows only when the
+slider's value is in one of the ranges (`to` included), one with `timeline_only: true` only then; a
+marker whose `read` equals the timeline's is done from its `total` on; away from the save's own stop
+the save's flags and live actors are left out.
+
 ## 5. Screenshots: storage budget
 
 Client side (defaults, overridable, and the server's `/sync` reply may lower

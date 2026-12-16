@@ -89,6 +89,8 @@ export interface Pack {
   marker_kinds?: MarkerKind[];
   /** Where a reported blob holds the flag bitset (spec 4.4). */
   flags_read?: FlagRead;
+  /** The map's progress slider: a value read from a blob and the stops it steps through. */
+  timeline?: { read: Read; stops: { value: number; label: string; detail?: string }[] };
   /** Id of the stat holding play time in seconds, used for the per day summary. */
   play_time_stat?: string;
   /** False turns off community numbers for this game. */
@@ -233,9 +235,15 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
       if (k.focus !== undefined && (typeof k.focus !== "string" || !ID_RE.test(k.focus))) errors.push(`${at}.markers[${j}]: bad focus`);
       if (k.icon !== undefined && !safeRel(k.icon)) errors.push(`${at}.markers[${j}]: bad icon`);
       if (k.variants !== undefined && badVariants(k.variants)) errors.push(`${at}.markers[${j}]: bad variants`);
+      if (k.during !== undefined && !duringOk(k.during)) errors.push(`${at}.markers[${j}]: bad during`);
+      if (k.timeline_only !== undefined && typeof k.timeline_only !== "boolean") errors.push(`${at}.markers[${j}]: bad timeline_only`);
     });
   }
 }
+
+/** A marker's `during`: [from, to] pairs of finite numbers, from not past to. */
+const duringOk = (v: unknown): boolean =>
+  Array.isArray(v) && v.length > 0 && v.length <= 256 && v.every((r) => Array.isArray(r) && r.length === 2 && r.every(Number.isFinite) && r[0] <= r[1]);
 
 /** Breakdown, tier, label and flag checks (§8.1, §8.2). */
 function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
@@ -244,6 +252,13 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
     if (!isObj(v) || Object.entries(v).some(([k, l]) => !VARIANT_RE.test(k) || typeof l !== "string")) errors.push("variant_labels must map variant ids to strings");
   }
   if (raw.flags_read !== undefined && !flagReadOk(raw.flags_read)) errors.push("bad flags_read");
+  if (raw.timeline !== undefined) {
+    const tl = raw.timeline;
+    const stopOk = (s: unknown) => isObj(s) && Number.isFinite(s.value) && typeof s.label === "string" && !!s.label && s.label.length <= 200 && (s.detail === undefined || (typeof s.detail === "string" && s.detail.length <= 400));
+    if (!isObj(tl) || !readOk(tl.read) || !Array.isArray(tl.stops) || !tl.stops.length || tl.stops.length > 1000 || !tl.stops.every(stopOk))
+      errors.push("timeline needs a read and 1 to 1000 stops with a value and a label");
+    else if (tl.stops.some((s, i) => i > 0 && (s as { value: number }).value <= (tl.stops as { value: number }[])[i - 1].value)) errors.push("timeline stops must be in ascending order");
+  }
   for (const k of ["milestones", "stats"]) {
     const l = raw[k];
     if (Array.isArray(l)) l.forEach((e, i) => isObj(e) && e.read !== undefined && !readOk(e.read) && errors.push(`${k}[${i}]: bad read`));

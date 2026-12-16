@@ -260,6 +260,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       id: pack.id, title: pack.title, short_title: pack.short_title ?? pack.title, icon: pack.icon ? `/packs/${gid}/${pack.icon}` : null, base_url: `/packs/${gid}/`,
       theme: pack.theme ?? {}, default_variant: pack.default_variant ?? null, ...(pack.community === false ? { community: false } : {}),
       ...(pack.play_time_stat ? { play_time_stat: pack.play_time_stat } : {}), ...(pack.marker_kinds ? { marker_kinds: pack.marker_kinds } : {}), ...(pack.flags_read ? { flags_read: pack.flags_read } : {}),
+      ...(pack.timeline ? { timeline: pack.timeline } : {}),
       maps: mapsForVariant(pack.maps, variant), overview: overviewForVariant(pack.overview, variant),
       home: projectHomeFor(pack.home, gid, variant, pages.map((p) => p.id)), pages,
       screenshot_variants: (pack.screenshot_variants ?? []).filter((v) => /^[a-z0-9_-]{1,16}$/.test(typeof v === "string" ? v : String(v?.id))), strings: stringsInfo(gid),

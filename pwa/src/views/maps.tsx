@@ -7,7 +7,7 @@ import { pt } from "../packstrings";
 import { linkHref } from "../pages";
 import { showQuery } from "../router";
 import { KindGlyph, kindInfo, kindStyle, useMarkerKinds } from "../markerkinds";
-import type { GameData, GameMap, Marker, Overview } from "../types";
+import type { GameData, GameMap, Marker, MapTimeline, Overview } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
 import { extension } from "../ext";
 import type { MapArea } from "../ext";
@@ -15,7 +15,8 @@ import { findMap } from "../mapalias";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
 import { useBlobs } from "../blobs";
-import { readMilestone } from "../derive";
+import { readMilestone, readValue } from "../derive";
+import type { Read } from "../derive";
 import { onControl, usePanZoom } from "../panzoom";
 import { loadOverview, overviewSources, pickOverview } from "../overview";
 import { AltSwitch } from "./altswitch";
@@ -80,6 +81,60 @@ const loadHidden = (pack: GameData["pack"]): string[] => {
     return initial;
   }
 };
+// Whether the timeline slider is out, per pack.
+const timelineKey = (pack: GameData["pack"]) => `rcomp.map.timeline:${pack?.id ?? ""}`;
+const loadTimelineOn = (pack: GameData["pack"]): boolean => {
+  try {
+    return localStorage.getItem(timelineKey(pack)) === "1";
+  } catch {
+    return false;
+  }
+};
+const saveTimelineOn = (on: boolean, pack: GameData["pack"]) => {
+  try {
+    localStorage.setItem(timelineKey(pack), on ? "1" : "0");
+  } catch {
+    // storage can be blocked; the choice then lasts for the session only
+  }
+};
+
+// The last stop at or before the value; undefined before the first.
+function stopAt(tl: MapTimeline, value: number): number | undefined {
+  let at: number | undefined;
+  tl.stops.forEach((s, i) => {
+    if (s.value <= value) at = i;
+  });
+  return at;
+}
+
+/** The progress slider above the map: earlier and later, the stop's label, a way back to the save's point. */
+function TimelineBar(props: { tl: MapTimeline; idx: number; max: number; now?: number; details: boolean; onPick: (i: number) => void }) {
+  const { tl, idx, max, now } = props;
+  const stop = tl.stops[idx];
+  const label = pt(stop.label) ?? stop.label;
+  const detail = props.details ? pt(stop.detail) : undefined;
+  const pos = (i: number) => `${max ? (i / max) * 100 : 0}%`;
+  return (
+    <div class="timeline-bar">
+      <button class="icon-btn" disabled={idx <= 0} aria-label={t("Earlier")} onClick={() => props.onPick(idx - 1)}><Icon name="chev_left" /></button>
+      <div class="timeline-track">
+        <input type="range" min={0} max={max} step={1} value={idx} aria-label={t("Timeline")} aria-valuetext={label} disabled={!max}
+          onInput={(e) => props.onPick(Number((e.target as HTMLInputElement).value))} />
+        <div class="timeline-ticks" aria-hidden="true">
+          {props.details && tl.stops.slice(0, max + 1).map((s, i) => (s.detail ? <i key={i} style={{ left: pos(i) }} /> : null))}
+          {now !== undefined && now <= max && <i class="now" style={{ left: pos(now) }} />}
+        </div>
+      </div>
+      <button class="icon-btn" disabled={idx >= max} aria-label={t("Later")} onClick={() => props.onPick(idx + 1)}><Icon name="chev_right" /></button>
+      <div class="timeline-text">
+        <b>{label}</b>
+        {detail && <span>{detail}</span>}
+      </div>
+      {now !== undefined && idx !== now && <button class="chip" onClick={() => props.onPick(now)}>{t("Now")}</button>}
+    </div>
+  );
+}
+
 const saveHidden = (v: string[], pack: GameData["pack"]) => {
   try {
     localStorage.setItem(hiddenKey(pack), JSON.stringify(v));
@@ -134,8 +189,22 @@ function allSet(flags: number[], flag: (n: number) => boolean | undefined): bool
 
 type Blobs = Parameters<typeof readMilestone>[0];
 
+/** Where the timeline slider stands: its value, the read it replaces, and whether it is away from the save's own. */
+interface StoryAt { value: number; read: Read; away: boolean }
+
+const sameRead = (a: Read, b: Read) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+// Whether a marker is on the map at that point of the game; timeline-only ones need the slider out.
+function onTimeline(m: Marker, at?: StoryAt): boolean {
+  if (!at) return !m.timeline_only;
+  return !m.during?.length || m.during.some(([a, b]) => at.value >= a && at.value <= b);
+}
+
 // Any of flag, flags and read may say a marker is done; undefined when none is known.
-function markerDone(m: Marker, flag: (n: number) => boolean | undefined, blobs: Blobs): boolean | undefined {
+// Away from the save's own point the save says nothing; only the timeline's value does.
+function markerDone(m: Marker, flag: (n: number) => boolean | undefined, blobs: Blobs, at?: StoryAt): boolean | undefined {
+  if (at && m.read && sameRead(m.read, at.read)) return at.value >= (m.total ?? 1);
+  if (at?.away) return undefined;
   const got = [
     typeof m.flag === "number" ? flag(m.flag) : undefined,
     Array.isArray(m.flags) && m.flags.length ? allSet(m.flags, flag) : undefined,
@@ -145,13 +214,14 @@ function markerDone(m: Marker, flag: (n: number) => boolean | undefined, blobs: 
 }
 
 // Inline and lazily loaded markers merged; the index keeps keys identical for every caller.
-function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolean | undefined = () => undefined, blobs: Blobs = {}): Pt[] {
+function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolean | undefined = () => undefined, blobs: Blobs = {}, at?: StoryAt): Pt[] {
   return [...(map.markers ?? []), ...fetched]
-    .filter((m) => !m.map_id || m.map_id === map.id)
-    .map((m, i) => ({
+    .map((m, i) => [m, i] as const)
+    .filter(([m]) => (!m.map_id || m.map_id === map.id) && onTimeline(m, at))
+    .map(([m, i]) => ({
       key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: pt(m.title) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
       ...(typeof m.flag === "number" ? { flag: m.flag } : {}),
-      opened: markerDone(m, flag, blobs),
+      opened: markerDone(m, flag, blobs, at),
       ...(m.focus ? { focusId: m.focus, linked: true } : {}),
       ...(m.icon ? { icon: m.icon } : {}),
       ...(m.links?.length ? { links: m.links } : {}),
@@ -637,18 +707,40 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   useEffect(() => rememberAlt(map), [curId]);
 
   const flag = useMemo(() => flagReader(data.state.flags), [data.state.flags]);
-  // The game reports the enemies and NPCs on the player's map: the pack's static markers then step aside.
-  const liveHere = !!map && !!loc && loc.map_id === map.id && Array.isArray(loc.actors);
 
+  const tl = data.pack?.timeline?.stops?.length ? data.pack.timeline : undefined;
+  const readBlobs = (r: Read) => [r.blob, ...(r.plus ?? []).map((p) => p.blob)];
   const blobNames = useMemo(
-    () => [...new Set([...(map?.markers ?? []), ...(fetched.id === map?.id ? fetched.list : [])].flatMap((m) => (m.read ? [m.read.blob, ...(m.read.plus ?? []).map((p) => p.blob)] : [])))],
-    [map, fetched],
+    () => [...new Set([...(map?.markers ?? []), ...(fetched.id === map?.id ? fetched.list : [])].flatMap((m) => (m.read ? readBlobs(m.read) : [])).concat(tl ? readBlobs(tl.read) : []))],
+    [map, fetched, tl],
   );
   const blobs = useBlobs(data, gameId, blobNames);
 
+  // The timeline: where the save is, how far the slider may go (no further than the save without spoilers).
+  const [storyOn, setStoryOn] = useState(() => loadTimelineOn(data.pack));
+  const [storyPick, setStoryPick] = useState<number | null>(null);
+  const nowValue = tl ? readValue(blobs, tl.read) : undefined;
+  const nowIdx = tl && nowValue !== undefined ? (stopAt(tl, nowValue) ?? 0) : undefined;
+  const storyMax = tl ? (!spoilers && nowIdx !== undefined ? nowIdx : tl.stops.length - 1) : 0;
+  const storyIdx = Math.min(Math.max(storyPick ?? nowIdx ?? 0, 0), storyMax);
+  const storyValue = tl && storyOn ? (storyIdx === nowIdx && nowValue !== undefined ? nowValue : tl.stops[storyIdx].value) : undefined;
+  const storyAway = storyIdx !== nowIdx;
+  const storyAt = useMemo<StoryAt | undefined>(
+    () => (tl && storyValue !== undefined ? { value: storyValue, read: tl.read, away: storyAway } : undefined),
+    [tl, storyValue, storyAway],
+  );
+  const toggleStory = () => {
+    setStoryOn(!storyOn);
+    saveTimelineOn(!storyOn, data.pack);
+  };
+
+  // The game reports the enemies and NPCs on the player's map: the pack's static markers then step aside,
+  // unless the timeline looks at another point of the game.
+  const liveHere = !!map && !!loc && loc.map_id === map.id && Array.isArray(loc.actors) && !storyAt?.away;
+
   const all = useMemo<Pt[]>(() => {
     if (!map) return [];
-    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag, blobs).filter((p) => p.linked || !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
+    const out = packPoints(map, fetched.id === map.id ? fetched.list : [], flag, blobs, storyAt).filter((p) => p.linked || !(liveHere && (p.kind === "enemy" || p.kind === "npc")));
     for (const m of milestoneViews(data.catalogue, data.state)) {
       milestoneMarkers(m).forEach((k, n) => {
         if ((k.map_id ?? map.id) === map.id)
@@ -656,7 +748,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       });
     }
     return spoilers ? out : out.filter((p) => !p.kind || kindInfo(p.kind).spoiler !== "hide" || p.opened).map(redact);
-  }, [map, data.catalogue, data.state.milestones, fetched, flag, blobs, liveHere, spoilers]);
+  }, [map, data.catalogue, data.state.milestones, fetched, flag, blobs, liveHere, spoilers, storyAt]);
 
   const tf = map?.transform;
   const actors = useMemo<ActorPin[]>(() => {
@@ -811,7 +903,11 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       <div class="map-top">
         {rows.length >= PICKER_MIN && <MapPicker maps={rows} current={map} hereId={hereRow} onPick={pick} />}
         {openOverview && !ovOpen && <button class="chip" onClick={() => openOverview(null)}><Icon name="globe" /> {t("World")}</button>}
+        {tl && !ovOpen && <button class="chip" aria-pressed={storyOn} onClick={toggleStory}><Icon name="timeline" /> {t("Timeline")}</button>}
       </div>
+      {tl && storyOn && !ovOpen && (
+        <TimelineBar tl={tl} idx={storyIdx} max={storyMax} now={nowIdx} details={spoilers || nowIdx !== undefined} onPick={setStoryPick} />
+      )}
       {rows.length > 1 && rows.length < PICKER_MIN && (
         <div class="chips" role="tablist">
           {rows.map((m) => (

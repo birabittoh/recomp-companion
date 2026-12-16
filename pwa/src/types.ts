@@ -59,6 +59,18 @@ export interface Marker {
   object_id?: number;
   /** Shown only for these game variants. */
   variants?: string[];
+  /** On the map only while the pack's timeline value is in one of these [from, to] ranges (to included). */
+  during?: [number, number][];
+  /** Shown only while the viewer scrubs the timeline: another place it stands for part of the game. */
+  timeline_only?: boolean;
+}
+
+/** The game's progress as a value the map's timeline slider steps through (spec 4). */
+export interface MapTimeline {
+  /** Where the save holds the value; markers whose `read` is this one are done from `total` on. */
+  read: Read;
+  /** The values the slider stops at, ascending, each with its pack string label. */
+  stops: { value: number; label: string; detail?: string }[];
 }
 
 export interface Milestone {
@@ -467,6 +479,8 @@ export interface Pack {
   strings?: Record<string, string>;
   marker_kinds?: MarkerKind[];
   flags_read?: FlagRead;
+  /** The map's progress slider. */
+  timeline?: MapTimeline;
   /** False: the game shows no community numbers. */
   community?: boolean;
   /** Releases a guest can pick from, default first (guest replies only). */

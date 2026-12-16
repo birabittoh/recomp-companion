@@ -1,0 +1,70 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MapsTab } from "../src/views/maps";
+import type { GameData, Marker } from "../src/types";
+
+const read = { blob: "save", at: 0 };
+const markers: Marker[] = [
+  { x: 10, y: 10, kind: "npc", title: "Early", during: [[1, 3]] },
+  { x: 20, y: 20, kind: "npc", title: "Late", during: [[5, 9]] },
+  { x: 30, y: 30, kind: "npc", title: "Moved", during: [[5, 9]], timeline_only: true },
+  { x: 40, y: 40, kind: "npc", title: "Always" },
+];
+const data = (value?: number): GameData => ({
+  pack: {
+    id: "g", title: "G", maps: [{ id: "town", title: "Town", image: "a.png", width: 400, height: 400, markers }],
+    timeline: { read, stops: [{ value: 1, label: "One" }, { value: 2, label: "Two" }, { value: 5, label: "Five", detail: "Battle" }] },
+  },
+  catalogue: { categories: [], milestones: [], stats: [], achievements: [] },
+  state: value === undefined ? {} : { blobs: { save: { hash: `h${value}`, size: 1, updated_at: 0, bytes: Uint8Array.of(value) } } },
+});
+const show = (value?: number, spoilers = true) =>
+  render(<MapsTab data={data(value)} gameId="g" params={new URLSearchParams("map=town")} spoilers={spoilers} online />);
+const shown = () => ["Early", "Late", "Moved", "Always"].filter((n) => screen.queryByRole("button", { name: n }));
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} unobserve() {} });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("map timeline", () => {
+  it("shows every marker but the timeline's own while it is in", () => {
+    show(3);
+    expect(shown()).toEqual(["Early", "Late", "Always"]);
+  });
+
+  it("starts at the save's point and steps through the game", async () => {
+    show(3);
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    expect(await screen.findByText("Two")).toBeTruthy();
+    expect(shown()).toEqual(["Early", "Always"]);
+    expect(screen.queryByRole("button", { name: "Now" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.getByText("Five")).toBeTruthy();
+    expect(screen.getByText("Battle")).toBeTruthy();
+    expect(shown()).toEqual(["Late", "Moved", "Always"]);
+    fireEvent.click(screen.getByRole("button", { name: "Now" }));
+    expect(shown()).toEqual(["Early", "Always"]);
+  });
+
+  it("goes no further than the save without spoilers", async () => {
+    show(3, false);
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    await screen.findByText("Two");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Later" }) as HTMLButtonElement).disabled).toBe(true));
+  });
+
+  it("starts at the beginning without a save", () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    expect(screen.getByText("One")).toBeTruthy();
+    expect(shown()).toEqual(["Early", "Always"]);
+  });
+});
