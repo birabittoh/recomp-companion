@@ -5,6 +5,7 @@ import { Icon } from "../icons";
 import { t } from "../i18n";
 import { pt } from "../packstrings";
 import { linkHref } from "../pages";
+import { UnitSign, withUnit } from "../unitsign";
 import { showQuery } from "../router";
 import { KindGlyph, kindInfo, kindStyle, useMarkerKinds } from "../markerkinds";
 import type { GameData, GameMap, Marker, MapTimeline, Overview } from "../types";
@@ -44,6 +45,7 @@ interface Pt {
   linked?: boolean;
   /** Pack relative image of what it holds. */
   icon?: string;
+  unit?: Marker["unit"];
   links?: Marker["links"];
 }
 
@@ -179,7 +181,7 @@ function redact(p: Pt): Pt {
   if (PLAIN_KINDS.has(p.kind)) return p;
   // NPC names always show; their detail is what they give.
   if (p.kind === "npc") return { ...p, detail: undefined };
-  return { ...p, title: kindInfo(p.kind).one, detail: undefined, icon: undefined, links: undefined };
+  return { ...p, title: kindInfo(p.kind).one, detail: undefined, icon: undefined, unit: undefined, links: undefined };
 }
 
 // One fetch per file for the life of the page; failures are not cached so a retry works.
@@ -214,7 +216,8 @@ interface StoryAt { value: number; read: Read; away: boolean }
 
 const sameRead = (a: Read, b: Read) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-// Whether a marker is on the map at that point of the game; timeline-only ones need the slider out.
+// Whether a marker is on the map at that point of the game (the slider's, else the save's);
+// timeline-only ones need one of them.
 function onTimeline(m: Marker, at?: StoryAt): boolean {
   if (!at) return !m.timeline_only;
   return !m.during?.length || m.during.some(([a, b]) => at.value >= a && at.value <= b);
@@ -244,6 +247,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
       opened: markerDone(m, flag, blobs, at),
       ...(m.focus ? { focusId: m.focus, linked: true } : {}),
       ...(m.icon ? { icon: m.icon } : {}),
+      ...(m.unit ? { unit: m.unit } : {}),
       ...(m.links?.length ? { links: m.links } : {}),
       ...(typeof m.object_id === "number" ? { objectId: m.object_id } : {}),
     }));
@@ -472,8 +476,8 @@ function MapCanvas(props: {
             key={p.key}
             class={`marker${p.kind ? ` k k-${kindClass(p.kind)}` : ""}${p.done ? " done" : ""}${p.opened ? " opened" : ""}${sel?.key === p.key ? " sel" : ""}`}
             style={{ left: `${p.x}px`, top: `${p.y}px`, ...(p.kind ? kindStyle(p.kind) : {}) }}
-            aria-label={p.title}
-            title={p.title}
+            aria-label={withUnit(p.title, p.unit)}
+            title={withUnit(p.title, p.unit)}
             onClick={(e) => {
               e.stopPropagation();
               if (!gesture.current.moved) setSel(p);
@@ -548,17 +552,25 @@ function MapCanvas(props: {
           <b>
             {cur.icon && <img class="item-icon" src={packUrl(props.gameId, cur.icon)} alt="" width={24} height={24} />}
             {cur.title}
+            {cur.unit && <UnitSign gameId={props.gameId} unit={cur.unit} />}
           </b>
           {sel.kind && <div class="muted small">{kindInfo(sel.kind).one}</div>}
           {cur.detail && <div class="detail">{cur.detail}</div>}
           {!!cur.links?.length && (
             <div class="map-links">
-              {cur.links.map((l) => (
-                <a key={`${l.page}:${l.id}`} class="chip" href={linkHref(props.gameId, l)}>
-                  {l.icon && <img class="item-icon" src={packUrl(props.gameId, l.icon)} alt="" width={24} height={24} loading="lazy" />}
-                  {pt(l.title)}
-                </a>
-              ))}
+              {cur.links.map((l, i) => {
+                const body = (
+                  <>
+                    {l.icon && <img class="item-icon" src={packUrl(props.gameId, l.icon)} alt="" width={24} height={24} loading="lazy" />}
+                    {pt(l.title)}
+                    {l.unit && <UnitSign gameId={props.gameId} unit={l.unit} />}
+                    {l.note && ` ${l.note}`}
+                  </>
+                );
+                return l.page
+                  ? <a key={`${l.page}:${l.id}`} class="chip" href={linkHref(props.gameId, l)}>{body}</a>
+                  : <span key={`plain:${i}`} class="chip plain">{body}</span>;
+              })}
             </div>
           )}
           {cur.opened !== undefined && (
@@ -749,8 +761,9 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   const nowIdx = stops.length && nowValue !== undefined ? (stopAt(stops, nowValue) ?? 0) : undefined;
   const storyMax = !spoilers && nowIdx !== undefined ? nowIdx : stops.length - 1;
   const storyIdx = Math.min(Math.max(storyPick !== null ? (stopAt(stops, storyPick) ?? 0) : (nowIdx ?? 0), 0), Math.max(storyMax, 0));
-  const storyValue = tl && stops.length && storyOn ? (storyIdx === nowIdx && nowValue !== undefined ? nowValue : stops[storyIdx].value) : undefined;
-  const storyAway = storyIdx !== nowIdx;
+  // With the slider in, a save still puts the map at its own point of the game.
+  const storyValue = tl && stops.length && storyOn ? (storyIdx === nowIdx && nowValue !== undefined ? nowValue : stops[storyIdx].value) : nowValue;
+  const storyAway = storyOn && storyIdx !== nowIdx;
   const storyAt = useMemo<StoryAt | undefined>(
     () => (tl && storyValue !== undefined ? { value: storyValue, read: tl.read, away: storyAway } : undefined),
     [tl, storyValue, storyAway],

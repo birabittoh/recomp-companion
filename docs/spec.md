@@ -688,8 +688,12 @@ A milestone or stat with a `read` takes its value from a blob, on the server:
 colour image, drawn in white on `color`. `hidden` kinds start switched off. `spoiler`
 says what is left with spoilers off: `plain` everything, `name` the title, `kind`
 (default) only the kind, `hide` nothing until the marker's flag is set.
-A marker may also have `links: [{ "page", "id", "title", "icon"? }]`, chips in its card (`icon` a pack relative image), and a
-map `"pixelated": true`, which enlarges low resolution art with hard edges. A map's
+A marker may also have `links: [{ "page", "id", "title", "icon"? }]`, chips in its card (`icon` a pack relative image;
+without `page` and `id` the chip links nowhere; `unit` and `note` follow its title, see below), and a
+map `"pixelated": true`, which enlarges low resolution art with hard edges. A marker's or a chip's
+`unit: { "image", "text" }` is a sign drawn after the title in the text's colour, as a game prints its currency:
+`image` is a pack relative picture used as a mask (its opaque pixels take the colour), `text` stands for it
+where no picture fits (tooltips, labels). A chip's `note` (plain text, a chance) comes after the unit. A map's
 `aliases: ["20043"]` are other ids the game reports for the same map. A map's
 `parent: "100"` is the map it is inside of: zooming out goes there, not to the overview.
 A map's `world: { "k", "ox", "oy" }` says it is the whole world (a game's sailing map): the
@@ -705,7 +709,9 @@ changes, the first one included; other maps offer none. It starts at the last of
 value `read` gives (the first without one) and, with spoilers off, goes no further. While it is out, a marker with `during: [[from, to], ...]` shows only when the
 slider's value is in one of the ranges (`to` included), one with `timeline_only: true` only then; a
 marker whose `read` equals the timeline's is done from its `total` on; away from the save's own stop
-the save's flags and live actors are left out.
+the save's flags and live actors are left out. With the slider in, a save that gives the timeline's
+`read` still filters the markers the same way at its own value; with no such save, every marker
+without `timeline_only` shows.
 
 ## 5. Screenshots: storage budget
 

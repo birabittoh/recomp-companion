@@ -476,6 +476,9 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .kind-img { display: inline-block; width: 16px; height: 16px; background: var(--kc, currentColor); mask: var(--img) center / contain no-repeat; -webkit-mask: var(--img) center / contain no-repeat; }
 .marker.k .kind-img { position: absolute; left: 7px; top: 7px; width: 14px; height: 14px; background: #fff; }
 .map-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 30vh; overflow-y: auto; }
+.map-links .chip.plain { cursor: default; }
+/* A unit sign (unitsign.tsx): the picture masks the text's colour, its foot on the baseline. */
+.unit-sign { display: inline-block; flex: none; width: 0.7em; height: 0.8em; margin: 0 0.3em 0 0.25em; background-color: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center bottom; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center bottom; }
 .pixelated { image-rendering: pixelated; }
 
 /* map timeline */

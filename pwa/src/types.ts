@@ -53,8 +53,11 @@ export interface Marker {
   focus?: string;
   /** Pack relative image of what the marker holds (a chest's item), shown in its card. */
   icon?: string;
-  /** Page entries the card links to (what lives here, what a chest holds). */
-  links?: (PageLink & { title: string; icon?: string })[];
+  /** A sign after the title (a chest's gold). */
+  unit?: Sign;
+  /** Page entries the card links to (what lives here, what a chest holds); without page and id a chip that links
+   * nowhere. `unit` follows the title, then `note` (a chance). */
+  links?: ((PageLink | { page?: undefined; id?: undefined }) & { title: string; icon?: string; unit?: Sign; note?: string })[];
   /** Enemy markers: the game's object id, matches a live actor id. */
   object_id?: number;
   /** Shown only for these game variants. */
@@ -264,6 +267,13 @@ export interface Home {
   logos?: Record<string, string>;
   tile_frame?: { light?: string; dark?: string };
   tiles?: HomeTile[];
+}
+
+/** A unit's sign drawn after a title in the text's colour, as a game prints its currency: `image` is a pack relative
+ * picture used as a mask, `text` stands for it where no picture fits (labels, tooltips). */
+export interface Sign {
+  image: string;
+  text: string;
 }
 
 /** Another page's entry. */
