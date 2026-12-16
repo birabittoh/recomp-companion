@@ -12,6 +12,7 @@ const calls: string[] = [];
 
 beforeEach(() => {
   calls.length = 0;
+  localStorage.clear();
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     calls.push(`${init?.method ?? "GET"} ${url}`);
     if (init?.method === "DELETE") return json({ ok: true });
@@ -38,6 +39,14 @@ describe("ShotsTab", () => {
     expect((await screen.findByTestId("quota")).textContent).toMatch(/Auto: 10 left of 12/);
     fireEvent.click(screen.getByRole("tab", { name: /Manual/ }));
     expect(screen.getByTestId("quota").textContent).toMatch(/Manual: 11 left of 12/);
+  });
+
+  it("keeps the picked tab across reloads", async () => {
+    render(<ShotsTab gameId="g" />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Manual/ }));
+    cleanup();
+    render(<ShotsTab gameId="g" />);
+    expect((await screen.findByTestId("quota")).textContent).toMatch(/Manual: 11 left of 12/);
   });
 
   it("deletes from the lightbox and frees a slot", async () => {

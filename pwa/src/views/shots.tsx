@@ -39,10 +39,28 @@ interface TabProps {
   pollMs?: number;
 }
 
+const kindKey = (gameId: string) => `rcomp.shots.kind:${gameId}`;
+const loadKind = (gameId: string): Kind => {
+  try {
+    return localStorage.getItem(kindKey(gameId)) === "manual" ? "manual" : "auto";
+  } catch {
+    return "auto";
+  }
+};
+
 export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }: TabProps) {
   const [shots, setShots] = useState<Shot[] | null>(null);
   const [cap, setCap] = useState<Record<Kind, number>>({ auto: DEFAULT_MAX, manual: DEFAULT_MAX });
-  const [kind, setKind] = useState<Kind>("auto");
+  // The tab last picked, kept across reloads.
+  const [kind, pickKind] = useState<Kind>(() => loadKind(gameId));
+  const setKind = (k: Kind) => {
+    pickKind(k);
+    try {
+      localStorage.setItem(kindKey(gameId), k);
+    } catch {
+      /* private mode: the tab is not kept */
+    }
+  };
   // A shot taken in a variant other than the default carries that variant's label.
   const tag = (s: Shot) => {
     const v = s.variant && s.variant !== (variants[0]?.id ?? "full") ? variants.find((x) => x.id === s.variant) : undefined;
