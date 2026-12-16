@@ -323,6 +323,40 @@ static void test_state_diff(void) {
     CHECK(rcomp_submit_album_image_rgba("p1", px, 1, 1, 4) == RCOMP_ERR_STATE);
   }
 
+  /* Blobs: base64 in syncs, unchanged bytes are no change, limits, clear sends null. */
+  {
+    static uint8_t big[128 * 1024];
+    const uint8_t save[5] = {'h', 'e', 'l', 'l', 'o'};
+    CHECK(rcomp_set_blob("Bad", save, 5) == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_blob("save", NULL, 5) == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_blob("save", big, sizeof big + 1) == RCOMP_ERR_LIMIT);
+    CHECK(rcomp_set_blob("save", save, 5) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"blobs\":{\"save\":\"aGVsbG8=\"}") != NULL);
+    rc_buf_free(&b);
+    CHECK(rcomp_set_blob("save", save, 5) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "blobs") == NULL);
+    rc_buf_free(&b);
+    CHECK(rcomp_set_blob("mac", save, 3) == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"blobs\":{\"mac\":\"aGVs\"}") != NULL);
+    rc_buf_free(&b);
+    rc_buf_init(&b); /* a full sync sends them all */
+    CHECK(rc__build_sync(1, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"save\":\"aGVsbG8=\"") != NULL && strstr(b.p, "\"mac\":\"aGVs\"") != NULL);
+    rc_buf_free(&b);
+    CHECK(rcomp_set_blob("other", big, sizeof big) == RCOMP_ERR_LIMIT); /* 128 KiB together */
+    CHECK(rcomp_clear_blob("mac") == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"blobs\":{\"mac\":null}") != NULL);
+    rc_buf_free(&b);
+  }
+
   rcomp_shutdown();
   CHECK(rcomp_set_stat_i64("kills", 1) == RCOMP_ERR_STATE);
 }

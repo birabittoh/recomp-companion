@@ -15,8 +15,8 @@ extern "C" {
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant.
-   7: screenshot UI layer. 8: inventory. 9: album. */
-#define RCOMP_ABI_MINOR 9
+   7: screenshot UI layer. 8: inventory. 9: album. 10: blobs. */
+#define RCOMP_ABI_MINOR 10
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -195,6 +195,16 @@ RCOMP_API int rcomp_album_wants_image(const char* key);
    spooled to disk so it survives being offline. Any thread, never blocks on the
    network. RCOMP_ERR_STATE when unpaired. */
 RCOMP_API int rcomp_submit_album_image_rgba(const char* key, const uint8_t* rgba, int w, int h, int stride);
+
+/* Named binary documents (ABI minor 10, spec 4.4), sent base64 in the sync's
+   state.blobs: for a game whose save or memory already holds what the pack
+   reads. name is [a-z0-9_-]{1,32}; at most 8 blobs, 128 KiB together
+   (RCOMP_ERR_LIMIT). The bytes are copied and hashed: an unchanged blob is no
+   change, so it may be set on every poll. Never blocks, no I/O. A changed blob
+   goes out whole in the next sync. rcomp_clear_blob sends null (the server
+   drops it); a blob never set is left as the server has it. */
+RCOMP_API int rcomp_set_blob(const char* name, const void* data, size_t len);
+RCOMP_API int rcomp_clear_blob(const char* name);
 RCOMP_API int rcomp_set_session_label(const char* label);
 /* Which release of the game this is ("pc", "console"): [a-z0-9_-], at most 16
    chars, NULL or "" clears it. The pack's catalogue entries that carry

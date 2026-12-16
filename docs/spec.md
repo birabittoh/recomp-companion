@@ -887,6 +887,20 @@ at most one every 5 s. `RCOMP_ERR_STATE` when unpaired, `RCOMP_ERR_LIMIT` while 
 pictures are waiting (try again next poll). The keys the server holds a picture
 for are kept in `companion.json` (`album_images`).
 
+`RCOMP_ABI_MINOR = 10` adds blobs (§4.4):
+
+```c
+int rcomp_set_blob(const char* name, const void* data, size_t len);
+int rcomp_clear_blob(const char* name);
+```
+`rcomp_set_blob` copies the bytes into `state.blobs.<name>` (name
+`[a-z0-9_-]{1,32}`, else `RCOMP_ERR_ARG`; at most 8 blobs and 128 KiB together,
+else `RCOMP_ERR_LIMIT`). Bytes equal to the last ones are no change, so it may be
+called on every poll; the call does no I/O. A delta carries only the blobs that
+changed since the last sync, a full sync every blob set. Blobs are never written
+to `companion.json` nor put in a `state` request's answer. `rcomp_clear_blob` sends
+`null`, which removes the blob on the server.
+
 Mods: when built with `RCOMP_EXPORT_SYMBOLS` the library marks every `rcomp_*`
 function exported from the host executable, so a mod resolves them with
 `GetProcAddress(GetModuleHandle(NULL), "rcomp_define_milestone")` /

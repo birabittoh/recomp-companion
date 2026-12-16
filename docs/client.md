@@ -165,6 +165,18 @@ offline. It returns `RCOMP_ERR_LIMIT` while 8 pictures wait, so submit the next
 one on a later poll. Mods resolve `set_album`, `clear_album`, `album_wants_image`
 and `submit_album_image_rgba` (NULL on an older host).
 
+### Blobs (ABI minor 10)
+
+`rcomp_set_blob(name, data, len)` reports a binary document the pack reads values
+out of on the server (`state.blobs`, spec 4.4), for example the save slot as the
+game keeps it in memory. Names are `[a-z0-9_-]{1,32}`; at most 8 blobs and 128 KiB
+together (`RCOMP_ERR_LIMIT`). The bytes are copied and hashed under the lock, with
+no I/O, so a host can call it on every poll: unchanged bytes are no change. A
+delta sync sends only the blobs that changed, base64, a full sync all of them.
+`rcomp_clear_blob(name)` sends `null` and the server drops it. Blobs stay out of
+`companion.json` and of the built-in `state` answer. Mods resolve `set_blob` and
+`clear_blob` (NULL on an older host).
+
 Live stream (ABI minor 4): while the ping or sync reply says `watching`, a
 separate thread sends the newest location to `/api/v1/device/live` (see the
 spec, 3.8). The setters only copy the sample into a small slot under its own

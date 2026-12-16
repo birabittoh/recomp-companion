@@ -121,6 +121,8 @@ typedef struct { char id[65]; ach_v cur, ack; int ack_valid; } ach_st;
 #define RC_MAX_ALBUM 64
 #define RC_MAX_AKEYS 128  /* uploaded keys remembered, oldest forgotten first */
 #define RC_MAXA 8         /* album images waiting to upload */
+#define RC_MAX_BLOBS 8
+#define RC_MAX_BLOB_BYTES (128 * 1024) /* all blobs together */
 #define RC_ALBUM_GAP_MS 5000
 typedef struct { char id[33]; double x, y, heading; int has_heading; char kind[17]; char label[65]; } act_v;
 typedef struct {
@@ -146,6 +148,16 @@ typedef struct {
   int rw, rh;
   char path[400];
 } qitem;
+
+/* A named binary document (spec 4.4). set: 0 unset, 1 value, 2 cleared (sends null).
+   The acked copy is only a hash: a restart begins with a full sync anyway. */
+typedef struct {
+  char name[33];
+  uint8_t* data;
+  size_t n;
+  uint64_t hash, ack_hash;
+  int set, ack_valid, ack_null;
+} blob_st;
 
 /* One album picture on its way to the server. */
 typedef struct {
@@ -230,6 +242,8 @@ static struct G {
   /* Same for the album array text. */
   char *alb, *alb_ack;
   int alb_set, alb_ack_valid;
+  blob_st blobs[RC_MAX_BLOBS];
+  int nblobs;
   char akeys[RC_MAX_AKEYS][65]; /* keys the server holds an image for */
   int nakeys;
   aitem aq[RC_MAXA];
@@ -296,6 +310,7 @@ static void free_state(void) {
   free(G.inv_ack);
   free(G.alb);
   free(G.alb_ack);
+  for (int i = 0; i < G.nblobs; i++) free(G.blobs[i].data);
   for (int i = 0; i < G.naq; i++) {
     free(G.aq[i].rgb);
     free(G.aq[i].jpg);
@@ -591,6 +606,47 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
         }
       }
     }
+  }
+  /* Blobs go only in syncs: never in companion.json nor in a request's answer. */
+  if (commit && mode != M_ACKED) {
+    int any = 0;
+    for (int i = 0; i < G.nblobs; i++) {
+      blob_st* e = &G.blobs[i];
+      int same = e->ack_valid && (e->set == 2 ? e->ack_null : !e->ack_null && e->ack_hash == e->hash);
+      char* tmp = NULL;
+      size_t n = 0;
+      if (!e->set || (mode == M_DELTA && same)) continue;
+      if (e->set == 1) {
+        n = rc_b64_encoded_len(e->n);
+        if (!(tmp = (char*)malloc(n + 1))) {
+          b->oom = 1;
+          continue;
+        }
+        rc_b64_encode(e->data, e->n, tmp);
+      }
+      if (!any) {
+        if (!first) rc_buf_putc(b, ',');
+        first = 0;
+        rc_buf_puts(b, "\"blobs\":{");
+      } else {
+        rc_buf_putc(b, ',');
+      }
+      any = 1;
+      rc_buf_json_str(b, e->name);
+      rc_buf_putc(b, ':');
+      if (tmp) {
+        rc_buf_putc(b, '"');
+        rc_buf_append(b, tmp, n);
+        rc_buf_putc(b, '"');
+        free(tmp);
+      } else {
+        rc_buf_puts(b, "null");
+      }
+      e->ack_valid = 1;
+      e->ack_null = e->set == 2;
+      e->ack_hash = e->hash;
+    }
+    if (any) rc_buf_putc(b, '}');
   }
   {
     int has = mode == M_ACKED ? G.sess_ack_valid : G.sess_set;
@@ -2940,6 +2996,88 @@ int rcomp_clear_album(void) {
   }
   rc_unlock(&MU);
   return RCOMP_OK;
+}
+
+static int blob_name_ok(const char* s) {
+  size_t n = s ? strlen(s) : 0;
+  if (n < 1 || n > 32) return 0;
+  for (size_t i = 0; i < n; i++) {
+    char c = s[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+  }
+  return 1;
+}
+
+static uint64_t blob_hash(const uint8_t* p, size_t n) {
+  uint64_t h = 1469598103934665603ULL; /* FNV-1a */
+  for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 1099511628211ULL;
+  return h ^ (uint64_t)n;
+}
+
+static blob_st* blob_find(const char* name) {
+  for (int i = 0; i < G.nblobs; i++)
+    if (strcmp(G.blobs[i].name, name) == 0) return &G.blobs[i];
+  return NULL;
+}
+
+int rcomp_set_blob(const char* name, const void* data, size_t len) {
+  blob_st* e;
+  uint64_t h;
+  size_t total = len;
+  int rc = RCOMP_OK;
+  if (!blob_name_ok(name) || (len && !data)) return RCOMP_ERR_ARG;
+  if (len > RC_MAX_BLOB_BYTES) return RCOMP_ERR_LIMIT;
+  h = blob_hash((const uint8_t*)data, len);
+  ENTER(RCOMP_ERR_STATE)
+  e = blob_find(name);
+  for (int i = 0; i < G.nblobs; i++)
+    if (&G.blobs[i] != e && G.blobs[i].set == 1) total += G.blobs[i].n;
+  if (e && e->set == 1 && e->hash == h && e->n == len) {
+    /* unchanged */
+  } else if (total > RC_MAX_BLOB_BYTES || (!e && G.nblobs >= RC_MAX_BLOBS)) {
+    rc = RCOMP_ERR_LIMIT;
+  } else {
+    uint8_t* copy = (uint8_t*)malloc(len ? len : 1);
+    if (!copy) {
+      rc = RCOMP_ERR_NOMEM;
+    } else {
+      if (len) memcpy(copy, data, len);
+      if (!e) {
+        e = &G.blobs[G.nblobs++];
+        memset(e, 0, sizeof(*e));
+        cpy(e->name, sizeof(e->name), name);
+      }
+      free(e->data);
+      e->data = copy;
+      e->n = len;
+      e->hash = h;
+      e->set = 1;
+      G.dirty = 1;
+    }
+  }
+  rc_unlock(&MU);
+  return rc;
+}
+
+int rcomp_clear_blob(const char* name) {
+  blob_st* e;
+  if (!blob_name_ok(name)) return RCOMP_ERR_ARG;
+  ENTER(RCOMP_ERR_STATE)
+  e = blob_find(name);
+  if (!e && G.nblobs < RC_MAX_BLOBS) {
+    e = &G.blobs[G.nblobs++];
+    memset(e, 0, sizeof(*e));
+    cpy(e->name, sizeof(e->name), name);
+  }
+  if (e && e->set != 2) {
+    free(e->data);
+    e->data = NULL;
+    e->n = 0;
+    e->set = 2;
+    G.dirty = 1;
+  }
+  rc_unlock(&MU);
+  return e ? RCOMP_OK : RCOMP_ERR_LIMIT;
 }
 
 int rcomp_album_wants_image(const char* key) {
