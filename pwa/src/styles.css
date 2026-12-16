@@ -124,6 +124,9 @@ img { max-width: 100%; }
 .item .title { font-weight: 600; overflow-wrap: anywhere; }
 .item.done .title { color: var(--muted); }
 .item.secret .title { font-style: italic; color: var(--muted); }
+.item .steps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.item .step { min-width: 28px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 0.75rem; text-align: center; font-variant-numeric: tabular-nums; }
+.item .step.done { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); }
 .check { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); flex: none; display: grid; place-items: center; margin-top: 1px; }
 .item.done .check { background: var(--ok); border-color: var(--ok); color: #06231a; }
 .check svg { width: 14px; height: 14px; }

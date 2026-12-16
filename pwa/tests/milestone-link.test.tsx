@@ -18,3 +18,21 @@ describe("a goal's link", () => {
     expect(screen.queryByText("Details")).toBeNull();
   });
 });
+
+describe("a goal with steps", () => {
+  const steps = (progress: number, done = false) => goal({ id: "medals", title: "Medals", total: 10, steps: [1, 4, 10], progress, done });
+  it("runs its bar to the next step and marks the steps reached", () => {
+    render(<MilestoneItem m={steps(5)} gameId="g" />);
+    expect(screen.getByText("5/10")).toBeTruthy();
+    expect([...document.querySelectorAll(".step.done")].map((e) => e.textContent)).toEqual(["1", "4"]);
+  });
+  it("counts to the first step it has not reached", () => {
+    render(<MilestoneItem m={steps(2)} gameId="g" />);
+    expect(screen.getByText("2/4")).toBeTruthy();
+  });
+  it("is whole when done", () => {
+    render(<MilestoneItem m={steps(10, true)} gameId="g" />);
+    expect(screen.getByText("10/10")).toBeTruthy();
+    expect(document.querySelectorAll(".step.done").length).toBe(3);
+  });
+});

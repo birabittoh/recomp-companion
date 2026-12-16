@@ -61,8 +61,23 @@ export function groupStats(cat: Catalogue): Group<Stat>[] {
   return group([...cat.stats].filter((s) => !s.collection).sort(byOrder), cat, t("General"));
 }
 
-export const counter = (m: MilestoneView): string | null =>
-  m.total && m.total > 0 ? `${m.done ? m.total : Math.min(m.progress, m.total)}/${m.total}` : null;
+/** The count a goal's bar runs to: its next step for a goal with steps, else its total. */
+export function goalTarget(m: MilestoneView): number | undefined {
+  const total = m.total ?? m.steps?.[m.steps.length - 1];
+  if (!m.steps || m.done) return total;
+  return m.steps.find((s) => s > m.progress) ?? total;
+}
+
+export const counter = (m: MilestoneView): string | null => {
+  const target = goalTarget(m);
+  return target && target > 0 ? `${m.done ? target : Math.min(m.progress, target)}/${target}` : null;
+};
+
+/** A step event's id is "<goal>@<step>". */
+export function splitStep(id: string): { id: string; step?: string } {
+  const at = id.lastIndexOf("@");
+  return at < 0 ? { id } : { id: id.slice(0, at), step: id.slice(at + 1) };
+}
 
 export function milestoneTitle(m: MilestoneView): string {
   return m.hidden ? t("Secret milestone") : m.title || m.id;

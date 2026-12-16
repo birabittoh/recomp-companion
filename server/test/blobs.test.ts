@@ -111,3 +111,28 @@ test("event_shots: goals read from a blob ask the device for a picture, attached
     t.close();
   }
 });
+
+test("steps: one goal, an event per step passed, titled with the step", async () => {
+  const t = mk();
+  try {
+    const pack = t.ctx.packs.get("auth")!;
+    pack.milestones.push({ id: "medals", title: "Medals", total: 10, steps: [1, 4, 10], read: { blob: "save", at: 0 } });
+    const ck = await t.login();
+    const { token } = await t.pair(ck, "auth");
+    const sync = (x: number) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "auth", state: { blobs: { save: Buffer.from([x]).toString("base64") } } } });
+    const events = async () => (await t.call("GET", "/api/v1/games/auth/timeline", { cookie: ck })).json.events.map((e: { id: string; title: string }) => `${e.id}=${e.title}`);
+    await sync(2);
+    assert.deepEqual(await events(), [], "what the first save holds is the baseline");
+    await sync(12);
+    assert.deepEqual((await events()).sort(), ["medals@10=Medals: 10", "medals@4=Medals: 4"]);
+    await sync(3);
+    await sync(12);
+    assert.equal((await events()).length, 2, "milestones are sticky: no step comes twice");
+    const errs = (steps: unknown, total?: number) => validatePack({ schema: 1, id: "p", title: "P", milestones: [{ id: "m", title: "M", steps, total }] }, "p").errors;
+    assert.deepEqual(errs([1, 5], 5), []);
+    assert.equal(errs([5, 1]).length, 1);
+    assert.equal(errs([1, 5], 4).length, 1);
+  } finally {
+    t.close();
+  }
+});

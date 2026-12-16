@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, api, isNetworkError } from "../api";
 import { Breakdown, TierProgress } from "../breakdown-ui";
+import { splitStep } from "../catalogue";
 import { cacheGet, cacheSet } from "../cache";
 import { deltaParts, formatClock, formatDateTime, formatDay, formatDayShort } from "../format";
 import { Icon } from "../icons";
@@ -30,7 +31,12 @@ const kindLabel = (e: TimelineEvent): string =>
 /** Catalogue titles translate by id; a page's event titles come from its entries, translated by their text. */
 function eventText(e: TimelineEvent, field: "title" | "description"): string | undefined {
   if (e.kind !== "milestone" && e.kind !== "achievement") return pt(e[field]);
-  return ptEntry(e.kind === "achievement" ? "achievements" : "milestones", e.id, field, e[field]);
+  // A step of a goal: the goal's own text, the title with the step after it.
+  const { id, step } = e.kind === "milestone" ? splitStep(e.id) : { id: e.id, step: undefined };
+  if (step === undefined) return ptEntry(e.kind === "achievement" ? "achievements" : "milestones", id, field, e[field]);
+  if (field === "description") return ptEntry("milestones", id, field, e.description);
+  const title = ptEntry("milestones", id, "title", e.title.slice(0, Math.max(0, e.title.length - step.length - 2)));
+  return title ? `${title}: ${step}` : e.title;
 }
 
 function EventRow({ e, gameId, onOpen }: { e: TimelineEvent; gameId: string; onOpen: (e: TimelineEvent) => void }) {

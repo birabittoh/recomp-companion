@@ -49,6 +49,7 @@ const es: Record<string, string> = {
   "Could not unpair that device.": "No se pudo desvincular el dispositivo.",
   "Currently at": "Ahora en",
   "Daily progress ({day})": "Progreso diario ({day})",
+  "{n}, reached": "{n}, conseguido",
   "Recent": "Recientes",
   "All goals": "Todos los objetivos",
   "Daily progress": "Progreso diario",

@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { counter, groupMilestones, milestoneMarkers, milestoneProgress, milestoneTitle, milestoneViews } from "../catalogue";
+import { counter, goalTarget, groupMilestones, milestoneMarkers, milestoneProgress, milestoneTitle, milestoneViews } from "../catalogue";
 import type { MilestoneView } from "../catalogue";
 import { communityLine } from "../community";
 import { t } from "../i18n";
@@ -24,7 +24,15 @@ export function MilestoneItem({ m, gameId, spoilers, mapHref, pct, flash }: { m:
         {pct !== undefined && <div class="muted small">{communityLine(pct)}</div>}
         {c && (
           <div style={{ marginTop: "8px" }} data-progress>
-            <Bar value={m.done ? m.total! : m.progress} max={m.total!} />
+            <Bar value={m.done ? goalTarget(m)! : m.progress} max={goalTarget(m)!} />
+          </div>
+        )}
+        {m.steps && !m.hidden && (
+          <div class="steps" data-progress>
+            {m.steps.map((s) => {
+              const got = m.done || m.progress >= s;
+              return <span key={s} class={`step${got ? " done" : ""}`} aria-label={got ? t("{n}, reached", { n: s }) : String(s)}>{s}</span>;
+            })}
           </div>
         )}
       </div>

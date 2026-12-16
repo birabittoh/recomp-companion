@@ -404,6 +404,13 @@ opening `page?focus=id`. `page` must be the id of a page the pack registers;
 the chip is skipped for a goal whose secret is still redacted. The chip carries
 `data-page-link`, for a game to style it.
 
+A milestone may carry `steps`: ascending positive integers (at most 64), the
+last one its `total` (a different `total` is an error). It is one goal reached
+step by step: the PWA runs its bar to the next step and lists the steps, the
+reached ones marked. Each step its progress passes is its own history event
+(8.3), milestone id `<id>@<step>`, titled `<title>: <step>`; the goal being done
+makes no event of its own. What a device first reports is the baseline.
+
 Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
 developer. Translations live in `strings/` (section 4.2).
@@ -972,7 +979,8 @@ A stat may carry `icon`, a pack relative image shown beside its title on the sta
 
 ### 8.3 History
 The server keeps, per user and game:
-* **events**: the first time a milestone is done or an achievement unlocked,
+* **events**: the first time a milestone is done (a step passed, for one with
+  `steps`) or an achievement unlocked,
   with `at`; also, for pages with `events` (§4.3), the first time an entry of
   an items page is held (id the item) and a reward flag of a checklist page is
   set (id the flag; a reward named by a milestone is left to that milestone),

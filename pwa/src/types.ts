@@ -91,6 +91,8 @@ export interface Milestone {
   variants?: string[];
   /** Where a blob holds its value (spec 4.4). */
   read?: Read;
+  /** One goal reached step by step: ascending counts, the last is the total. */
+  steps?: number[];
 }
 
 export interface Stat {

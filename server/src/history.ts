@@ -75,6 +75,8 @@ export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, to
   };
   for (const id of touched.milestones) if (doc.milestones[id]?.done && one("milestone", id, doc.milestones[id].at)) bare.push(`milestone:${id}`);
   for (const id of touched.achievements) if (doc.achievements[id]?.unlocked && one("achievement", id, doc.achievements[id].at)) bare.push(`achievement:${id}`);
+  // A step of a goal is the milestone event "<id>@<step>".
+  for (const { id, step } of touched.steps) if (one("milestone", `${id}@${step}`, now)) bare.push(`milestone:${id}@${step}`);
   const rules = eventRules(c.packs.get(d.game_id));
   const folded = new Set(touched.flags.flatMap((f) => (rules.folds.has(f) ? [`${rules.folds.get(f)!.kind}:${rules.folds.get(f)!.id}`] : [])));
   for (const id of touched.items) for (const r of rules.items) if (r.ids.has(id) && !folded.has(`${r.kind}:${id}`)) one(r.kind, id, now);
@@ -93,6 +95,14 @@ export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, to
     if (prev.shot_id) adopt.run(prev.shot_id, d.user_id, d.game_id, kind, String(flag));
   }
   return bare;
+}
+
+/** A milestone event's entry; a step ("<id>@<step>") is its goal titled "<title>: <step>". */
+function stepDef<T extends { title: string }>(ms: Map<string, T>, id: string): T | undefined {
+  const at = id.lastIndexOf("@");
+  if (at < 0) return ms.get(id);
+  const m = ms.get(id.slice(0, at));
+  return m && { ...m, title: m.title === "Secret" ? m.title : `${m.title}: ${id.slice(at + 1)}` };
 }
 
 /** An auto shot arriving after its events were recorded gets attached to each goal its trigger names. */
@@ -265,7 +275,7 @@ export function registerHistory(app: Hono, c: Ctx): void {
       .all(u.id, gid, date) as { kind: string; id: string; at: number; sid: string | null; blob_key: string | null; ui_key: string | null; width: number; height: number; variant: string }[];
     const events = [];
     for (const e of evs) {
-      const def = e.kind === "milestone" ? ms.get(e.id) : e.kind === "achievement" ? ach.get(e.id) : pageEventText(pack, e.kind, e.id, (id) => ms.get(id)?.title);
+      const def = e.kind === "milestone" ? stepDef(ms, e.id) : e.kind === "achievement" ? ach.get(e.id) : pageEventText(pack, e.kind, e.id, (id) => ms.get(id)?.title);
       // Milestones dropped from the pack or its variant would show as raw ids.
       if (!def && (e.kind === "milestone" || e.kind === "achievement")) continue;
       const out: Record<string, unknown> = { at: e.at, kind: e.kind, id: e.id, title: def?.title ?? e.id, description: def?.description ?? "", ...(def && "label" in def ? { label: def.label } : {}) };

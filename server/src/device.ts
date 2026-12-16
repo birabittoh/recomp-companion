@@ -99,7 +99,7 @@ const MAX_BREAKDOWN_KEYS = 1000;
 
 export interface Ignored { milestones: number; stats: number; achievements: number }
 /** What a sync changed: ids done or unlocked, item ids held for the first time and flags that went from clear to set. */
-export interface Touched { milestones: string[]; achievements: string[]; items: string[]; flags: number[] }
+export interface Touched { milestones: string[]; achievements: string[]; items: string[]; flags: number[]; steps: { id: string; step: number }[] }
 
 /** Applies a state payload; with an authoritative pack anything it does not list is dropped and counted. */
 function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: Pack): { doc: StateDoc; ignored: Ignored; touched: Touched } {
@@ -107,7 +107,7 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
     ? { ...emptyState(), ...(cur.inventory_seen ? { inventory_seen: { ...cur.inventory_seen } } : {}) }
     : { ...cur, milestones: { ...cur.milestones }, stats: { ...cur.stats }, achievements: { ...cur.achievements }, breakdowns: cloneBreakdowns(cur.breakdowns), ...(cur.inventory_seen ? { inventory_seen: { ...cur.inventory_seen } } : {}) };
   const ignored: Ignored = { milestones: 0, stats: 0, achievements: 0 };
-  const touched: Touched = { milestones: [], achievements: [], items: [], flags: [] };
+  const touched: Touched = { milestones: [], achievements: [], items: [], flags: [], steps: [] };
   if (v === undefined || v === null) return { doc: out, ignored, touched };
   if (!isObj(v)) throw new HttpError(400, "bad_request");
   const auth = pack?.authoritative === true ? pack : undefined;
@@ -186,6 +186,7 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
   // A full sync sent before a save is loaded has no blobs: the last ones stay.
   else if (full && cur.blobs) out.blobs = cur.blobs;
   derive(out, cur, t, pack, touched);
+  stepsReached(out, cur, pack, touched);
   if (v.album === null) delete out.album;
   else if (v.album !== undefined) out.album = { entries: parseAlbum(v.album), t };
   if (v.session === null) delete out.session;
@@ -223,6 +224,23 @@ function parseBlobs(v: unknown, cur: StateDoc["blobs"], t: number): StateDoc["bl
   if (all.length > MAX_BLOBS.n) throw new HttpError(413, "too_many");
   if (all.reduce((n, b) => n + b.size, 0) > MAX_BLOBS.bytes) throw new HttpError(413, "too_large");
   return out;
+}
+
+/**
+ * A goal with `steps` is news step by step, not when it is done: each step its progress passed since
+ * the last sync. A goal seen for the first time is a baseline.
+ */
+function stepsReached(out: StateDoc, cur: StateDoc, pack: Pack | undefined, touched: Touched): void {
+  for (const m of pack?.milestones ?? []) {
+    if (!m.steps) continue;
+    touched.milestones = touched.milestones.filter((id) => id !== m.id);
+    const was = cur.milestones?.[m.id];
+    const now = out.milestones[m.id];
+    if (!was || !now) continue;
+    const last = m.steps[m.steps.length - 1];
+    const reach = (s: MS) => (s.done ? Math.max(s.progress, last) : s.progress);
+    for (const step of m.steps) if (reach(was) < step && reach(now) >= step) touched.steps.push({ id: m.id, step });
+  }
 }
 
 /**
