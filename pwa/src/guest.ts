@@ -1,9 +1,10 @@
+import { BASE } from "./base";
 import { brand } from "./brand";
 import { anyLocalBlobs } from "./local";
 import type { User } from "./types";
 
 // Browsing without an account: preferences live in this browser only.
-const KEY = "rcomp:guest";
+const KEY = `rcomp:guest${BASE}`;
 
 interface Prefs {
   on?: boolean;

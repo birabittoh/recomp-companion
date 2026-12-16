@@ -269,6 +269,7 @@ const de: Record<string, string> = {
   "Stop browsing": "Stöbern beenden",
   "Reveal secrets and where to find things.": "Zeigt Geheimnisse und wo man Dinge findet.",
   "Game version": "Spielversion",
+  "Title list": "Titelliste",
 };
 
 export default de;

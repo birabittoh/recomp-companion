@@ -2,6 +2,8 @@ import path from "node:path";
 
 export interface Config {
   publicUrl: string;
+  /** Path of the public URL ("" at the root): the app is then mounted under it. */
+  basePath: string;
   port: number;
   host: string;
   dataDir: string;
@@ -73,6 +75,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (driver === "s3" && !bucket) throw new Error("RCOMP_S3_BUCKET is required for the s3 driver");
   return {
     publicUrl: (env.RCOMP_PUBLIC_URL || `http://localhost:${port}`).replace(/\/+$/, ""),
+    basePath: new URL(env.RCOMP_PUBLIC_URL || "http://localhost").pathname.replace(/\/+$/, ""),
     port,
     host: env.RCOMP_HOST || "0.0.0.0",
     dataDir: path.resolve(env.RCOMP_DATA_DIR || "./data"),

@@ -198,6 +198,13 @@ RCOMP_BRAND_DIR=/path/to/brand npm run build
 `pwa/brand.example/` is a template. The folder holds `brand.json` and an
 optional `icons/` directory.
 
+`"scoped": true` builds the app for `/games/<default_game_id>`: its pages, files, service
+worker, manifest scope and browser storage stay under it, so two apps on one host install and
+work separately. The server's public URL must end with that path (`docs/server.md`).
+
+`titles_url` is a page listing a host's apps, served apart from them (the module has none): the home
+screen (and the landing page) then has a "Title list" button (top left) to it.
+
 | key | meaning |
 | --- | --- |
 | `name`, `short_name`, `description` | page title, manifest, landing |

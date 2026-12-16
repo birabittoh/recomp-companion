@@ -1,5 +1,6 @@
 import type { CSSProperties } from "preact";
 import { packUrl } from "../api";
+import { brand } from "../brand";
 import { resolveTiles } from "../home";
 import type { Tile } from "../home";
 import { Icon } from "../icons";
@@ -41,6 +42,16 @@ function TileLink({ tile, gameId, frames, type }: { tile: Tile; gameId: string; 
   );
 }
 
+/** A whole address, so it is not mounted under this app's base and the browser loads it. */
+export function TitlesLink({ url }: { url: string }) {
+  return (
+    <a class="home-games" href={new URL(url, location.origin).href}>
+      <Icon name="titles" />
+      <span>{t("Title list")}</span>
+    </a>
+  );
+}
+
 export function GameHome(props: {
   gameId: string;
   data: GameData;
@@ -61,7 +72,9 @@ export function GameHome(props: {
     <div class="home">
       <div class="home-bg" style={bg ? { backgroundImage: `url("${bg}")` } : undefined} data-has-image={bg ? "1" : "0"} />
       <header class="home-top">
-        {props.showBack ? (
+        {brand.titles_url ? (
+          <TitlesLink url={brand.titles_url} />
+        ) : props.showBack ? (
           <a class="home-games" href="/" aria-label={t("All games")}>
             <Icon name="grid" />
             <span>{t("Games")}</span>

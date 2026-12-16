@@ -68,6 +68,14 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | `RCOMP_HEADERS_TIMEOUT` / `RCOMP_REQUEST_TIMEOUT` | `15` / `30` | Seconds a client gets to send its headers and its whole request. |
 | `RCOMP_ALLOW_HTTP` | `0` | `1` lets a production server start with an `http://` public URL. |
 
+A public URL with a path (`https://host/games/<id>`) mounts the app under it, so several
+instances can share one host: the proxy forwards that path unchanged, and the session cookie,
+pair links and Discord redirect (`<RCOMP_PUBLIC_URL>/auth/discord/callback`) carry it. Requests
+without the path are still served to devices (`/api`), so an older address can keep pointing at
+the same container; a browser's are redirected under the path, and `/sw.js` retires the worker
+of the time the app lived at the root. Build the web app with `scoped` in `brand.json`
+(`docs/pwa.md`).
+
 A budget of `0` turns it off. The budgets are token buckets: the full amount is
 available as a burst and refills evenly over the minute. Normal clients stay far
 below them (the game pings every 3 s and syncs every 15 s; the PWA polls every

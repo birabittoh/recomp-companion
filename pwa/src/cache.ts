@@ -1,6 +1,7 @@
 // Last fetched data lives in localStorage so the app can show it offline.
 // Screenshot lists are intentionally never stored (their URLs expire).
-const PREFIX = "rcomp:v1:";
+import { BASE } from "./base";
+const PREFIX = `rcomp:v1${BASE}:`;
 
 export interface Cached<T> {
   at: number;

@@ -2,9 +2,10 @@ import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { parseSigned } from "hono/utils/cookie";
 import { WebSocket, WebSocketServer } from "ws";
-import { type Ctx, SESSION_COOKIE, authFailure, ipOf, mergedState, userBySid } from "./ctx.js";
+import { type Ctx, SESSION_COOKIE, authFailure, cookieName, ipOf, mergedState, userBySid } from "./ctx.js";
 import { GAME_RE, Gate, HttpError } from "./util.js";
 import { locationMsg } from "./live.js";
+import { stripBase } from "./base.js";
 
 const PATH_RE = /^\/api\/v1\/games\/([a-z0-9_-]{1,64})\/live$/;
 const PING_MS = 25_000;
@@ -21,7 +22,7 @@ export function attachLive(server: Server, c: Ctx, pingMs = PING_MS): { close: (
   const perIp = new Gate(c.cfg.wsPerIp);
 
   const onUpgrade = async (req: IncomingMessage, sock: Duplex, head: Buffer): Promise<void> => {
-    const m = PATH_RE.exec((req.url ?? "").split("?")[0]);
+    const m = PATH_RE.exec(stripBase((req.url ?? "").split("?")[0], c.cfg.basePath));
     if (!m || !GAME_RE.test(m[1])) return reject(sock, "404 Not Found");
     const xff = req.headers["x-forwarded-for"];
     const ip = ipOf(c.cfg, Array.isArray(xff) ? xff.join(",") : xff, req.socket.remoteAddress);
@@ -32,8 +33,9 @@ export function attachLive(server: Server, c: Ctx, pingMs = PING_MS): { close: (
     let u;
     let sid: string | false | undefined;
     try {
-      const raw = cookies[SESSION_COOKIE];
-      sid = raw ? (await parseSigned(`${SESSION_COOKIE}=${raw}`, c.secret, SESSION_COOKIE))[SESSION_COOKIE] : undefined;
+      const name = cookieName(c, SESSION_COOKIE);
+      const raw = cookies[name];
+      sid = raw ? (await parseSigned(`${name}=${raw}`, c.secret, name))[name] : undefined;
       u = userBySid(c, sid);
     } catch {
       sid = false;

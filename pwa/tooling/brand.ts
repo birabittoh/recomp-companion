@@ -26,6 +26,10 @@ export interface Brand {
   corner_radius?: number;
   /** False hides the community sharing preference, for an instance whose games show no community numbers. */
   community?: boolean;
+  /** Mounted under /games/<default_game_id>, so other apps can share the host (the server's public URL ends with it). */
+  scoped?: boolean;
+  /** A page listing the host's apps; the home screen then links to it ("Title list"). */
+  titles_url?: string;
 }
 
 export const DEFAULT_BRAND: Brand = {
@@ -93,6 +97,8 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").repl
 
 export function brandPlugin(brandDir: string | undefined): Plugin {
   const { brand, dir } = loadBrand(brandDir);
+  if (brand.scoped && !brand.default_game_id) throw new Error("brand.json: scoped needs default_game_id");
+  const base = brand.scoped ? `/games/${encodeURIComponent(brand.default_game_id!)}` : "";
   const colors = {
     bg: brand.background_color,
     primary: brand.theme_color,
@@ -113,23 +119,24 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
     name: brand.name,
     short_name: brand.short_name,
     description: brand.description,
-    start_url: "/",
-    scope: "/",
+    id: base || "/",
+    start_url: base || "/",
+    scope: base || "/",
     display: "standalone",
     orientation: "any",
     theme_color: brand.theme_color,
     background_color: brand.background_color,
     icons: [
-      { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: base + "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: base + "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: base + "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 
   return {
     name: "rcomp-brand",
     config() {
-      return { define: { __BRAND__: JSON.stringify(brand) } };
+      return { base: `${base}/`, define: { __BRAND__: JSON.stringify(brand) } };
     },
     transformIndexHtml(html) {
       const font = brand.font_css_url
@@ -137,6 +144,7 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
         : "";
       const branded = !!dir;
       return html
+        .replace(/href="\/(?=manifest\.|icon-|apple-)/g, `href="${base}/`)
         .replace("<html lang=\"en\">", branded ? "<html lang=\"en\" data-branded>" : "<html lang=\"en\">")
         .replace("<!--BRAND_STYLE-->", branded ? `<style>${brandCss(brand)}</style>` : "")
         .replace(/%BRAND_NAME%/g, esc(brand.name))
@@ -147,7 +155,8 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
     },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const path = (req.url ?? "").split("?")[0];
+        const url = (req.url ?? "").split("?")[0];
+        const path = base && url.startsWith(`${base}/`) ? url.slice(base.length) : url;
         if (path === "/manifest.webmanifest") {
           res.setHeader("Content-Type", "application/manifest+json");
           res.end(JSON.stringify(manifest));
@@ -169,9 +178,9 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
       for (const [n, f] of files) this.emitFile({ type: "asset", fileName: n, source: f });
 
       const shell = [
-        "/",
-        ...Object.keys(bundle).filter((f) => f !== "index.html").map((f) => "/" + f),
-        ...[...files.keys()].map((f) => "/" + f),
+        base || "/",
+        ...Object.keys(bundle).filter((f) => f !== "index.html").map((f) => `${base}/${f}`),
+        ...[...files.keys()].map((f) => `${base}/${f}`),
       ];
       const sw = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
       const version = createHash("sha1").update(shell.join()).digest("hex").slice(0, 10);
@@ -179,7 +188,7 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
       this.emitFile({
         type: "asset",
         fileName: "sw.js",
-        source: sw.replace("__VERSION__", version).replace("__PRECACHE__", JSON.stringify(list)),
+        source: sw.replace("__BASE__", base).replace("__VERSION__", version).replace("__PRECACHE__", JSON.stringify(list)),
       });
     },
   };

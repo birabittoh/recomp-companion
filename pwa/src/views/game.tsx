@@ -3,6 +3,7 @@ import { ApiError, api, isNetworkError } from "../api";
 import { cacheGet, cacheSet } from "../cache";
 import { loadAggregate } from "../community";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
+import { withBase } from "../base";
 import { t, useLang } from "../i18n";
 import { openLive } from "../livesock";
 import { cachedPackStrings, loadPackStrings, localizeGame, setPackStrings } from "../packstrings";
@@ -136,7 +137,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
 
   const pack = data?.pack ?? null;
   useEffect(() => {
-    applyTheme(pack?.theme, `/packs/${encodeURIComponent(gameId)}/`);
+    applyTheme(pack?.theme, withBase(`/packs/${encodeURIComponent(gameId)}/`));
     return () => applyTheme(null);
   }, [pack, gameId]);
 

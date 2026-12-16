@@ -1,6 +1,9 @@
 /* Shell cache worker; version and precache list are injected at build time. */
 const VERSION = "__VERSION__";
-const SHELL = "rcomp-shell-" + VERSION;
+const BASE = "__BASE__";
+// Apps sharing a host share its caches: each only drops its own old shells.
+const SHELLS = "rcomp-shell" + BASE + "-";
+const SHELL = SHELLS + VERSION;
 const PACKS = "rcomp-packs";
 const PRECACHE = __PRECACHE__;
 
@@ -13,13 +16,13 @@ self.addEventListener("activate", (e) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k.startsWith("rcomp-shell-") && k !== SHELL).map((k) => caches.delete(k))),
+        Promise.all(keys.filter((k) => k.startsWith(SHELLS) && k !== SHELL).map((k) => caches.delete(k))),
       )
       .then(() => self.clients.claim()),
   );
 });
 
-const passthrough = (p) => p.startsWith("/api/") || p.startsWith("/auth/");
+const passthrough = (p) => p.startsWith(BASE + "/api/") || p.startsWith(BASE + "/auth/");
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
@@ -30,12 +33,12 @@ self.addEventListener("fetch", (e) => {
 
   if (req.mode === "navigate") {
     e.respondWith(
-      fetch(req).catch(() => caches.open(SHELL).then((c) => c.match("/").then((r) => r || Response.error()))),
+      fetch(req).catch(() => caches.open(SHELL).then((c) => c.match(BASE || "/").then((r) => r || Response.error()))),
     );
     return;
   }
 
-  if (url.pathname.startsWith("/packs/")) {
+  if (url.pathname.startsWith(BASE + "/packs/")) {
     e.respondWith(
       caches.open(PACKS).then((c) =>
         c.match(req).then((hit) => {

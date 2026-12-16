@@ -1,3 +1,4 @@
+import { withBase } from "./base";
 import type { Location } from "./types";
 
 export interface LiveOpts {
@@ -20,7 +21,7 @@ export function openLive(gameId: string, onLocation: (l: Location) => void, o: L
   const doc = o.doc ?? document;
   const where = o.loc ?? location;
   if (!WS) return () => {};
-  const url = `${where.protocol === "https:" ? "wss:" : "ws:"}//${where.host}/api/v1/games/${encodeURIComponent(gameId)}/live`;
+  const url = `${where.protocol === "https:" ? "wss:" : "ws:"}//${where.host}${withBase(`/api/v1/games/${encodeURIComponent(gameId)}/live`)}`;
   let ws: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;

@@ -1,3 +1,4 @@
+import { withBase } from "./base";
 import type { PackStrings } from "./packstrings";
 import type {
   Aggregate, AppConfig, Day, Device, GameData, GameSummary, PairInfo, Quota, Shot, Timeline, User,
@@ -25,7 +26,7 @@ export const cooldownMs = (now = Date.now()) => Math.max(0, coolUntil - now);
 
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (cooldownMs()) throw new ApiError(429, "rate_limited");
-  const res = await fetch(path, {
+  const res = await fetch(withBase(path), {
     method,
     credentials: "same-origin",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -33,7 +34,8 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
   });
   let json: any = null;
   try {
-    json = await res.json();
+    // The server names its own files and pictures from its root.
+    json = JSON.parse(await res.text(), (_k, v) => (typeof v === "string" && (v.startsWith("/packs/") || v.startsWith("/api/v1/")) ? withBase(v) : v));
   } catch {
     /* empty body */
   }
@@ -86,4 +88,4 @@ export const loginUrl = (next: string, dev = false, name = "player") =>
     : `/auth/discord/login?next=${enc(next)}`;
 
 export const packUrl = (gameId: string, rel: string) =>
-  /^(https?:)?\/\//.test(rel) || rel.startsWith("/") ? rel : `/packs/${enc(gameId)}/${rel.replace(/^\.?\//, "")}`;
+  /^(https?:)?\/\//.test(rel) ? rel : withBase(rel.startsWith("/") ? rel : `/packs/${enc(gameId)}/${rel.replace(/^\.?\//, "")}`);

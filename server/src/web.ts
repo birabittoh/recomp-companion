@@ -22,7 +22,7 @@ function projectHomeFor(raw: unknown, gid: string, variant: string | undefined, 
   return h;
 }
 
-const safeNext = (n: unknown): string => (typeof n === "string" && /^\/(?![/\\])/.test(n) && n.length < 512 ? n : "/");
+const safeNext = (n: unknown, home: string): string => (typeof n === "string" && /^\/(?![/\\])/.test(n) && n.length < 512 ? n : home);
 
 function discordAvatar(id: string, hash: string | null | undefined): string {
   if (hash) return `https://cdn.discordapp.com/avatars/${id}/${hash}.${hash.startsWith("a_") ? "gif" : "png"}?size=128`;
@@ -33,6 +33,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
   const redirectUri = `${c.cfg.publicUrl}${c.cfg.discordCallback}`;
   const discordOn = !!(c.cfg.discordClientId && c.cfg.discordClientSecret);
   const user = (h: Context) => requireUser(c, h);
+  const home = c.cfg.basePath || "/";
 
   app.get("/api/v1/config", (h) =>
     h.json({ ok: true, discord_enabled: discordOn, dev_login: c.cfg.devLogin, public_url: c.cfg.publicUrl }),
@@ -51,18 +52,18 @@ export function registerWeb(app: Hono, c: Ctx): void {
       prompt: "none",
     }).toString();
     await setTempCookie(c, h, "rcomp_state", state);
-    await setTempCookie(c, h, "rcomp_next", safeNext(h.req.query("next")));
+    await setTempCookie(c, h, "rcomp_next", safeNext(h.req.query("next"), home));
     return h.redirect(u.toString(), 302);
   });
 
   app.get(c.cfg.discordCallback, async (h) => {
     if (!discordOn) throw new HttpError(503, "discord_disabled");
     const state = await readTempCookie(c, h, "rcomp_state");
-    const next = safeNext(await readTempCookie(c, h, "rcomp_next"));
+    const next = safeNext(await readTempCookie(c, h, "rcomp_next"), home);
     const qs = h.req.query("state");
     if (!qs || !state || qs !== state) throw new HttpError(400, "bad_state");
-    clearCookie(h, "rcomp_state");
-    clearCookie(h, "rcomp_next");
+    clearCookie(c, h, "rcomp_state");
+    clearCookie(c, h, "rcomp_next");
     const code = h.req.query("code");
     if (h.req.query("error") || !code) return h.redirect(`${next}${next.includes("?") ? "&" : "?"}login=denied`, 302);
     let me: { id: string; username: string; global_name?: string | null; avatar?: string | null };
@@ -98,7 +99,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const name = (h.req.query("name")?.trim() || "dev").slice(0, 32);
     const u = userByDiscord(c, `dev:${name}`, name, discordAvatar("0", null));
     await startSession(c, h, u.id);
-    return h.redirect(safeNext(h.req.query("next")), 302);
+    return h.redirect(safeNext(h.req.query("next"), home), 302);
   });
 
   app.post("/auth/logout", async (h) => {
@@ -157,7 +158,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       c.db.prepare("DELETE FROM pairs WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?)").run(u.id);
       c.db.prepare("DELETE FROM users WHERE id = ?").run(u.id);
     });
-    clearCookie(h, SESSION_COOKIE);
+    clearCookie(c, h, SESSION_COOKIE);
     return h.json({ ok: true });
   });
 

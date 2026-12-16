@@ -269,6 +269,7 @@ const fr: Record<string, string> = {
   "Stop browsing": "Arrêter de parcourir",
   "Reveal secrets and where to find things.": "Révèle les secrets et où trouver les choses.",
   "Game version": "Version du jeu",
+  "Title list": "Liste des titres",
 };
 
 export default fr;

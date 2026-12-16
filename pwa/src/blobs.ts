@@ -1,3 +1,4 @@
+import { withBase } from "./base";
 import { useEffect, useState } from "preact/hooks";
 import type { BlobInfo, GameData } from "./types";
 
@@ -15,7 +16,7 @@ async function load(gameId: string, name: string, info: BlobInfo): Promise<Uint8
   const key = `${gameId}/${name}`;
   const hit = held.get(key);
   if (hit?.hash === info.hash) return hit.bytes;
-  const res = await fetch(`/api/v1/games/${encodeURIComponent(gameId)}/blobs/${encodeURIComponent(name)}?v=${info.hash}`, { credentials: "same-origin" });
+  const res = await fetch(withBase(`/api/v1/games/${encodeURIComponent(gameId)}/blobs/${encodeURIComponent(name)}?v=${info.hash}`), { credentials: "same-origin" });
   if (!res.ok) throw new Error(`blob ${name}: ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   held.set(key, { hash: info.hash, bytes });

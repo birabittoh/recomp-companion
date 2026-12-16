@@ -269,6 +269,7 @@ const ja: Record<string, string> = {
   "Stop browsing": "閲覧をやめる",
   "Reveal secrets and where to find things.": "秘密や入手場所を表示します。",
   "Game version": "ゲームのバージョン",
+  "Title list": "タイトル一覧",
 };
 
 export default ja;

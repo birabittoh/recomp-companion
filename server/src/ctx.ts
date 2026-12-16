@@ -12,6 +12,12 @@ import { type Gate, HttpError, RateLimiter, randomB64u, randomHex, rateLimited, 
 import { emptyDefs, emptyState, mergeStates, type Defs, type StateDoc } from "./state.js";
 
 export const SESSION_COOKIE = "rcomp_sid";
+
+/**
+ * A mounted app names its own cookies: the path alone would let one left at the host's root, by
+ * whatever lived there before, stand in for this app's.
+ */
+export const cookieName = (c: Ctx, name: string): string => name + c.cfg.basePath.replace(/[^a-z0-9]+/gi, "_");
 const SESSION_TTL_S = 30 * 24 * 3600;
 
 export interface Ctx {
@@ -69,26 +75,26 @@ export function resolveSecret(cfg: Config): string {
 export const publicUser = (u: UserRow) => ({ id: u.id, name: u.name, avatar_url: u.avatar_url });
 
 const cookieOpts = (c: Ctx, maxAge: number) =>
-  ({ path: "/", httpOnly: true, sameSite: "Lax", secure: c.cfg.publicUrl.startsWith("https://"), maxAge }) as const;
+  ({ path: c.cfg.basePath || "/", httpOnly: true, sameSite: "Lax", secure: c.cfg.publicUrl.startsWith("https://"), maxAge }) as const;
 
 export const setTempCookie = (c: Ctx, h: Context, name: string, value: string): Promise<void> =>
-  setSignedCookie(h, name, value, c.secret, cookieOpts(c, 600));
+  setSignedCookie(h, cookieName(c, name), value, c.secret, cookieOpts(c, 600));
 export const readTempCookie = async (c: Ctx, h: Context, name: string): Promise<string | null> =>
-  (await getSignedCookie(h, c.secret, name)) || null;
-export const clearCookie = (h: Context, name: string): void => void deleteCookie(h, name, { path: "/" });
+  (await getSignedCookie(h, c.secret, cookieName(c, name))) || null;
+export const clearCookie = (c: Ctx, h: Context, name: string): void => void deleteCookie(h, cookieName(c, name), { path: c.cfg.basePath || "/" });
 
 export async function startSession(c: Ctx, h: Context, userId: string): Promise<void> {
   const sid = randomB64u(32);
   c.db
     .prepare("INSERT INTO sessions (id_hash, user_id, expires_at) VALUES (?, ?, ?)")
     .run(sha256Hex(sid), userId, nowS(c) + SESSION_TTL_S);
-  await setSignedCookie(h, SESSION_COOKIE, sid, c.secret, cookieOpts(c, SESSION_TTL_S));
+  await setSignedCookie(h, cookieName(c, SESSION_COOKIE), sid, c.secret, cookieOpts(c, SESSION_TTL_S));
 }
 
 export async function endSession(c: Ctx, h: Context): Promise<void> {
-  const sid = await getSignedCookie(h, c.secret, SESSION_COOKIE);
+  const sid = await getSignedCookie(h, c.secret, cookieName(c, SESSION_COOKIE));
   if (sid) c.db.prepare("DELETE FROM sessions WHERE id_hash = ?").run(sha256Hex(sid));
-  clearCookie(h, SESSION_COOKIE);
+  clearCookie(c, h, SESSION_COOKIE);
 }
 
 export function userBySid(c: Ctx, sid: string | false | undefined | null): UserRow | undefined {
@@ -113,7 +119,7 @@ export function authFailure(c: Ctx, ip: string, err: HttpError): HttpError {
 }
 
 export async function requireUser(c: Ctx, h: Context): Promise<UserRow> {
-  const sid = await getSignedCookie(h, c.secret, SESSION_COOKIE);
+  const sid = await getSignedCookie(h, c.secret, cookieName(c, SESSION_COOKIE));
   const u = userBySid(c, sid);
   // A bad signature is forged or from a rotated secret; an expired session is not an attack.
   if (!u) throw sid === false ? authFailure(c, clientIp(c, h), new HttpError(401, "unauthorized")) : new HttpError(401, "unauthorized");

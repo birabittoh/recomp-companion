@@ -6,6 +6,8 @@ import { csrf } from "hono/csrf";
 import { etag } from "hono/etag";
 import { secureHeaders } from "hono/secure-headers";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { getPath } from "hono/utils/url";
+import { RETIRED_SW, stripBase } from "./base.js";
 import type { Config } from "./config.js";
 import { loadConfig } from "./config.js";
 import { openDb } from "./db.js";
@@ -35,7 +37,9 @@ export interface Built {
 const fail = (h: Context, status: 400 | 403 | 404 | 413 | 500 | 502 | 503, error: string) => h.json({ ok: false, error }, status);
 
 export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built {
-  const app = new Hono();
+  // Routes are written from the root; requests may carry the base or, like a device's from an
+  // older address, not.
+  const app = new Hono({ getPath: (req) => stripBase(getPath(req), cfg.basePath) });
   const quiet = cfg.logLevel === "silent";
   const log = (level: "info" | "warn" | "error", msg: string): void => {
     if (!quiet) console[level === "info" ? "log" : level](`[${level}] ${msg}`);
@@ -75,7 +79,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
         // Older Safari does not count same origin ws(s) under 'self'.
-        connectSrc: ["'self'", cfg.publicUrl.replace(/^http/, "ws")],
+        connectSrc: ["'self'", new URL(cfg.publicUrl).origin.replace(/^http/, "ws")],
         manifestSrc: ["'self'"],
         workerSrc: ["'self'"],
         objectSrc: ["'none'"],
@@ -133,6 +137,17 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   for (const p of ["/api/v1/pair/*", "/api/v1/me", "/api/v1/screenshots/*", "/api/v1/devices/*", "/auth/logout"]) app.use(p, csrfMw);
 
   app.get("/healthz", (h) => h.json({ ok: true }));
+
+  // A browser that asks outside the base is using an address from before the app was mounted.
+  if (cfg.basePath) {
+    app.use("*", async (h, next) => {
+      const url = new URL(h.req.url);
+      const outside = url.pathname !== cfg.basePath && !url.pathname.startsWith(`${cfg.basePath}/`);
+      if (!outside || h.req.method !== "GET" || /^\/(api|auth|packs|healthz)(\/|$)/.test(url.pathname)) return next();
+      if (url.pathname === "/sw.js") return h.body(RETIRED_SW, 200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" });
+      return h.redirect(`${cfg.basePath}${url.pathname === "/" ? "" : url.pathname}${url.search}`, 302);
+    });
+  }
   registerDevice(app, ctx);
   registerWeb(app, ctx);
   registerLive(app, ctx);
@@ -143,6 +158,8 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   app.use("*", async (h, next) => {
     await next();
     const p = h.req.path;
+    // The app's scope is its base, one level above the worker's own folder.
+    if (cfg.basePath && p === "/sw.js") h.res.headers.set("service-worker-allowed", cfg.basePath);
     if (h.res.status !== 200 || h.res.headers.has("cache-control") || p.startsWith("/api/")) return;
     const volatile = (p.startsWith("/packs/") && p.endsWith(".json")) || p.endsWith(".html") || p.endsWith("/sw.js") || p === "/sw.js" || !/\.[a-z0-9]{1,8}$/i.test(p);
     h.res.headers.set("cache-control", volatile ? "no-cache" : p.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=3600");

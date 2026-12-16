@@ -13,6 +13,7 @@ import { Spinner } from "./ui";
 import { GameView } from "./views/game";
 import { Home } from "./views/home";
 import { PairView } from "./views/pair";
+import { TitlesLink } from "./views/gamehome";
 import { GuestSettingsView, SettingsView } from "./views/settings";
 
 type Auth = { status: "loading" } | { status: "anon"; offline?: boolean } | { status: "user"; user: User };
@@ -26,6 +27,7 @@ export function Landing({ offline, onBrowse }: { offline?: boolean; onBrowse?: (
   const l = brand.landing;
   return (
     <div class="landing">
+      {brand.titles_url && <div class="landing-titles"><TitlesLink url={brand.titles_url} /></div>}
       <img src="/icon-192.png" alt="" />
       <h1>{l.title || brand.name}</h1>
       {l.tagline && <p class="big muted" style={{ fontSize: "1.1rem" }}>{l.tagline}</p>}

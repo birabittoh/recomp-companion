@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { BASE, inBase, withBase } from "./base";
 
 export interface Route {
   name: "home" | "pair" | "settings" | "game" | "notfound";
@@ -9,9 +10,16 @@ export interface Route {
   params: URLSearchParams;
 }
 
-export function parseRoute(path: string, search: string): Route {
+/** The app's own pages, which a scoped app keeps under its base next to the game's views. */
+const APP_PAGES = ["pair", "settings"];
+
+export function parseRoute(path: string, search: string, base = BASE): Route {
   const params = new URLSearchParams(search);
-  const seg = path.split("/").filter(Boolean).map(decodeURIComponent);
+  let seg = path.split("/").filter(Boolean).map(decodeURIComponent);
+  if (base && path.startsWith(`${base}/`)) {
+    const rest = path.slice(base.length + 1).split("/").filter(Boolean).map(decodeURIComponent);
+    if (APP_PAGES.includes(rest[0])) seg = rest;
+  }
   if (seg.length === 0) return { name: "home", params };
   if (seg[0] === "pair") return { name: "pair", params };
   if (seg[0] === "settings") return { name: "settings", params };
@@ -26,7 +34,8 @@ const depth = (): number => (history.state as { depth?: number } | null)?.depth 
 /** True when the previous history entry is a page of this app. */
 export const canGoBack = (): boolean => depth() > 0;
 
-export function navigate(to: string, replace = false): void {
+export function navigate(path: string, replace = false): void {
+  const to = withBase(path);
   if (replace) history.replaceState({ depth: depth() }, "", to);
   else history.pushState({ depth: depth() + 1 }, "", to);
   window.dispatchEvent(new Event(EVT));
@@ -61,7 +70,9 @@ export function interceptLinks(root: HTMLElement): () => void {
     const a = (e.target as HTMLElement).closest?.("a");
     if (!a || a.target || a.hasAttribute("download") || a.hasAttribute("data-native")) return;
     const url = new URL(a.href, location.href);
-    if (url.origin !== location.origin || url.pathname.startsWith("/auth/") || url.pathname.startsWith("/packs/")) return;
+    // Outside the base lives another app: the browser opens it.
+    const rest = url.pathname.slice(BASE.length);
+    if (url.origin !== location.origin || !inBase(url.pathname) || rest.startsWith("/auth/") || rest.startsWith("/packs/")) return;
     e.preventDefault();
     navigate(url.pathname + url.search + url.hash);
   };

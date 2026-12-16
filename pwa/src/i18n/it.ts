@@ -269,6 +269,7 @@ const it: Record<string, string> = {
   "Stop browsing": "Smetti di sfogliare",
   "Reveal secrets and where to find things.": "Mostra i segreti e dove trovare le cose.",
   "Game version": "Versione del gioco",
+  "Title list": "Elenco dei titoli",
 };
 
 export default it;

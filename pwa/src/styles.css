@@ -294,6 +294,7 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .home-top { display: flex; align-items: center; min-height: 52px; gap: 8px; }
 .home-games { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding-right: 10px; font-weight: 600; text-shadow: 0 1px 4px rgb(0 0 0 / 0.7); }
 .home-games svg { width: 26px; height: 26px; }
+.landing-titles { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 16px; }
 .home .icon-btn { color: #fff; filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.7)); }
 .home .icon-btn:hover { background: rgb(255 255 255 / 0.15); }
 .home-logo { display: grid; justify-items: center; gap: 8px; margin: 6px 0 22px; }
