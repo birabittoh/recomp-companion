@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it } from "vitest";
 import { MilestoneItem } from "../src/views/milestones";
+import { milestoneProgress, type MilestoneView } from "../src/catalogue";
 
 const goal = (extra: object = {}) => ({ id: "boss.1", title: "Defeat One", done: true, progress: 0, hidden: false, ...extra });
 
@@ -34,5 +35,17 @@ describe("a goal with steps", () => {
     render(<MilestoneItem m={steps(10, true)} gameId="g" />);
     expect(screen.getByText("10/10")).toBeTruthy();
     expect(document.querySelectorAll(".step.done").length).toBe(3);
+  });
+});
+
+describe("a per_day goal", () => {
+  it("shows the days counted, with no bar", () => {
+    render(<MilestoneItem m={goal({ id: "played", title: "Played", per_day: true, progress: 3 })} gameId="g" />);
+    expect(screen.getByText("Days: 3")).toBeTruthy();
+    expect(document.querySelector(".bar")).toBeNull();
+  });
+  it("is left out of the totals", () => {
+    const views = [goal({ id: "a", done: true }), goal({ id: "b", done: false }), goal({ id: "played", per_day: true, progress: 9 })];
+    expect(milestoneProgress(views as MilestoneView[]).total).toBe(2);
   });
 });

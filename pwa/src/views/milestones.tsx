@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { counter, goalTarget, groupMilestones, milestoneMarkers, milestoneProgress, milestoneTitle, milestoneViews } from "../catalogue";
+import { counted, counter, goalTarget, groupMilestones, milestoneMarkers, milestoneProgress, milestoneTitle, milestoneViews } from "../catalogue";
 import type { MilestoneView } from "../catalogue";
 import { communityLine } from "../community";
 import { t } from "../i18n";
@@ -22,7 +22,7 @@ export function MilestoneItem({ m, gameId, spoilers, mapHref, pct, flash }: { m:
         {!m.hidden && m.description && <div class="muted small">{m.description}</div>}
         {spoilers && !m.hidden && m.image && <img class="milestone-image" src={packUrl(gameId, m.image)} alt="" loading="lazy" />}
         {pct !== undefined && <div class="muted small">{communityLine(pct)}</div>}
-        {c && (
+        {c && !m.per_day && (
           <div style={{ marginTop: "8px" }} data-progress>
             <Bar value={m.done ? goalTarget(m)! : m.progress} max={goalTarget(m)!} />
           </div>
@@ -82,12 +82,13 @@ export function MilestonesTab({ data, gameId, spoilers, agg, category, focus }: 
       {groups.length === 0 && <div class="empty">{t("Nothing here.")}</div>}
       {groups.map((g) => {
         const all = g.id === "_other" ? views.filter((v) => !data.catalogue.categories.some((c) => c.id === v.category)) : doneIn(g.id);
-        const done = all.filter((v) => v.done).length;
+        const goals = all.filter(counted);
+        const done = goals.filter((v) => v.done).length;
         return (
           <details class="group" open key={g.id}>
             <summary>
               {g.title}
-              <span class="counter" data-progress>{done}/{all.length}</span>
+              <span class="counter" data-progress>{done}/{goals.length}</span>
             </summary>
             <div class="list">
               {g.items.map((m) => (

@@ -93,6 +93,8 @@ export interface Milestone {
   read?: Read;
   /** One goal reached step by step: ascending counts, the last is the total. */
   steps?: number[];
+  /** Reported on each day played; its progress is the number of days. Not part of the totals. */
+  per_day?: boolean;
 }
 
 export interface Stat {

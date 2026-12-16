@@ -35,6 +35,8 @@ function eventText(e: TimelineEvent, field: "title" | "description"): string | u
   const { id, step } = e.kind === "milestone" ? splitStep(e.id) : { id: e.id, step: undefined };
   if (step === undefined) return ptEntry(e.kind === "achievement" ? "achievements" : "milestones", id, field, e[field]);
   if (field === "description") return ptEntry("milestones", id, field, e.description);
+  // A day of a per_day goal: the goal alone, the timeline already says which day.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(step)) return ptEntry("milestones", id, "title", e.title);
   const title = ptEntry("milestones", id, "title", e.title.slice(0, Math.max(0, e.title.length - step.length - 2)));
   return title ? `${title}: ${step}` : e.title;
 }

@@ -69,6 +69,7 @@ export function goalTarget(m: MilestoneView): number | undefined {
 }
 
 export const counter = (m: MilestoneView): string | null => {
+  if (m.per_day) return m.done ? t("Days: {n}", { n: m.progress }) : null;
   const target = goalTarget(m);
   return target && target > 0 ? `${m.done ? target : Math.min(m.progress, target)}/${target}` : null;
 };
@@ -95,8 +96,12 @@ export function progressOf(done: number, total: number): Progress {
   return { done, total, percent: Math.min(100, done === total ? 100 : Math.floor((done / total) * 100)) };
 }
 
+/** A goal the totals count: a per_day one never ends. */
+export const counted = (m: { per_day?: boolean }): boolean => !m.per_day;
+
 export function milestoneProgress(views: MilestoneView[]): Progress {
-  return progressOf(views.filter((v) => v.done).length, views.length);
+  const goals = views.filter(counted);
+  return progressOf(goals.filter((v) => v.done).length, goals.length);
 }
 
 export interface AchievementTotals {

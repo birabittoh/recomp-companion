@@ -32,6 +32,8 @@ export interface Entry {
   tiers?: number[];
   /** Milestones: one goal reached step by step (ascending counts, the last is `total`); each step is an event. */
   steps?: number[];
+  /** Milestones: reported by the game on each day played (its progress the local day number); each day is an event. */
+  per_day?: boolean;
   /** Roster character id the stat is about (hidden with them, spoilers). */
   character?: string;
   /** Stats: false leaves it out of the daily data; `daily_total` shows the running total under the day's change. */
@@ -305,6 +307,10 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
         if (!Array.isArray(s) || !s.length || s.length > 64 || s.some((v, j) => !Number.isInteger(v) || (v as number) < 1 || (j > 0 && (v as number) <= (s[j - 1] as number))))
           errors.push(`milestones[${i}]: steps must be ascending positive integers`);
         else if (m.total !== undefined && m.total !== s[s.length - 1]) errors.push(`milestones[${i}]: total must be the last step`);
+      }
+      if (m.per_day !== undefined) {
+        if (typeof m.per_day !== "boolean") errors.push(`milestones[${i}]: per_day must be a boolean`);
+        else if (m.per_day && (m.steps !== undefined || m.read !== undefined || m.total !== undefined)) errors.push(`milestones[${i}]: a per_day goal has no steps, read or total`);
       }
       if (m.image !== undefined && !safeRel(m.image)) errors.push(`milestones[${i}]: bad image`);
       if (m.link !== undefined) {

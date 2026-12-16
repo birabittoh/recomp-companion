@@ -50,6 +50,7 @@ const es: Record<string, string> = {
   "Currently at": "Ahora en",
   "Daily progress ({day})": "Progreso diario ({day})",
   "{n}, reached": "{n}, conseguido",
+  "Days: {n}": "Días: {n}",
   "Recent": "Recientes",
   "All goals": "Todos los objetivos",
   "Daily progress": "Progreso diario",

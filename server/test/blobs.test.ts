@@ -136,3 +136,39 @@ test("steps: one goal, an event per step passed, titled with the step", async ()
     t.close();
   }
 });
+
+test("per_day: each day the game reports the goal is one event and a picture; its progress counts the days", async () => {
+  const t = mk();
+  try {
+    const pack = t.ctx.packs.get("auth")!;
+    pack.event_shots = true;
+    pack.milestones.push({ id: "played", title: "Played", per_day: true });
+    const ck = await t.login();
+    const { token } = await t.pair(ck, "auth");
+    const today = () => Math.floor(t.clock.t / 86400000);
+    const sync = async (day: number | undefined, full = false) =>
+      (await t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "auth", full, tz_offset_min: 0, state: day === undefined ? {} : { milestones: { played: { done: true, progress: day } } } } })).json;
+    const asks = (r: { requests: { type: string; params: { for?: string } }[] }) => r.requests.filter((q) => q.type === "screenshot").map((q) => q.params.for);
+    const goal = async () => (await t.call("GET", "/api/v1/games/auth", { cookie: ck })).json.state.milestones.played;
+    const date = (day: number) => new Date(day * 86400000).toISOString().slice(0, 10);
+    const d0 = today();
+    assert.deepEqual(asks(await sync(d0)), [`milestone:played@${date(d0)}`], "the first day is news too");
+    assert.deepEqual(asks(await sync(d0)), [], "once a day");
+    assert.equal((await goal()).progress, 1);
+    await sync(undefined, true);
+    assert.equal((await goal()).progress, 1, "a full sync without it keeps it");
+    t.clock.t += 86400000;
+    assert.deepEqual(asks(await sync(d0)), [], "a resend after midnight is still the day before");
+    assert.deepEqual(asks(await sync(d0 + 1)), [`milestone:played@${date(d0 + 1)}`]);
+    assert.deepEqual(asks(await sync(d0 + 30)), [], "a day far from the server's is ignored");
+    assert.deepEqual(await goal(), { done: true, progress: 2, at: (await goal()).at });
+    const evs = (await t.call("GET", "/api/v1/games/auth/timeline", { cookie: ck })).json.events;
+    assert.deepEqual(evs.map((e: { id: string; title: string }) => `${e.id}=${e.title}`), [`played@${date(d0 + 1)}=Played`]);
+    const errs = (m: object) => validatePack({ schema: 1, id: "p", title: "P", milestones: [{ id: "m", title: "M", ...m }] }, "p").errors;
+    assert.deepEqual(errs({ per_day: true }), []);
+    assert.equal(errs({ per_day: true, total: 3 }).length, 1);
+    assert.equal(errs({ per_day: 1 }).length, 1);
+  } finally {
+    t.close();
+  }
+});

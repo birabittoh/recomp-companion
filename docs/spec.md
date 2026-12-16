@@ -411,6 +411,17 @@ reached ones marked. Each step its progress passes is its own history event
 (8.3), milestone id `<id>@<step>`, titled `<title>: <step>`; the goal being done
 makes no event of its own. What a device first reports is the baseline.
 
+A milestone with `"per_day": true` (no `steps`, `read` or `total`) is one the
+game reports on each day it is played: done, with the player's local day
+number (days since 1970-01-01 in local time) as its progress, from the moment
+it counts as played (a save loaded, for example). Each such day is a history
+event (8.3), milestone id `<id>@<YYYY-MM-DD>`, titled as the goal; the first
+day is news too. A day more than one away from the server's (in the device's
+`tz_offset_min`) is ignored, and a resend of the same day changes nothing, so
+the game may report it again after a restart or past midnight. The stored
+progress is the number of days recorded, the PWA shows it ("Days: n", no bar),
+and the goal is left out of the totals.
+
 Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
 developer. Translations live in `strings/` (section 4.2).
@@ -980,7 +991,7 @@ A stat may carry `icon`, a pack relative image shown beside its title on the sta
 ### 8.3 History
 The server keeps, per user and game:
 * **events**: the first time a milestone is done (a step passed, for one with
-  `steps`) or an achievement unlocked,
+  `steps`; each day reported, for a `per_day` one) or an achievement unlocked,
   with `at`; also, for pages with `events` (§4.3), the first time an entry of
   an items page is held (id the item) and a reward flag of a checklist page is
   set (id the flag; a reward named by a milestone is left to that milestone),
