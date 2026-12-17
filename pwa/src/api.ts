@@ -1,8 +1,10 @@
 import { withBase } from "./base";
 import type { PackStrings } from "./packstrings";
+import type { ImageArg } from "./creations";
 import type { SeenPatch, SeenStore } from "./seen";
 import type {
-  Aggregate, AppConfig, CloudSaves, Day, Device, GameData, GameSummary, PairInfo, Quota, Shot, Timeline, User,
+  Aggregate, AppConfig, CloudSaves, Creation, CreationList, Day, Device, GameData, GameSummary, PairInfo, Quota, Shot,
+  Timeline, User,
 } from "./types";
 
 export class ApiError extends Error {
@@ -85,6 +87,40 @@ export const api = {
   packStrings: (url: string) => call<PackStrings>("GET", url),
   logout: () => call<unknown>("POST", "/auth/logout"),
   deleteAccount: () => call<unknown>("DELETE", "/api/v1/me"),
+  // Creations (spec 3.6): the caller's pool. Owner routes need a session.
+  creations: (g: string) => call<{ items: Creation[]; max: number }>("GET", `/api/v1/games/${enc(g)}/creations`),
+  createCreation: (g: string, kind: string, data: Record<string, unknown>, image?: ImageArg) =>
+    call<{ item: Creation }>("POST", `/api/v1/games/${enc(g)}/creations`, { kind, data, image }),
+  updateCreation: (g: string, id: string, patch: { data?: Record<string, unknown>; image?: ImageArg }) =>
+    call<{ item: Creation }>("PATCH", `/api/v1/games/${enc(g)}/creations/${enc(id)}`, patch),
+  publishCreation: (g: string, id: string, tags: string[]) =>
+    call<{ item: Creation }>("POST", `/api/v1/games/${enc(g)}/creations/${enc(id)}/publish`, { tags }),
+  copyCreation: (g: string, id: string) => call<{ item: Creation }>("POST", `/api/v1/games/${enc(g)}/creations/${enc(id)}/copy`),
+  sharePhoto: (g: string, shotId: string, ui: boolean, tags: string[]) =>
+    call<{ item: Creation }>("POST", `/api/v1/games/${enc(g)}/creations/photo`, { shot_id: shotId, ui, tags }),
+  deleteCreation: (g: string, id: string) => call<{ ok: true }>("DELETE", `/api/v1/games/${enc(g)}/creations/${enc(id)}`),
+  // The Showcase: public, guests included. Votes need a session.
+  showcase: (
+    g: string,
+    q: { kind?: string; tags?: string[]; sort?: "top" | "new"; limit?: number; offset?: number } = {},
+  ) => {
+    const p = new URLSearchParams();
+    if (q.kind) p.set("kind", q.kind);
+    if (q.tags?.length) p.set("tags", q.tags.join(","));
+    if (q.sort) p.set("sort", q.sort);
+    if (q.limit !== undefined) p.set("limit", String(q.limit));
+    if (q.offset) p.set("offset", String(q.offset));
+    const s = p.toString();
+    return call<CreationList>("GET", `/api/v1/games/${enc(g)}/showcase${s ? `?${s}` : ""}`);
+  },
+  showcaseTags: async (g: string, kind?: string): Promise<Record<string, number>> => {
+    const v = await call<{ counts: Record<string, number> }>("GET", `/api/v1/games/${enc(g)}/showcase/tags${kind ? `?kind=${enc(kind)}` : ""}`);
+    return v.counts ?? {};
+  },
+  showcaseItem: async (g: string, id: string): Promise<Creation> => (await call<{ item: Creation }>("GET", `/api/v1/games/${enc(g)}/showcase/${enc(id)}`)).item,
+  /** value 1 up, -1 down, 0 takes the vote back. `deleted` when the score fell to the deletion mark. */
+  vote: (g: string, id: string, value: 1 | -1 | 0) =>
+    call<{ item?: Creation; deleted?: boolean }>("POST", `/api/v1/games/${enc(g)}/showcase/${enc(id)}/vote`, { value }),
 };
 
 export const loginUrl = (next: string, dev = false, name = "player") =>

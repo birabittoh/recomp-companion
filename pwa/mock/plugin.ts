@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import { creationsMock } from "./creations.ts";
 import { AREAS, GAME_ID, SHOT_MAX, catalogue, frameLightSvg, homeBgSvg, iconSvg, iconSvg2, logoSvg, initialShots, initialState, mapMarkers, mapSvg, pack, shotSvg, stringsIt } from "./fixtures.ts";
 
 // In-memory stand-in for the real server: enough surface for UI work.
@@ -15,6 +16,7 @@ export function mockPlugin(): Plugin {
     { id: "d1", name: "DESKTOP-ABC", game_id: GAME_ID, game_title: pack.title, platform: "win-amd64", created_at: 1764000000, last_seen: Math.floor(Date.now() / 1000) },
     { id: "d2", name: "Pixel 8", game_id: GAME_ID, game_title: pack.title, platform: "android-arm64", created_at: 1764100000, last_seen: 1764300000 },
   ];
+  const creations = creationsMock({ gameId: GAME_ID, pack, shots: () => shots, loggedIn: () => loggedIn, name: () => userName });
   const started = Date.now();
   // Fake game: online for a few minutes after the dev server starts, then "last seen".
   const presence = () => ({ online: true, playing: true, last_seen: Math.floor(Date.now() / 1000) });
@@ -125,6 +127,10 @@ export function mockPlugin(): Plugin {
           if (url.searchParams.get("download") === "1") res.setHeader("Content-Disposition", `attachment; filename="${GAME_ID}-20261124-120000-auto.svg"`);
           return send(res, 200, shotSvg(raw[1]), "image/svg+xml");
         }
+
+        // Creations and the Showcase: public reads first (guests too), then the owner routes.
+        const cr = await creations.route(m, p, url.searchParams, () => readBody(req));
+        if (cr) return cr.type ? send(res, cr.status, cr.body, cr.type) : send(res, cr.status, cr.body);
 
         if (!loggedIn) return err(res, 401, "unauthorized");
 

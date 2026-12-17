@@ -503,6 +503,47 @@ export interface Pack {
   goals_recent?: boolean;
   /** Releases a guest can pick from, default first (guest replies only). */
   variants?: { id: string; label: string }[];
+  /** The game's showcase: what players may make and share (absent: no Showcase for this game). */
+  showcase?: ShowcaseInfo;
+}
+
+/** The pack's `showcase` field (spec 4). Tags are the only ones the server accepts; labels live in the strings. */
+export interface ShowcaseInfo {
+  /** Kinds of creations made in the browser (never `photo`). */
+  kinds: string[];
+  /** True: screenshots can be shared as kind `photo`. */
+  photos?: boolean;
+  tags: string[];
+}
+
+/** One creation of the caller or a published entry of the Showcase (spec 3.6, "Creations and showcase"). */
+export interface Creation {
+  id: string;
+  /** A pack kind, or `photo`. */
+  kind: string;
+  /** The kind's own JSON; `{}` for photos. */
+  data: Record<string, unknown>;
+  /** In the pack's tag order; [] while private. */
+  tags: string[];
+  created_at: number;
+  updated_at: number;
+  published_at: number | null;
+  image: { url: string; width: number; height: number } | null;
+  /** Photos with a UI layer. */
+  ui_url?: string;
+  /** Published only. score = 1 + up - down. */
+  up?: number;
+  down?: number;
+  score?: number;
+  author?: { name: string; avatar_url: string };
+  /** Sent when the request has a session. */
+  mine?: boolean;
+  my_vote?: -1 | 0 | 1;
+}
+
+export interface CreationList {
+  items: Creation[];
+  more: boolean;
 }
 
 export interface Catalogue {

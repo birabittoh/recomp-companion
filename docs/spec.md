@@ -259,6 +259,64 @@ per device (429). The key does not have to be in the synced album yet.
 * `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
   `{ discord_enabled, dev_login, public_url }`.
 
+### 3.6a Creations and showcase
+
+A signed-in player keeps a pool of **creations** per game on the server. A creation has a `kind`: a pack kind
+(`showcase.kinds`, for a look made in the game's sandbox: an opaque JSON `data` plus an optional picture) or
+`photo` (one of the player's screenshots, shared with its UI layer when the screenshot has one). Every creation is
+private until it is published. Publishing is one way: the data and the tags are locked, and the owner can only
+delete it. The published ones form the **Showcase**, which guests can browse.
+
+Owner routes need a session (401 without one). Public routes need none. Every route answers 404 `not_found` for a
+game whose pack has no `showcase` field (section 4). All are under `/api/v1/games/:game_id/`:
+
+| Method and path | Who | Answer |
+|---|---|---|
+| `GET creations` | owner | `{ ok, items, max }`: the caller's creations of this game, all kinds, newest `updated_at` first |
+| `POST creations` `{ kind, data, image? }` | owner | `{ ok, item }`, a private creation. `bad_kind`, `bad_data`, `too_large`, `bad_image`, `too_many` |
+| `PATCH creations/:id` `{ data?, image? }` | owner | own only (else 404). Published: 409 `published` |
+| `POST creations/:id/publish` `{ tags }` | owner | own, not yet published: sets `published_at`, stores the tags |
+| `POST creations/:id/copy` | owner | a published creation of anyone, or the caller's own: a new private creation of the caller's with the same kind and data and its own picture. A photo: 400 `not_copyable` |
+| `POST creations/photo` `{ shot_id, ui, tags }` | owner | shares one of the caller's screenshots at once (kind `photo`, published now). 404 when the pack has no `photos`; 409 `already_shared` for a screenshot shared before |
+| `DELETE creations/:id` | owner | own only; the row, its tags and votes, then its pictures |
+| `GET showcase?kind=&tags=a,b&sort=top\|new&limit=&offset=` | public | `{ ok, items, more }`, published only. `kind` optional; `tags` up to 3, all must match; `sort` defaults to `top`; `limit` 1..48 (24); `offset` 0..10000. Unknown tags: 400 `bad_tags` |
+| `GET showcase/tags?kind=` | public | `{ ok, counts }`: published entries per pack tag, tags with a count only |
+| `GET showcase/:id` | public | one published entry; the owner also gets their private one |
+| `GET showcase/:id/image?layer=ui&v=` | public | the picture (or the UI layer), the stored type. A private entry only to its owner, else 404 |
+| `POST showcase/:id/vote` `{ value }` | owner | `value` 1 (up), -1 (down) or 0 (take the vote back); other values 400 `bad_vote`. The author's own entry: 403 `own` |
+
+Item shape (every route that returns entries):
+
+```json
+{ "id": "cr_…", "kind": "look", "data": { "v": 1, "look": { } }, "tags": ["room"],
+  "created_at": 1765900000, "updated_at": 1765900000, "published_at": 1765900500,
+  "image": { "url": "/api/v1/games/dq9/showcase/cr_…/image?v=3f2a…", "width": 512, "height": 512 },
+  "ui_url": "…&layer=ui&v=…",
+  "up": 3, "down": 1, "score": 3, "author": { "name": "…", "avatar_url": "…" },
+  "mine": true, "my_vote": 0 }
+```
+
+`data` is `{}` for a photo. `tags` are `[]` while private and in the pack's tag order. `ui_url` only for a photo
+with a UI layer. `up`, `down`, `score` and `author` only when published. `mine` and `my_vote` only with a session.
+The `image` URL carries a short hash of the stored picture, so a replaced picture is a new URL.
+
+Rules:
+
+* **Tags**: at most 3 per entry, each an id of the pack's `showcase.tags`. The labels are the PWA's strings; only
+  ids are stored, so a label can change. A removed id stays on old entries and is ignored.
+* **Score**: `1 + up - down`, computed from the votes when read (nothing is stored). An entry starts at 1 point,
+  its author's. Votes can be changed or removed. The author cannot vote on their own entry.
+* **Deletion by score**: when a vote brings the score to `RCOMP_SHOWCASE_DELETE_SCORE` (default -10) or below, the
+  entry is deleted with its pictures. The answer is `{ ok, deleted: true }`. Photos and characters alike: the
+  pictures come from users, so a bad one is removed the same way.
+* **Counts**: tag counts and listings count published entries only.
+* **Pictures**: stored as blobs (never as data URLs in JSON), their bytes and size read from the picture itself,
+  never trusted from the request. Limits are in `docs/server.md`.
+* **Browsing without an account** needs no login; saving, publishing, sharing, voting and copying do.
+* **Account deletion** removes the creations, their pictures and the votes the account cast.
+* **Known limit**: `GET /api/v1/games/:id` answers 404 without a paired device, so a signed-in player who never
+  paired sees "No data yet" for the game. Voting and publishing are in practice for paired players; guests can browse.
+
 ### 3.7 Presence and requests
 
 * `POST /api/v1/device/ping` `{ device_token, playing?: bool, responses?: [...] }`
@@ -449,6 +507,23 @@ save) lowers what was seen.
 Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
 developer. Translations live in `strings/` (section 4.2).
+
+### 4.0 Showcase (`showcase`)
+
+Optional. Names what players may make and share in the game (section 3.6a):
+
+```json
+"showcase": { "kinds": ["look"], "photos": true, "tags": ["room", "building", "night"] }
+```
+
+* `kinds`: 1 to 8 strings, each `^[a-z0-9_-]{1,16}$`, unique, never `photo` (the built-in kind of shared screenshots).
+  The kinds of creations made in the browser.
+* `photos`: optional boolean. True lets players share screenshots.
+* `tags`: 0 to 512 unique strings, each `^[a-z0-9][a-z0-9_-]{0,31}$`. The only tags the server accepts. Ids are kept
+  in the database forever: rename a tag by giving it a new id, not by editing an old one.
+
+Without the field the game has no Showcase: every route answers 404. The field is sent in `pack` (`packOut`), so the
+PWA knows it when logged in or as a guest.
 
 ### 4.1 Variants (releases of one game)
 

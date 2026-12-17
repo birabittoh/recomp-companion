@@ -440,6 +440,20 @@ until held. A met character not with the player is greyed on all three. With
 spoilers on everyone counts as met. Character names stay English in the data and
 are translated with `pt()` where shown; the English name is the filter key.
 
+## Creations and the Showcase
+
+The client side of spec 3.6a. `src/api.ts` has one method per route: `creations`, `createCreation`,
+`updateCreation`, `publishCreation`, `copyCreation`, `sharePhoto`, `deleteCreation` (owner routes, session
+needed) and `showcase`, `showcaseTags`, `showcaseItem`, `vote` (public reads; votes need a session). Pictures go
+as `{ mime, data }` (base64), `null` removes one; `dataUrlToImage` (`src/creations.ts`) turns the
+`data:image/…;base64,…` URL of a canvas into that argument, and takes only webp, jpeg and png, what the server
+takes. `MAX_TAGS` and `TAG_RE` are the server's tag rules. The types are `ShowcaseInfo` (the pack's `showcase`),
+`Creation` (one item, see 3.6a) and `CreationList`.
+
+The dev mock (`mock/creations.ts`) keeps creations in memory for every route, so `npm run dev:mock` shows the
+Showcase with a few entries from other players. `tests/creations-mock.test.ts` checks its rules, and
+`tests/creations.test.ts` the helpers.
+
 ## Extensions
 
 What only one game needs (its own lists, calculators, models) is not part of this
@@ -456,7 +470,8 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
 * `pages` maps a `component` name to the component of every pack page
   `{ "type": "custom", "component": "monsters", "data": {...} }` (spec 4.3). It
   gets `PageProps`: the game data, the page, the URL segment after it (`sub`), the
-  query, the spoiler setting. Use `lazy` imports for heavy ones.
+  query, the spoiler setting, and `user` (the signed-in player, or the guest user when browsing: `isGuest` from
+  `src/guest.ts` tells). Use `lazy` imports for heavy ones.
 * `subTitle` names a detail screen in the top bar; `home` is drawn under the tiles, `mapInfo` under
   the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels) and
   gets the id a link asked for (`focus`).

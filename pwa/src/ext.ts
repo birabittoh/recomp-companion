@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import ext from "virtual:rcomp-ext";
-import type { CustomPage, GameData, GameMap } from "./types";
+import type { CustomPage, GameData, GameMap, User } from "./types";
 
 /** What a page component of an extension gets. */
 export interface PageProps {
@@ -13,6 +13,8 @@ export interface PageProps {
   spoilers: boolean;
   /** The game is running and connected. */
   online: boolean;
+  /** The signed-in player, or the guest user when browsing (`isGuest` from ./guest tells). */
+  user: User;
 }
 
 /** A part of a map to colour in: an SVG path in the map's pixels. */
@@ -35,7 +37,7 @@ export interface Extension {
   /** Components of `custom` pages, by the page's `component`. */
   pages?: Record<string, ComponentType<PageProps>>;
   /** Title of a detail screen in the top bar; the page's own title otherwise. */
-  subTitle?: (p: Omit<PageProps, "params" | "online" | "spoilers"> & { sub: string; spoilers: boolean }) => string | undefined;
+  subTitle?: (p: Omit<PageProps, "params" | "online" | "spoilers" | "user"> & { sub: string; spoilers: boolean }) => string | undefined;
   /** Shown under the tiles of the game's home (a guest's "open a save", a party summary). */
   home?: ComponentType<{ data: GameData; gameId: string; spoilers: boolean }>;
   /** Shown under the open map (what can be met there, say). */

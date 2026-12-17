@@ -135,6 +135,7 @@ export const pack: Pack = {
   short_title: "Lumen",
   icon: "icon.svg",
   theme: { primary: "#2f8f83", accent: "#ffcf5c", background: "#0b1f24", surface: "#12303a", text: "#e8fbf6", font: "Georgia" },
+  showcase: { kinds: ["look"], photos: true, tags: ["room", "building", "garden", "night", "cozy"] },
   maps,
   pages: [
     {

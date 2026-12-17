@@ -225,6 +225,34 @@ records them with their reported `at`). Old per device state documents have no
 breakdowns and keep working. Rolling back to the previous version is safe; the
 extra tables and column are ignored by it.
 
+## Creations and showcase
+
+The routes and rules are in `spec.md` 3.6a, the pack field in 4.0. Code: `server/src/creations.ts`
+(`registerCreations`, `sweepShowcaseOrphans`), the validation helpers at its top.
+
+Tables (in `SCHEMA` after `users`, so `migrate.ts` copies them too; new tables, created on start on SQLite and
+Postgres alike):
+
+* `creations`: one row per creation. `kind` (a pack kind or `photo`), `data` (JSON text, `{}` for photos),
+  `image_key` / `image_mime` / `image_w` / `image_h` / `image_bytes` for the picture, `ui_key` / `ui_bytes` for a
+  photo's UI layer, `source` (the screenshot id a photo was copied from, else empty), `created_at`, `updated_at`,
+  `published_at` (null while private). Indexes on `(game_id, published_at)` and `(user_id, game_id)`.
+* `creation_tags`: `(creation_id, tag)`, the tags of a published entry.
+* `creation_votes`: `(creation_id, user_id)` with `value` 1 or -1. A vote of 0 deletes the row.
+
+Scores are not stored: every listing computes `up`, `down` and the score from `creation_votes`, so there is no
+counter to keep in sync and account deletion needs no fix-up. Deleting a row cascades to its tags and votes.
+
+Blobs, in the blob store under `showcase/<user_id>/<game_id>/<id>.<jpg|webp|png>` and `<id>.ui.png` for a photo's
+UI layer. Written before the row and deleted again when the row fails; a replaced or deleted picture's blob is
+removed after the row changed. At startup `sweepShowcaseOrphans` deletes blobs with no row and rows whose picture
+blob is missing (the same sweep as album pictures). Deleting a user removes their `showcase/<user_id>/` blobs.
+
+Moderation by hand: `DELETE FROM creations WHERE id = '<id>';` in psql. Its blobs go at the next start (orphan sweep).
+
+Limits and the deletion score are the `RCOMP_SHOWCASE_*` variables of the Environment section. Pictures are checked
+from their bytes (mime, size in pixels), and the request body of a creation may be 160 KiB (the default is 64 KiB).
+
 ## Presence, requests and live data
 
 All traffic is initiated by the game, so nothing blocks the game thread: the
