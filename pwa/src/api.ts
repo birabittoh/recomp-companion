@@ -1,5 +1,6 @@
 import { withBase } from "./base";
 import type { PackStrings } from "./packstrings";
+import type { SeenPatch, SeenStore } from "./seen";
 import type {
   Aggregate, AppConfig, CloudSaves, Day, Device, GameData, GameSummary, PairInfo, Quota, Shot, Timeline, User,
 } from "./types";
@@ -62,6 +63,8 @@ export const api = {
   days: async (id: string, limit = 90) => list<Day>(await call("GET", `/api/v1/games/${enc(id)}/days?limit=${limit}`), "days"),
   timeline: (id: string, date?: string) =>
     call<Timeline>("GET", `/api/v1/games/${enc(id)}/timeline${date ? `?date=${enc(date)}` : ""}`),
+  seen: (id: string) => call<{ seen: SeenStore | null }>("GET", `/api/v1/games/${enc(id)}/seen`),
+  setSeen: (id: string, patch: SeenPatch) => call<unknown>("PATCH", `/api/v1/games/${enc(id)}/seen`, patch),
   aggregate: (id: string) => call<Aggregate>("GET", `/api/v1/games/${enc(id)}/aggregate`),
   games: async () => list<GameSummary>(await call("GET", "/api/v1/games"), "games"),
   game: (id: string) => call<GameData>("GET", `/api/v1/games/${enc(id)}`),

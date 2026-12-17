@@ -52,6 +52,7 @@ const ja: Record<string, string> = {
   "{n}, reached": "{n}（達成）",
   "Days: {n}": "{n}日",
   "Recent": "最近",
+  "New progress": "新しい進行",
   "All goals": "すべての目標",
   "Daily progress": "日別の進捗",
   "Danger zone": "危険な操作",

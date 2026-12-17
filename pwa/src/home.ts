@@ -35,6 +35,8 @@ export interface Tile {
   icon?: string;
   style: "light" | "dark";
   href: string;
+  /** A goals tile kept to one category. */
+  category?: string;
 }
 
 /** Segments used by earlier builds keep working. */
@@ -88,5 +90,6 @@ export function resolveTiles(gameId: string, home: Home | null | undefined, data
       icon: t.icon,
       style: t.style ?? (i % 3 === 2 ? "dark" : "light"),
       href: tileHref(gameId, t),
+      category: t.view === "goals" ? t.params?.category : undefined,
     }));
 }

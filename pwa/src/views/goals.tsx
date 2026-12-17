@@ -1,5 +1,8 @@
 import { t } from "../i18n";
 import { navigate } from "../router";
+import { milestoneViews } from "../catalogue";
+import { GOALS, hasNew, seenReady } from "../seen";
+import { useRef } from "preact/hooks";
 import type { Aggregate, GameData } from "../types";
 import { MilestonesTab } from "./milestones";
 import { TimelineView } from "./timeline";
@@ -15,11 +18,18 @@ export function GoalsView({ data, gameId, params, spoilers, agg, online }: {
   data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; agg?: Aggregate | null; online?: boolean }) {
   const category = params.get("category");
   const focus = params.get("focus");
+  // Opened with new progress in the list, the page starts on it (decided once the record is in).
+  const opened = useRef<Tab | null>(null);
   const list = <MilestonesTab data={data} gameId={gameId} spoilers={spoilers} agg={agg} category={category} focus={focus} />;
   if (!data.pack?.goals_recent || data.guest) return list;
   const asked = params.get("show");
-  const tab: Tab = asked === "recent" || asked === "all" ? asked : category || focus ? "all" : "recent";
   const base = `/games/${encodeURIComponent(gameId)}/goals`;
+  const views = milestoneViews(data.catalogue, data.state);
+  const isNew = hasNew(GOALS, category ? views.filter((m) => m.category === category) : views);
+  if (!opened.current && seenReady()) opened.current = isNew ? "all" : "recent";
+  const tab: Tab = asked === "recent" || asked === "all" ? asked : category || focus ? "all" : opened.current ?? "recent";
+  // The list holds the new progress: its tab says so until it is opened.
+  const listNew = tab === "recent" && isNew;
   const go = (k: Tab) => {
     const q = new URLSearchParams({ show: k });
     if (k === "all" && category) q.set("category", category);
@@ -31,6 +41,7 @@ export function GoalsView({ data, gameId, params, spoilers, agg, online }: {
         {(["recent", "all"] as const).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => go(k)}>
             {k === "recent" ? t("Recent") : t("All goals")}
+            {k === "all" && listNew && <span class="new-dot inline" role="img" aria-label={t("New progress")} />}
           </button>
         ))}
       </div>

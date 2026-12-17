@@ -89,6 +89,8 @@ export interface Milestone {
   image?: string;
   /** The page entry this goal is about (the enemy to defeat, the place to reach): a link beside it. */
   link?: PageLink;
+  /** More pages that show this goal's progress: their home tiles get a dot when it moves on. */
+  pages?: string[];
   /** More places, each shown only for its variants (a piece that lives elsewhere per release). */
   markers?: Marker[];
   variants?: string[];

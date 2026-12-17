@@ -77,3 +77,38 @@ test("a pack can put the daily timeline first on the Goals page", async () => {
   assert.equal((await t.call("GET", "/api/v1/games/example", { cookie: a })).json.pack.goals_recent, true);
   t.close();
 });
+
+test("a goal can name more pages that show its progress", async () => {
+  const errs = (pages: unknown) => validatePack({ schema: 1, id: "p", title: "P", milestones: [{ id: "m", title: "M", pages }] }, "p").errors;
+  assert.deepEqual(errs(["quests", "records"]), []);
+  assert.deepEqual(errs("quests"), ["milestones[0]: pages must be up to 16 page ids"]);
+  assert.deepEqual(errs(["Bad Id"]), ["milestones[0]: pages must be up to 16 page ids"]);
+  const t = mk();
+  const a = await player(t, "a", { milestones: { cave: { done: true } } });
+  t.ctx.packs.get("example")!.milestones!.find((m) => m.id === "cave")!.pages = ["quests"];
+  const cave = (await t.call("GET", "/api/v1/games/example", { cookie: a })).json.catalogue.milestones.find((m: { id: string }) => m.id === "cave");
+  assert.deepEqual(cave.pages, ["quests"]);
+  t.close();
+});
+
+test("the progress a player has seen is kept per game and merged", async () => {
+  const t = mk();
+  const a = await player(t, "a", { milestones: { cave: { done: true } } });
+  const b = await player(t, "b", { milestones: { cave: { done: true } } });
+  const url = "/api/v1/games/example/seen";
+  assert.deepEqual((await t.call("GET", url, { cookie: a })).json, { ok: true, seen: null });
+  await t.call("PATCH", url, { cookie: a, body: { base: { cave: 3, x: 5 } } });
+  // A base level only goes down; a place's is set.
+  await t.call("PATCH", url, { cookie: a, body: { base: { cave: 4, x: 2, y: 1 }, places: { goals: { cave: 9 } } } });
+  await t.call("PATCH", url, { cookie: a, body: { places: { goals: { cave: 7 }, quests: { x: 1 } } } });
+  // A page's entries are replaced as a whole.
+  await t.call("PATCH", url, { cookie: a, body: { entries: { quests: { "1": 2, "2": 1 } } } });
+  await t.call("PATCH", url, { cookie: a, body: { entries: { quests: { "3": 1 } } } });
+  assert.deepEqual((await t.call("GET", url, { cookie: a })).json.seen, { base: { cave: 3, x: 2, y: 1 }, places: { goals: { cave: 7 }, quests: { x: 1 } }, entries: { quests: { "3": 1 } } });
+  assert.equal((await t.call("GET", url, { cookie: b })).json.seen, null);
+  for (const body of [{ base: { cave: -1 } }, { base: { cave: 1.5 } }, { base: [1] }, { places: { "Bad Place": {} } }, { places: { goals: { "Bad Id": 1 } } }])
+    assert.equal((await t.call("PATCH", url, { cookie: a, body })).status, 400);
+  assert.equal((await t.call("PATCH", "/api/v1/games/nope/seen", { cookie: a, body: { base: {} } })).status, 400);
+  assert.equal((await t.call("GET", url, {})).status, 401);
+  t.close();
+});

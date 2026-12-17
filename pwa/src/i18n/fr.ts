@@ -52,6 +52,7 @@ const fr: Record<string, string> = {
   "{n}, reached": "{n}, atteint",
   "Days: {n}": "Jours : {n}",
   "Recent": "Récents",
+  "New progress": "Nouveaux progrès",
   "All goals": "Tous les objectifs",
   "Daily progress": "Progression du jour",
   "Danger zone": "Zone de danger",

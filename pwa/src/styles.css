@@ -492,3 +492,14 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .timeline-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 100%; order: 10; font-size: 0.9rem; }
 .timeline-text span { color: var(--muted); font-size: 0.85rem; }
 .timeline-bar > .chip { min-height: 34px; padding: 0 12px; }
+/* New progress the player has not looked at yet. */
+.new-dot { position: absolute; top: 0; left: 0; transform: translate(-50%, -50%); z-index: 1; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 1px 4px rgb(0 0 0 / 0.6); pointer-events: none; }
+.tile-frame .new-dot { width: 22px; height: 22px; border-width: 3px; }
+.item.fresh { position: relative; }
+@keyframes dot-out { to { opacity: 0; transform: translate(-50%, -50%) scale(0.2); } }
+.new-dot.out { animation: dot-out 0.6s ease-in forwards; }
+.new-dot.inline { position: static; transform: none; display: inline-block; vertical-align: 0.15em; margin-left: 8px; width: 9px; height: 9px; border-width: 1px; }
+/* A toured entry: it lights up, then settles back. */
+@keyframes glow { 0% { box-shadow: 0 0 0 0 transparent; } 25% { box-shadow: 0 0 0 3px var(--accent), 0 0 22px 4px color-mix(in srgb, var(--accent) 70%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.glow { animation: glow 1.6s ease-in-out; position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .glow { animation-duration: 0.01s; outline: 3px solid var(--accent); } }

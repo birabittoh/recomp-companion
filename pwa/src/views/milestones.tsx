@@ -7,15 +7,20 @@ import type { Aggregate, GameData } from "../types";
 import { packUrl } from "../api";
 import { linkHref } from "../pages";
 import { Bar, Check, CommunityNote, useFlash } from "../ui";
+import { GOALS, useSeen, useTour } from "../seen";
 
 type Filter = "all" | "left" | "done";
 
 const chipStyle = { minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" };
 
-export function MilestoneItem({ m, gameId, spoilers, mapHref, pct, flash }: { m: MilestoneView; gameId: string; spoilers?: boolean; mapHref?: string; pct?: number; flash?: boolean }) {
+export function MilestoneItem({ m, gameId, spoilers, mapHref, pct, flash, fresh, glow, passed }: {
+  m: MilestoneView; gameId: string; spoilers?: boolean; mapHref?: string; pct?: number; flash?: boolean; fresh?: boolean; glow?: boolean;
+  /** Its new progress was just shown: the dot fades out. */
+  passed?: boolean }) {
   const c = counter(m);
   return (
-    <div class={`item${m.done ? " done" : ""}${m.hidden ? " secret" : ""}${flash ? " flash" : ""}`} data-focus={m.id}>
+    <div class={`item${m.done ? " done" : ""}${m.hidden ? " secret" : ""}${flash ? " flash" : ""}${fresh ? " fresh" : ""}${glow ? " glow" : ""}`} data-focus={m.id}>
+      {fresh && <span class={`new-dot${passed ? " out" : ""}`} role="img" aria-label={passed ? undefined : t("New progress")} aria-hidden={passed || undefined} />}
       <span class="check">{m.done && <Check />}</span>
       <div class="body">
         <div class="title">{milestoneTitle(m)}{m.secret && !m.hidden && <span class="badge">{t("Secret")}</span>}</div>
@@ -53,10 +58,13 @@ export function MilestonesTab({ data, gameId, spoilers, agg, category, focus }: 
   const flash = useFlash(focus);
   const views = milestoneViews(data.catalogue, data.state);
   const scoped = category ? views.filter((v) => v.category === category) : views;
+  const seen = useSeen(GOALS, scoped);
   const total = milestoneProgress(scoped);
   const catTitle = category ? data.catalogue.categories.find((c) => c.id === category)?.title ?? category : "";
   const shown = scoped.filter((v) => filter === "all" || (filter === "done" ? v.done : !v.done));
   const groups = groupMilestones(shown, data.catalogue);
+  // The goals that moved on, in the list's order: each comes into view and glows in turn.
+  const tour = useTour(seen.ready ? groupMilestones(scoped, data.catalogue).flatMap((g) => g.items).filter(seen.fresh).map((m) => m.id) : null);
   const doneIn = (id: string) => views.filter((v) => (v.category ?? "") === id);
   const mapOf = (m: MilestoneView) => {
     const k = milestoneMarkers(m).find((x) => data.pack?.maps?.some((y) => y.id === x.map_id));
@@ -92,7 +100,7 @@ export function MilestonesTab({ data, gameId, spoilers, agg, category, focus }: 
             </summary>
             <div class="list">
               {g.items.map((m) => (
-                <MilestoneItem m={m} gameId={gameId} spoilers={spoilers} key={m.id} flash={flash === m.id} mapHref={mapOf(m)} pct={agg?.available ? agg.milestones?.[m.id] : undefined} />
+                <MilestoneItem m={m} gameId={gameId} spoilers={spoilers} key={m.id} flash={flash === m.id} fresh={seen.fresh(m)} passed={tour.passed.has(m.id)} glow={tour.glow === m.id} mapHref={mapOf(m)} pct={agg?.available ? agg.milestones?.[m.id] : undefined} />
               ))}
             </div>
           </details>

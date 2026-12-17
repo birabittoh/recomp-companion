@@ -140,6 +140,13 @@ CREATE TABLE IF NOT EXISTS save_heads (
   held_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, game_id)
 );
+CREATE TABLE IF NOT EXISTS seen (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, game_id)
+);
 CREATE INDEX IF NOT EXISTS requests_user ON requests(user_id, game_id, status);
 CREATE INDEX IF NOT EXISTS shots_user ON screenshots(user_id, game_id, kind, seq);
 `;

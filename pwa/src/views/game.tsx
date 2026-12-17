@@ -18,6 +18,8 @@ import { applyVariant } from "../variant";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
 import { LEGACY_ROUTE, routeTitle, viewAvailable } from "../home";
 import { pageById } from "../pages";
+import { milestoneViews } from "../catalogue";
+import { seenWho, syncSeen, useSeen, useSeenOwner } from "../seen";
 import { AchievementsTab } from "./achievements";
 import { ChecklistView } from "./checklist";
 import { ItemsView } from "./items";
@@ -144,6 +146,14 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   // Until the game loads, any route waits under its own header; then it must be a view or page with data.
   const view = route && route !== "settings" && (!data || viewAvailable(route, data)) ? route : undefined;
   const page = pageById(data, view);
+  // New progress: kept per player, a save opened in the browser being its own.
+  const seenVersion = useSeenOwner(gameId, seenWho(data, user.id, guest));
+  const goals = useMemo(() => (data ? milestoneViews(data.catalogue, data.state) : []), [data]);
+  useEffect(() => {
+    if (data) syncSeen(goals, Object.keys(data.state.milestones ?? {}).length > 0);
+  }, [goals, seenVersion]);
+  // A page counts as seen for the goals it shows.
+  useSeen(page ? page.id : null, goals);
   const base = `/games/${encodeURIComponent(gameId)}`;
   const character = page?.type === "roster" && sub ? page.characters.find((c) => c.id === sub) : undefined;
   const custom = page?.type === "custom" ? page : undefined;

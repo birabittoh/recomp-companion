@@ -23,6 +23,8 @@ export interface Entry {
   image?: string;
   /** The page entry a milestone is about: the goal links to it (spec 4.3). */
   link?: { page: string; id: string };
+  /** Milestones: more pages that show its progress (their home tiles mark new progress). */
+  pages?: string[];
   /** Stat shown in the stats page Collection section. */
   collection?: boolean;
   source?: "pack" | "runtime";
@@ -324,6 +326,11 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
         const l = m.link;
         if (!isObj(l) || typeof l.page !== "string" || !PAGE_ID_RE.test(l.page) || typeof l.id !== "string" || !ID_RE.test(l.id))
           errors.push(`milestones[${i}]: link needs a page id and an entry id`);
+      }
+      if (m.pages !== undefined) {
+        const p = m.pages;
+        if (!Array.isArray(p) || p.length > 16 || p.some((v) => typeof v !== "string" || !PAGE_ID_RE.test(v)))
+          errors.push(`milestones[${i}]: pages must be up to 16 page ids`);
       }
     });
   }

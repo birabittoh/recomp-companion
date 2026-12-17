@@ -14,6 +14,7 @@ import { pagesForVariant } from "./pages.js";
 import { collected } from "./collected.js";
 import { albumBlobKeys, withAlbumImages } from "./album.js";
 import { isLang } from "./strings.js";
+import { patchSeen, readSeen } from "./seen.js";
 
 /** The home tiles meant for the effective variant only; a tile may open one of the variant's pages. */
 function projectHomeFor(raw: unknown, gid: string, variant: string | undefined, pages: string[]) {
@@ -337,6 +338,21 @@ export function registerWeb(app: Hono, c: Ctx): void {
       variant: state.session?.variant ?? null,
       presence: presence(c, u.id, gid),
     });
+  });
+
+  // The progress the player has seen, shared by all their browsers (spec 4, milestone `pages`).
+  app.get("/api/v1/games/:game_id/seen", async (h) => {
+    const u = await user(h);
+    const gid = h.req.param("game_id");
+    if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
+    return h.json({ ok: true, seen: readSeen(c.db, u.id, gid) });
+  });
+
+  app.patch("/api/v1/games/:game_id/seen", async (h) => {
+    const u = await user(h);
+    const gid = h.req.param("game_id");
+    if (!GAME_RE.test(gid) || !c.packs.get(gid)) throw new HttpError(400, "bad_game_id");
+    return h.json({ ok: true, seen: patchSeen(c.db, u.id, gid, await readJson(h), c.now()) });
   });
 
   app.get("/api/v1/games/:game_id/aggregate", async (h) => {

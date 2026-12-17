@@ -10,6 +10,7 @@ export function mockPlugin(): Plugin {
   let userName = "Mock Player";
   let state = initialState();
   let shots = initialShots();
+  let seen: { base: Record<string, number>; places: Record<string, Record<string, number>>; entries?: Record<string, Record<string, number>> } | null = null;
   let devices = [
     { id: "d1", name: "DESKTOP-ABC", game_id: GAME_ID, game_title: pack.title, platform: "win-amd64", created_at: 1764000000, last_seen: Math.floor(Date.now() / 1000) },
     { id: "d2", name: "Pixel 8", game_id: GAME_ID, game_title: pack.title, platform: "android-arm64", created_at: 1764100000, last_seen: 1764300000 },
@@ -168,6 +169,17 @@ export function mockPlugin(): Plugin {
           if (!r) return err(res, 404, "not_found");
           if (Date.now() - r.at < 1500) return send(res, 200, { ok: true, status: "sent", type: r.type });
           return send(res, 200, { status: "done", type: r.type, ...answer(r) });
+        }
+        if (p === `/api/v1/games/${GAME_ID}/seen`) {
+          // Kept for the dev server's life; merged as the server does.
+          if (m === "PATCH") {
+            const b = await readBody(req);
+            seen ??= { base: {}, places: {} };
+            for (const [id, v] of Object.entries((b.base ?? {}) as Record<string, number>)) if (seen.base[id] === undefined || v < seen.base[id]) seen.base[id] = v;
+            for (const [pl, lv] of Object.entries((b.places ?? {}) as Record<string, Record<string, number>>)) Object.assign((seen.places[pl] ??= {}), lv);
+            for (const [pl, lv] of Object.entries((b.entries ?? {}) as Record<string, Record<string, number>>)) (seen.entries ??= {})[pl] = lv;
+          }
+          return send(res, 200, { ok: true, seen });
         }
         if (p === `/api/v1/games/${GAME_ID}/aggregate`) {
           // ?empty=1 (or the "Mock Empty" user) exercises the not-enough-players state

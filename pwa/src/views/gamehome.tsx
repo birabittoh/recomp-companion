@@ -10,6 +10,9 @@ import { pt } from "../packstrings";
 import type { GameData, Page } from "../types";
 import { extension } from "../ext";
 import { KebabMenu, PresencePill } from "../ui";
+import { milestoneViews } from "../catalogue";
+import type { MilestoneView } from "../catalogue";
+import { GOALS, hasNew } from "../seen";
 
 const TILE_ICON: Record<string, Parameters<typeof Icon>[0]["name"]> = {
   overview: "home",
@@ -25,7 +28,13 @@ const TILE_ICON: Record<string, Parameters<typeof Icon>[0]["name"]> = {
 /** A page tile without a pack icon shows one for its type. */
 const PAGE_ICON: Record<Page["type"], Parameters<typeof Icon>[0]["name"]> = { roster: "star", album: "album", checklist: "list", items: "gem", custom: "grid" };
 
-function TileLink({ tile, gameId, frames, type }: { tile: Tile; gameId: string; frames?: { light?: string; dark?: string }; type?: Page["type"] }) {
+/** Whether a tile's place shows progress the player has not seen: the goal list (one category of it) or a page. */
+function tileNew(tile: Tile, goals: MilestoneView[]): boolean {
+  if (tile.view === GOALS) return hasNew(GOALS, tile.category ? goals.filter((m) => m.category === tile.category) : goals);
+  return hasNew(tile.view, goals);
+}
+
+function TileLink({ tile, gameId, frames, type, fresh }: { tile: Tile; gameId: string; frames?: { light?: string; dark?: string }; type?: Page["type"]; fresh?: boolean }) {
   const frame = frames?.[tile.style];
   const style: CSSProperties | undefined = frame ? { ["--frame" as string]: `url("${packUrl(gameId, frame)}")` } : undefined;
   return (
@@ -36,6 +45,7 @@ function TileLink({ tile, gameId, frames, type }: { tile: Tile; gameId: string; 
         ) : (
           <Icon name={TILE_ICON[tile.view] ?? (type && PAGE_ICON[type]) ?? "gem"} />
         )}
+        {fresh && <span class="new-dot" role="img" aria-label={t("New progress")} />}
       </span>
       <span class="tile-label">{tile.title}</span>
     </a>
@@ -65,6 +75,7 @@ export function GameHome(props: {
   const home = pack?.home ?? null;
   const logo = home?.logos?.[currentLang()] ?? home?.logo;
   const tiles = resolveTiles(gameId, home, data);
+  const goals = milestoneViews(data.catalogue, data.state);
   const pres = data.presence;
   const bg = home?.background ? packUrl(gameId, home.background) : null;
 
@@ -110,7 +121,7 @@ export function GameHome(props: {
 
       <nav class="tiles" aria-label={t("Sections")}>
         {tiles.map((t, i) => (
-          <TileLink key={`${t.view}${i}`} tile={t} gameId={gameId} frames={home?.tile_frame} type={pageById(data, t.view)?.type} />
+          <TileLink key={`${t.view}${i}`} tile={t} gameId={gameId} frames={home?.tile_frame} type={pageById(data, t.view)?.type} fresh={tileNew(t, goals)} />
         ))}
       </nav>
       {extension.home && <extension.home data={data} gameId={gameId} spoilers={!!props.spoilers} />}

@@ -422,6 +422,30 @@ the game may report it again after a restart or past midnight. The stored
 progress is the number of days recorded, the PWA shows it ("Days: n", no bar),
 and the goal is left out of the totals.
 
+A milestone may carry `pages`: ids of pages (at most 16) that show its progress
+too (the page of all quests for a quests count), besides the one its `link`
+names. New progress is marked: a goal's level is its progress, or "done" (a
+redacted secret has none, a `per_day` goal's is its count of days). The goal
+list and each page a goal links to or names remember the level they last
+showed, on the server per player and game, so all their browsers agree
+(`GET /api/v1/games/:id/seen` gives `{ seen: { base, places } | null }`;
+`PATCH` with `{ base?, places? }` merges: a `base` level, the one a goal's
+record started from, only goes down, a place's is set). A save opened in the
+browser keeps its own record in the browser. The PWA reads the record again
+when it comes back into view. A page can keep its entries' levels too
+(`entries: { <page>: { <entry id>: level } }` in the record, levels above 0;
+a `PATCH` with `entries` replaces each page it names): opening it, the entries
+whose level went up since it was last shown (none the first time) come into
+view one after the other and glow (elements tagged `data-focus=<id>`;
+`useEntriesSeen`, `useTour` in `seen.ts`), their dots going as they do. The
+goal list tours its new goals the same way, and the Goals page opens on the
+list rather than Recent when it has any. A goal whose level went up since has a dot in the goal list, its home
+tile and the page tiles it belongs to have one in their top left corner, and so
+has the "All goals" tab. Opening the list or the page, while the browser shows
+it, counts it as seen; the dots stay for that visit. The record starts at the
+first state holding any goal, with nothing new; a level that goes down (another
+save) lowers what was seen.
+
 Everything except `schema`, `id`,
 `title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
 developer. Translations live in `strings/` (section 4.2).
