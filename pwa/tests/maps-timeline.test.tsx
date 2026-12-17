@@ -81,6 +81,17 @@ describe("map timeline", () => {
     expect(b.classList.contains("opened")).toBe(true);
   });
 
+  it("shows what the save opened at any point of the timeline", async () => {
+    const chest: Marker = { x: 50, y: 50, kind: "chest", title: "Chest", flag: 2 };
+    const d = data(3, [...markers, chest]);
+    d.state.flags = { first: 0, bits: btoa(String.fromCharCode(4)) };
+    render(<MapsTab data={d} gameId="g" params={new URLSearchParams("map=town")} spoilers online />);
+    fireEvent.click(await screen.findByRole("button", { name: "Timeline" }));
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.getByText("Five")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Chest" }).classList.contains("opened")).toBe(true);
+  });
+
   it("starts at the beginning without a save", () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));

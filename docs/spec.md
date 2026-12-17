@@ -709,7 +709,8 @@ changes, the first one included; other maps offer none. It starts at the last of
 value `read` gives (the first without one) and, with spoilers off, goes no further. While it is out, a marker with `during: [[from, to], ...]` shows only when the
 slider's value is in one of the ranges (`to` included), one with `timeline_only: true` only then; a
 marker whose `read` equals the timeline's is done from its `total` on; away from the save's own stop
-the save's flags and live actors are left out. With the slider in, a save that gives the timeline's
+the save's other reads and live actors are left out, while its flags still mark markers done (what was
+opened stays opened at any stop). With the slider in, a save that gives the timeline's
 `read` still filters the markers the same way at its own value; with no such save, every marker
 without `timeline_only` shows.
 

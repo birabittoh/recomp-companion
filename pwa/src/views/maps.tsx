@@ -224,14 +224,14 @@ function onTimeline(m: Marker, at?: StoryAt): boolean {
 }
 
 // Any of flag, flags and read may say a marker is done; undefined when none is known.
-// Away from the save's own point the save says nothing; only the timeline's value does.
+// The save's flags hold at any point of the timeline (what was opened stays opened); away from the
+// save's own point its other reads say nothing, only the timeline's value does.
 function markerDone(m: Marker, flag: (n: number) => boolean | undefined, blobs: Blobs, at?: StoryAt): boolean | undefined {
   if (at && m.read && sameRead(m.read, at.read)) return at.value >= (m.total ?? 1);
-  if (at?.away) return undefined;
   const got = [
     typeof m.flag === "number" ? flag(m.flag) : undefined,
     Array.isArray(m.flags) && m.flags.length ? allSet(m.flags, flag) : undefined,
-    m.read ? readMilestone(blobs, { id: "", read: m.read, total: m.total })?.done : undefined,
+    m.read && !at?.away ? readMilestone(blobs, { id: "", read: m.read, total: m.total })?.done : undefined,
   ].filter((v) => v !== undefined);
   return got.length ? got.includes(true) : undefined;
 }
