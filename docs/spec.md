@@ -298,7 +298,8 @@ Item shape (every route that returns entries):
 
 `data` is `{}` for a photo. `tags` are `[]` while private and in the pack's tag order. `ui_url` only for a photo
 with a UI layer. `up`, `down`, `score` and `author` only when published. `mine` and `my_vote` only with a session.
-The `image` URL carries a short hash of the stored picture, so a replaced picture is a new URL.
+The `image` URL carries a short hash of the stored picture, so a replaced picture is a new URL. `source` (a
+photo's screenshot id) only on the owner's own items, so the Showcase can mark photos already shared.
 
 Rules:
 

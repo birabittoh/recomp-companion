@@ -321,6 +321,10 @@ test("a photo is shared from the caller's screenshot, once, with its interface l
     assert.equal(ok.json.item.published_at !== null, true);
     assert.deepEqual(ok.json.item.tags, ["a"]);
     assert.match(ok.json.item.ui_url, /layer=ui/);
+    assert.equal(ok.json.item.source, shotId);
+    assert.equal((await t.call("GET", `${G}/creations`, { cookie: alice })).json.items[0].source, shotId);
+    assert.equal((await t.call("GET", `${G}/showcase/${ok.json.item.id}`, { cookie: bob })).json.item.source, undefined);
+    assert.equal((await t.call("GET", `${G}/showcase/${ok.json.item.id}`)).json.item.source, undefined);
     const layer = await t.call("GET", ok.json.item.ui_url, { cookie: alice });
     assert.equal(layer.res.headers.get("content-type"), "image/png");
     const again = await share(alice, {});

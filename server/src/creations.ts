@@ -56,6 +56,8 @@ export interface CreationOut {
   author?: { name: string; avatar_url: string };
   mine?: boolean;
   my_vote?: -1 | 0 | 1;
+  /** Own photos only: the screenshot id it was shared from (the owner's "Shared" marks). */
+  source?: string;
 }
 
 /** A picture stored in the blob store, with what the row needs to know about it. */
@@ -254,6 +256,7 @@ async function render(c: Ctx, gid: string, sc: Showcase, rows: Row[], viewer: st
     if (viewer) {
       out.mine = r.user_id === viewer;
       out.my_vote = (mine.get(r.id) ?? 0) as -1 | 0 | 1;
+      if (r.user_id === viewer && r.kind === "photo" && r.source) out.source = r.source;
     }
     return out;
   });
