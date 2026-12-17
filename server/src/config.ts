@@ -7,6 +7,10 @@ export interface Config {
   port: number;
   host: string;
   dataDir: string;
+  /** Postgres URL; empty keeps the data in SQLite (dataDir/companion.db). */
+  databaseUrl: string;
+  /** Postgres schema to use (created if missing); empty for the server's search path. */
+  databaseSchema: string;
   packsDir: string;
   pwaDir: string;
   discordClientId: string;
@@ -79,6 +83,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port,
     host: env.RCOMP_HOST || "0.0.0.0",
     dataDir: path.resolve(env.RCOMP_DATA_DIR || "./data"),
+    databaseUrl: env.RCOMP_DATABASE_URL ?? "",
+    databaseSchema: env.RCOMP_DATABASE_SCHEMA ?? "",
     packsDir: path.resolve(env.RCOMP_PACKS_DIR || "../packs"),
     pwaDir: env.RCOMP_PWA_DIR ? path.resolve(env.RCOMP_PWA_DIR) : "",
     discordClientId: env.RCOMP_DISCORD_CLIENT_ID ?? "",

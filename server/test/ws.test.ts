@@ -83,6 +83,6 @@ test("live POST updates the location, reports watching, and fans out to sockets"
     live.close();
     server.closeAllConnections();
     server.close();
-    t.close();
+    await t.close();
   }
 });

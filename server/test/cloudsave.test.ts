@@ -84,6 +84,6 @@ test("cloud saves: head, holder, conflicts, backups, restore", async () => {
     assert.equal(left.length, SAVE_KEEP + 1);
     assert.ok(left.some((s) => s.rev === 5));
   } finally {
-    t.close();
+    await t.close();
   }
 });

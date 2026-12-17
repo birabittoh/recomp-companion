@@ -23,12 +23,12 @@ test("a public URL with a path mounts the app there", async () => {
   const sw = await t.app.request("/sw.js");
   assert.equal(sw.status, 200);
   assert.match(await sw.text(), /unregister/);
-  t.close();
+  await t.close();
 });
 
 test("devices get a pairing link under the base", async () => {
   const t = mk({ RCOMP_PUBLIC_URL: URL_ });
   const r = await t.call("POST", "/api/v1/device/pair/start", { body: { game_id: "auth", game_version: "1", platform: "win", device_name: "pc", install_id: "i-1234567890" } });
   assert.ok(r.json.pair_url.startsWith(`${URL_}/pair?code=`), JSON.stringify(r.json));
-  t.close();
+  await t.close();
 });

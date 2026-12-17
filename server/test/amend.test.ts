@@ -30,7 +30,7 @@ test("spoilers: query param, stored preference, secrets keep their flag", async 
   g = (await t.call("GET", "/api/v1/games/example?spoilers=0", { cookie })).json;
   assert.equal(find(g, "4").title, "Secret");
   assert.equal((await t.call("PATCH", "/api/v1/me", { cookie, body: { settings: { spoilers: "yes" } } })).status, 400);
-  t.close();
+  await t.close();
 });
 
 test("label-only location with an empty map_id", async () => {
@@ -48,7 +48,7 @@ test("label-only location with an empty map_id", async () => {
     body: { device_token: token, game_id: "example", state: { location: { map_id: "world" } } },
   });
   assert.equal(bad.status, 400);
-  t.close();
+  await t.close();
 });
 
 test("location heading is stored, returned and validated", async () => {
@@ -65,7 +65,7 @@ test("location heading is stored, returned and validated", async () => {
   assert.equal("heading" in g.state.location, false);
   assert.equal((await sync({ map_id: "world", x: 1, y: 2, heading: "north" })).status, 400);
   assert.equal((await sync({ map_id: "world", x: 1, y: 2, heading: null })).status, 400);
-  t.close();
+  await t.close();
 });
 
 test("raw screenshot route sets ETag and private cache headers", async () => {
@@ -80,7 +80,7 @@ test("raw screenshot route sets ETag and private cache headers", async () => {
   assert.ok(etag);
   const again = await t.call("GET", url, { cookie, headers: { "if-none-match": etag } });
   assert.equal(again.status, 304);
-  t.close();
+  await t.close();
 });
 
 test("S3 proxy mode hides presigned URLs; path-style presign works for internal S3", async () => {

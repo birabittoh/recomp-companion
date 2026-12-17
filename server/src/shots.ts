@@ -15,12 +15,12 @@ interface ShotRow {
   ui_bytes: number;
 }
 
-export function shotQuota(c: Ctx, userId: string, gameId: string) {
-  const n = (kind: string): number =>
-    (c.db.prepare("SELECT COUNT(*) AS n FROM screenshots WHERE user_id = ? AND game_id = ? AND kind = ?").get(userId, gameId, kind) as { n: number }).n;
+export async function shotQuota(c: Ctx, userId: string, gameId: string) {
+  const n = async (kind: string): Promise<number> =>
+    ((await c.db.prepare("SELECT COUNT(*) AS n FROM screenshots WHERE user_id = ? AND game_id = ? AND kind = ?").get(userId, gameId, kind)) as { n: number }).n;
   return {
-    auto_left: Math.max(0, c.cfg.shotMaxAuto - n("auto")),
-    manual_left: Math.max(0, c.cfg.shotMaxManual - n("manual")),
+    auto_left: Math.max(0, c.cfg.shotMaxAuto - (await n("auto"))),
+    manual_left: Math.max(0, c.cfg.shotMaxManual - (await n("manual"))),
     max_bytes: Math.min(c.cfg.shotClientBytes, c.cfg.shotMaxBytes),
     max_ui_bytes: c.cfg.shotMaxUiBytes,
     max_dim: Math.min(c.cfg.shotClientDim, c.cfg.shotMaxDim),
@@ -38,7 +38,7 @@ async function dropBlob(c: Ctx, key: string): Promise<void> {
 
 export async function deleteShotRows(c: Ctx, rows: { id: string; blob_key: string; ui_key?: string }[]): Promise<void> {
   for (const r of rows) {
-    c.db.prepare("DELETE FROM screenshots WHERE id = ?").run(r.id);
+    await c.db.prepare("DELETE FROM screenshots WHERE id = ?").run(r.id);
     await dropBlob(c, r.blob_key);
     if (r.ui_key) await dropBlob(c, r.ui_key);
   }
@@ -89,16 +89,16 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
 
   // Decide evictions first so the DB stays within caps even if the upload fails.
   const evict: ShotRow[] = [];
-  tx(c.db, () => {
+  await tx(c.db, async () => {
     const cap = kind === "auto" ? c.cfg.shotMaxAuto : c.cfg.shotMaxManual;
-    const same = c.db
+    const same = await c.db
       .prepare("SELECT * FROM screenshots WHERE user_id = ? AND game_id = ? AND kind = ? ORDER BY seq ASC")
       .all(d.user_id, d.game_id, kind) as unknown as ShotRow[];
     const over = same.length + 1 - cap;
     for (const r of same.slice(0, Math.max(0, over))) evict.push(r);
 
     const gone = new Set(evict.map((r) => r.id));
-    const all = c.db
+    const all = await c.db
       .prepare("SELECT * FROM screenshots WHERE user_id = ? ORDER BY CASE kind WHEN 'auto' THEN 0 ELSE 1 END, seq ASC")
       .all(d.user_id) as unknown as ShotRow[];
     let total = buf.length + (ui?.length ?? 0) + all.filter((r) => !gone.has(r.id)).reduce((s, r) => s + size(r), 0);
@@ -110,7 +110,7 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
       total -= size(r);
     }
     if (total > c.cfg.shotUserBytes) throw new HttpError(413, "quota_exceeded");
-    for (const r of evict) c.db.prepare("DELETE FROM screenshots WHERE id = ?").run(r.id);
+    for (const r of evict) await c.db.prepare("DELETE FROM screenshots WHERE id = ?").run(r.id);
   });
 
   try {
@@ -122,19 +122,21 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
     throw new HttpError(503, "storage_unavailable");
   }
   try {
-    const seq = (c.db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM screenshots").get() as { s: number }).s;
-    c.db
+    await tx(c.db, async () => {
+    const seq = (await c.db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM screenshots").get() as { s: number }).s;
+    await c.db
       .prepare(
         `INSERT INTO screenshots (id, user_id, game_id, device_id, kind, trig, variant, caption, taken_at, created_at, mime, width, height, bytes, blob_key, ui_key, ui_bytes, seq)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(id, d.user_id, d.game_id, d.id, kind, trig, variant, caption, taken, nowS(c), mime, info.width, info.height, buf.length, key, uiKey, ui?.length ?? 0, seq);
+    });
   } catch (e) {
     await dropBlob(c, key);
     if (uiKey) await dropBlob(c, uiKey);
     throw e;
   }
-  if (kind === "auto") attachShot(c, d, id, trig);
+  if (kind === "auto") await attachShot(c, d, id, trig);
   for (const r of evict) {
     await dropBlob(c, r.blob_key);
     if (r.ui_key) await dropBlob(c, r.ui_key);
@@ -145,7 +147,7 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
 /** Removes blobs without a row and rows without a blob. */
 export async function sweepOrphans(c: Ctx): Promise<{ blobs: number; rows: number }> {
   const keys = new Set(await c.blobs.list("shots/"));
-  const rows = c.db.prepare("SELECT id, blob_key, ui_key FROM screenshots").all() as { id: string; blob_key: string; ui_key: string }[];
+  const rows = await c.db.prepare("SELECT id, blob_key, ui_key FROM screenshots").all() as { id: string; blob_key: string; ui_key: string }[];
   const known = new Set(rows.flatMap((r) => (r.ui_key ? [r.blob_key, r.ui_key] : [r.blob_key])));
   let blobs = 0;
   let missing = 0;
@@ -157,12 +159,12 @@ export async function sweepOrphans(c: Ctx): Promise<{ blobs: number; rows: numbe
   }
   for (const r of rows) {
     if (!keys.has(r.blob_key)) {
-      c.db.prepare("DELETE FROM screenshots WHERE id = ?").run(r.id);
+      await c.db.prepare("DELETE FROM screenshots WHERE id = ?").run(r.id);
       if (r.ui_key && keys.has(r.ui_key)) await dropBlob(c, r.ui_key);
       missing++;
     } else if (r.ui_key && !keys.has(r.ui_key)) {
       // The shot survives without its layer.
-      c.db.prepare("UPDATE screenshots SET ui_key = '', ui_bytes = 0 WHERE id = ?").run(r.id);
+      await c.db.prepare("UPDATE screenshots SET ui_key = '', ui_bytes = 0 WHERE id = ?").run(r.id);
     }
   }
   return { blobs, rows: missing };

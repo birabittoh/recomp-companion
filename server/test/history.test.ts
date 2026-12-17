@@ -5,7 +5,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/db.js";
 import { PackRegistry, validatePack } from "../src/packs.js";
-import { mk, PACKS, shotBody, type T } from "./helpers.js";
+import { mk, PACKS, shotBody, TEST_PG, type T } from "./helpers.js";
 
 const NOW = 1_800_000_000; // 2027-01-15T08:00:00Z
 const sync = (t: T, token: string, body: Record<string, unknown>, game = "auth") =>
@@ -38,7 +38,7 @@ test("authoritative pack drops unknown keys and reports ignored counts", async (
   assert.deepEqual(Object.keys(g.state.milestones), ["intro_done"]);
   assert.deepEqual(g.state.stats, { steps: 5, area_time: { "first/harbor": 10 } });
   assert.deepEqual(Object.keys(g.state.achievements), ["1"]);
-  t.close();
+  await t.close();
 });
 
 test("non-authoritative pack keeps definitions and unknown keys", async () => {
@@ -53,7 +53,7 @@ test("non-authoritative pack keeps definitions and unknown keys", async () => {
   assert.equal(g.catalogue.milestones.at(-1).id, "mod_boss");
   assert.equal(g.state.stats.whatever, 3);
   assert.deepEqual(g.state.stats.spread, { "any/key": 2 });
-  t.close();
+  await t.close();
 });
 
 test("catalogue_version is the first 16 hex of the pack file hash, in sync and ping", async () => {
@@ -65,7 +65,7 @@ test("catalogue_version is the first 16 hex of the pack file hash, in sync and p
   assert.equal(p.json.catalogue_version, want);
   const c = await t.call("POST", "/api/v1/device/catalogue", { body: { device_token: token } });
   assert.equal(c.json.version, want);
-  t.close();
+  await t.close();
 });
 
 test("device catalogue is unredacted and carries breakdown and tiers; device state is merged state", async () => {
@@ -85,7 +85,7 @@ test("device catalogue is unredacted and carries breakdown and tiers; device sta
   assert.deepEqual(s.json.state.stats.area_time, { "first/harbor": 4 });
   assert.deepEqual(s.json.state.location, { map_id: "world", x: 1, y: 2 });
   assert.deepEqual(s.json.state.session, { playing: true });
-  t.close();
+  await t.close();
 });
 
 test("breakdown merge: delta per key, full replaces, newest device wins per key, limits", async () => {
@@ -114,7 +114,7 @@ test("breakdown merge: delta per key, full replaces, newest device wins per key,
   assert.equal((await sync(t, token, { state: st({ a: "x" }) }, "example")).status, 400);
   assert.equal((await sync(t, token, { state: st({ a: null }) }, "example")).status, 400);
   assert.equal((await sync(t, token, { state: st({ "Bad Key": 1 }) }, "example")).status, 400);
-  t.close();
+  await t.close();
 });
 
 test("pack validation: labels, breakdown, tiers, flags", () => {
@@ -174,7 +174,7 @@ test("catalogue for the PWA has breakdown, tiers and only the used labels", asyn
   assert.deepEqual(g.catalogue.labels, { areas: { harbor: "Harbor", village: "Starting village" } });
   assert.equal(g.catalogue.stats.find((s: any) => s.id === "area_time").breakdown.groups.replay, "Replay");
   assert.deepEqual(g.catalogue.stats.find((s: any) => s.id === "battles_won").tiers, [10, 50, 100, 250, 500]);
-  t.close();
+  await t.close();
 });
 
 test("tz_offset_min validation", async () => {
@@ -182,7 +182,7 @@ test("tz_offset_min validation", async () => {
   for (const bad of [841, -841, 1.5, "60", null]) assert.equal((await sync(t, token, { tz_offset_min: bad })).status, 400);
   assert.equal((await sync(t, token, { tz_offset_min: 840 })).status, 200);
   assert.equal((await sync(t, token, { tz_offset_min: -840 })).status, 200);
-  t.close();
+  await t.close();
 });
 
 test("events are recorded once, with plausible device time or now", async () => {
@@ -201,7 +201,7 @@ test("events are recorded once, with plausible device time or now", async () => 
   ].sort((a: any, b: any) => a[2] - b[2]));
   assert.equal(tl.events[0].title, "Finish the prologue");
   assert.equal(tl.events.find((e: any) => e.kind === "achievement").title, "First Steps");
-  t.close();
+  await t.close();
 });
 
 test("auto shots attach to their event in both orders; manual and other triggers do not", async () => {
@@ -227,7 +227,7 @@ test("auto shots attach to their event in both orders; manual and other triggers
   await t.call("DELETE", `/api/v1/screenshots/${early.json.id}`, { cookie });
   assert.equal(by("intro_done").shot?.id, early.json.id);
   assert.equal(((await timeline(t, cookie, `?date=${day()}`)).json.events.find((e: any) => e.id === "intro_done")).shot, undefined);
-  t.close();
+  await t.close();
 });
 
 test("new items and checklist rewards become events after a baseline; one shot links every goal it names", async () => {
@@ -268,7 +268,7 @@ test("new items and checklist rewards become events after a baseline; one shot l
     ["loot", "3", "Blade 3", "", "Item", later.json.id],
     ["prize", "9", "Ring", "First quest", "Quest prize", shot.json.id],
   ]);
-  t.close();
+  await t.close();
 });
 
 test("an item a reward gives is one reward row, whichever of item and flag syncs first", async () => {
@@ -309,7 +309,7 @@ test("an item a reward gives is one reward row, whichever of item and flag syncs
     ["prize", "12", shot.json.id],
     ["prize", "13", null],
   ]);
-  t.close();
+  await t.close();
 });
 
 test("day boundaries follow tz_offset_min", async () => {
@@ -337,7 +337,7 @@ test("day boundaries follow tz_offset_min", async () => {
   const d2 = (await t.call("GET", "/api/v1/games/auth/days", { cookie })).json.days.map((x: any) => x.date);
   assert.deepEqual(d2, [day(east, T0), west]);
   assert.deepEqual((await timeline(t, cookie, `?date=${west}`)).json.stats.map((s: any) => [s.delta, s.value]), [[3, 33]]);
-  t.close();
+  await t.close();
 });
 
 test("days and timeline shapes, tiers, zero deltas, breakdown order, play seconds", async () => {
@@ -369,7 +369,7 @@ test("days and timeline shapes, tiers, zero deltas, breakdown order, play second
   assert.equal((await timeline(t, cookie, "?date=nope")).status, 400);
   assert.equal((await t.call("GET", "/api/v1/games/nothing/timeline", { cookie })).status, 404);
   assert.equal((await t.call("GET", "/api/v1/games/auth/days")).status, 401);
-  t.close();
+  await t.close();
 });
 
 test("tier edges: below the first, above the last", async () => {
@@ -379,7 +379,7 @@ test("tier edges: below the first, above the last", async () => {
   assert.deepEqual((await timeline(t, cookie)).json.stats[0].tier, { prev: null, next: 10, value: 3 });
   await sync(t, token, { state: { stats: { battles_won: 900 } } });
   assert.deepEqual((await timeline(t, cookie)).json.stats[0].tier, { prev: 500, next: null, value: 900 });
-  t.close();
+  await t.close();
 });
 
 test("secrets in the timeline follow the spoiler setting", async () => {
@@ -396,7 +396,7 @@ test("secrets in the timeline follow the spoiler setting", async () => {
   assert.equal((await timeline(t, cookie, "?spoilers=1")).json.events[0].title, "Defeat the final boss");
   await t.call("PATCH", "/api/v1/me", { cookie, body: { settings: { spoilers: true } } });
   assert.equal((await timeline(t, cookie)).json.events[0].title, "Defeat the final boss");
-  t.close();
+  await t.close();
 });
 
 test("snapshots older than 365 days are pruned", async () => {
@@ -413,7 +413,7 @@ test("snapshots older than 365 days are pruned", async () => {
   const after = (await t.call("GET", "/api/v1/games/auth/days", { cookie: cookie2 })).json.days;
   assert.equal(after.length, 1);
   assert.equal(after[0].date, day(0, NOW + 366 * 86400));
-  t.close();
+  await t.close();
 });
 
 test("download=1 sets Content-Disposition with game, time and kind", async () => {
@@ -426,10 +426,10 @@ test("download=1 sets Content-Disposition with game, time and kind", async () =>
   assert.equal(dl.status, 200);
   assert.equal(dl.res.headers.get("content-disposition"), 'attachment; filename="auth-20251129-070640-manual.jpg"');
   assert.equal(dl.res.headers.get("content-type"), "image/jpeg");
-  t.close();
+  await t.close();
 });
 
-test("an old database from the previous schema is upgraded in place", async () => {
+test("an old database from the previous schema is upgraded in place", { skip: !!TEST_PG && "SQLite only" }, async () => {
   const dir = fs.mkdtempSync(path.join((await import("node:os")).tmpdir(), "rcomp-old-"));
   const db = new DatabaseSync(path.join(dir, "companion.db"));
   db.exec(`
@@ -441,21 +441,21 @@ test("an old database from the previous schema is upgraded in place", async () =
   `);
   db.close();
   const up = openDb(dir);
-  const cols = (tbl: string) => (up.prepare(`PRAGMA table_info(${tbl})`).all() as { name: string }[]).map((c) => c.name);
-  assert.ok(cols("devices").includes("tz_offset_min"));
-  assert.ok(cols("events").includes("shot_id"));
-  assert.ok(cols("days").includes("data"));
-  const dev = up.prepare("SELECT tz_offset_min, state FROM devices WHERE id = 'd_old'").get() as { tz_offset_min: number; state: string };
+  const cols = async (tbl: string) => ((await up.prepare(`PRAGMA table_info(${tbl})`).all()) as { name: string }[]).map((c) => c.name);
+  assert.ok((await cols("devices")).includes("tz_offset_min"));
+  assert.ok((await cols("events")).includes("shot_id"));
+  assert.ok((await cols("days")).includes("data"));
+  const dev = await up.prepare("SELECT tz_offset_min, state FROM devices WHERE id = 'd_old'").get() as { tz_offset_min: number; state: string };
   assert.equal(dev.tz_offset_min, 0);
   assert.equal(JSON.parse(dev.state).stats.steps.v, 3);
-  up.close();
+  await up.close();
   // Reopening is idempotent.
-  openDb(dir).close();
+  await openDb(dir).close();
 
   // And the whole app runs on it, old device token included.
   const t = mk({ RCOMP_DATA_DIR: dir });
   const old = await t.call("POST", "/api/v1/device/sync", { body: { device_token: "wrong", game_id: "example" } });
   assert.equal(old.status, 401);
-  t.close();
+  await t.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });

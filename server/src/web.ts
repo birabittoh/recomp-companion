@@ -90,7 +90,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       c.log("warn", `discord login failed: ${(e as Error).message}`);
       throw new HttpError(502, "discord_failed");
     }
-    const u = userByDiscord(c, me.id, (me.global_name || me.username || "player").slice(0, 64), discordAvatar(me.id, me.avatar));
+    const u = await userByDiscord(c, me.id, (me.global_name || me.username || "player").slice(0, 64), discordAvatar(me.id, me.avatar));
     await startSession(c, h, u.id);
     return h.redirect(next, 302);
   });
@@ -98,7 +98,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
   app.get("/auth/dev/login", async (h) => {
     if (!c.cfg.devLogin) throw new HttpError(404, "not_found");
     const name = (h.req.query("name")?.trim() || "dev").slice(0, 32);
-    const u = userByDiscord(c, `dev:${name}`, name, discordAvatar("0", null));
+    const u = await userByDiscord(c, `dev:${name}`, name, discordAvatar("0", null));
     await startSession(c, h, u.id);
     return h.redirect(safeNext(h.req.query("next"), home), 302);
   });
@@ -108,14 +108,14 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({ ok: true });
   });
 
-  const settingsOf = (userId: string): { spoilers: boolean; share_stats: boolean } => {
-    const r = c.db.prepare("SELECT settings FROM users WHERE id = ?").get(userId) as { settings: string } | undefined;
+  const settingsOf = async (userId: string): Promise<{ spoilers: boolean; share_stats: boolean }> => {
+    const r = await c.db.prepare("SELECT settings FROM users WHERE id = ?").get(userId) as { settings: string } | undefined;
     return parseSettings(c, r?.settings);
   };
 
   app.get("/api/v1/me", async (h) => {
     const u = await user(h);
-    return h.json({ ok: true, user: publicUser(u), settings: settingsOf(u.id) });
+    return h.json({ ok: true, user: publicUser(u), settings: await settingsOf(u.id) });
   });
 
   app.patch("/api/v1/me", async (h) => {
@@ -123,21 +123,21 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const b = await readJson(h);
     const s = b.settings;
     if (typeof s !== "object" || s === null || Array.isArray(s)) throw new HttpError(400, "bad_request");
-    const next = { ...settingsOf(u.id) };
+    const next = { ...(await settingsOf(u.id)) };
     for (const k of ["spoilers", "share_stats"] as const) {
       if (!(k in s)) continue;
       const v = (s as Record<string, unknown>)[k];
       if (typeof v !== "boolean") throw new HttpError(400, "bad_request");
       next[k] = v;
     }
-    c.db.prepare("UPDATE users SET settings = ? WHERE id = ?").run(JSON.stringify(next), u.id);
+    await c.db.prepare("UPDATE users SET settings = ? WHERE id = ?").run(JSON.stringify(next), u.id);
     return h.json({ ok: true, user: publicUser(u), settings: next });
   });
 
   app.delete("/api/v1/me", async (h) => {
     const u = await user(h);
     const keys = new Set<string>(
-      (c.db.prepare("SELECT blob_key, ui_key FROM screenshots WHERE user_id = ?").all(u.id) as { blob_key: string; ui_key: string }[]).flatMap((r) =>
+      (await c.db.prepare("SELECT blob_key, ui_key FROM screenshots WHERE user_id = ?").all(u.id) as { blob_key: string; ui_key: string }[]).flatMap((r) =>
         r.ui_key ? [r.blob_key, r.ui_key] : [r.blob_key],
       ),
     );
@@ -147,7 +147,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
     } catch (e) {
       c.log("warn", `blob list failed during account delete: ${(e as Error).message}`);
     }
-    for (const k of albumBlobKeys(c, u.id)) keys.add(k);
+    for (const k of await albumBlobKeys(c, u.id)) keys.add(k);
     for (const k of keys) {
       try {
         await c.blobs.delete(k);
@@ -155,20 +155,20 @@ export function registerWeb(app: Hono, c: Ctx): void {
         c.log("warn", `blob delete failed: ${(e as Error).message}`);
       }
     }
-    tx(c.db, () => {
-      c.db.prepare("DELETE FROM pairs WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?)").run(u.id);
-      c.db.prepare("DELETE FROM users WHERE id = ?").run(u.id);
+    await tx(c.db, async () => {
+      await c.db.prepare("DELETE FROM pairs WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?)").run(u.id);
+      await c.db.prepare("DELETE FROM users WHERE id = ?").run(u.id);
     });
     clearCookie(c, h, SESSION_COOKIE);
     return h.json({ ok: true });
   });
 
-  const pairRow = (h: Context, raw: unknown) => {
+  const pairRow = async (h: Context, raw: unknown) => {
     const ip = clientIp(c, h);
     c.limiter.check(`pairlookup:${ip}`, 30);
     const code = normalizePairCode(raw);
     if (!code) throw new HttpError(400, "bad_code");
-    const p = c.db.prepare("SELECT * FROM pairs WHERE code = ?").get(code) as
+    const p = await c.db.prepare("SELECT * FROM pairs WHERE code = ?").get(code) as
       | { code: string; game_id: string; game_version: string; platform: string; device_name: string; expires_at: number; device_id: string | null }
       | undefined;
     if (!p) throw authFailure(c, ip, new HttpError(404, "expired"));
@@ -178,7 +178,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/pair/:code", async (h) => {
     await user(h);
-    const p = pairRow(h, h.req.param("code"));
+    const p = await pairRow(h, h.req.param("code"));
     return h.json({
       ok: true,
       device_name: p.device_name,
@@ -193,12 +193,12 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.post("/api/v1/pair/claim", async (h) => {
     const u = await user(h);
-    const p = pairRow(h, (await readJson(h)).pair_code);
+    const p = await pairRow(h, (await readJson(h)).pair_code);
     const id = `d_${randomHex(8)}`;
-    tx(c.db, () => {
-      const r = c.db.prepare("UPDATE pairs SET device_id = ? WHERE code = ? AND device_id IS NULL").run(id, p.code);
+    await tx(c.db, async () => {
+      const r = await c.db.prepare("UPDATE pairs SET device_id = ? WHERE code = ? AND device_id IS NULL").run(id, p.code);
       if (r.changes !== 1) throw new HttpError(409, "already_claimed");
-      c.db
+      await c.db
         .prepare("INSERT INTO devices (id, user_id, game_id, game_version, platform, name, pair_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .run(id, u.id, p.game_id, p.game_version, p.platform, p.device_name, p.code, nowS(c));
     });
@@ -210,27 +210,31 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const i = c.packs.get(id)?.icon;
     return i ? `/packs/${id}/${i}` : null;
   };
-  const gameView = (userId: string, gameId: string) => {
+  const gameView = async (userId: string, gameId: string) => {
     const pack = c.packs.get(gameId);
-    const state = mergedState(c, userId, gameId);
+    const state = await mergedState(c, userId, gameId);
     const variant = effectiveVariant(pack, state.session?.variant);
-    const cat = forVariant(mergeCatalogue(pack, defsFor(c, userId, gameId)), variant);
+    const cat = forVariant(mergeCatalogue(pack, await defsFor(c, userId, gameId)), variant);
     return { pack, state, cat, summary: summarize(cat, state, collected(pagesForVariant(pack?.pages, variant), state)) };
   };
 
   app.get("/api/v1/games", async (h) => {
     const u = await user(h);
     heavy(c, u);
-    const rows = c.db
+    const rows = await c.db
       .prepare(
         `SELECT game_id, MAX(last_seen) AS last_seen FROM devices WHERE user_id = ? AND token_hash IS NOT NULL GROUP BY game_id
          UNION SELECT game_id, 0 FROM game_state WHERE user_id = ? AND game_id NOT IN (SELECT game_id FROM devices WHERE user_id = ? AND token_hash IS NOT NULL)`,
       )
       .all(u.id, u.id, u.id) as { game_id: string; last_seen: number }[];
-    const games = rows.map((r) => ({
-      game_id: r.game_id, title: gameTitle(r.game_id), icon: packIcon(r.game_id), last_seen: r.last_seen, ...gameView(u.id, r.game_id).summary,
-      online: presence(c, u.id, r.game_id).online, playing: presence(c, u.id, r.game_id).playing,
-    }));
+    const games = [];
+    for (const r of rows) {
+      const p = await presence(c, u.id, r.game_id);
+      games.push({
+        game_id: r.game_id, title: gameTitle(r.game_id), icon: packIcon(r.game_id), last_seen: r.last_seen, ...(await gameView(u.id, r.game_id)).summary,
+        online: p.online, playing: p.playing,
+      });
+    }
     games.sort((a, b) => b.last_seen - a.last_seen);
     return h.json({ ok: true, games });
   });
@@ -321,22 +325,22 @@ export function registerWeb(app: Hono, c: Ctx): void {
     heavy(c, u);
     const gid = h.req.param("game_id");
     if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
-    const known = c.db
+    const known = await c.db
       .prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL UNION SELECT 1 FROM game_state WHERE user_id = ? AND game_id = ?")
       .get(u.id, gid, u.id, gid);
     if (!known) throw new HttpError(404, "not_found");
     c.watch.set(`${u.id}:${gid}`, c.now());
     const q = h.req.query("spoilers");
-    const spoilers = q === undefined ? settingsOf(u.id).spoilers : q === "1" || q === "true";
-    const { pack, state, cat, summary } = gameView(u.id, gid);
+    const spoilers = q === undefined ? (await settingsOf(u.id)).spoilers : q === "1" || q === "true";
+    const { pack, state, cat, summary } = await gameView(u.id, gid);
     return h.json({
       ok: true,
       pack: pack ? packOut(gid, pack, effectiveVariant(pack, state.session?.variant)) : null,
       catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
-      state: withAlbumImages(c, u.id, gid, publicState(state)),
+      state: await withAlbumImages(c, u.id, gid, publicState(state)),
       summary,
       variant: state.session?.variant ?? null,
-      presence: presence(c, u.id, gid),
+      presence: await presence(c, u.id, gid),
     });
   });
 
@@ -345,14 +349,14 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const u = await user(h);
     const gid = h.req.param("game_id");
     if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
-    return h.json({ ok: true, seen: readSeen(c.db, u.id, gid) });
+    return h.json({ ok: true, seen: await readSeen(c.db, u.id, gid) });
   });
 
   app.patch("/api/v1/games/:game_id/seen", async (h) => {
     const u = await user(h);
     const gid = h.req.param("game_id");
     if (!GAME_RE.test(gid) || !c.packs.get(gid)) throw new HttpError(400, "bad_game_id");
-    return h.json({ ok: true, seen: patchSeen(c.db, u.id, gid, await readJson(h), c.now()) });
+    return h.json({ ok: true, seen: await patchSeen(c.db, u.id, gid, await readJson(h), c.now()) });
   });
 
   app.get("/api/v1/games/:game_id/aggregate", async (h) => {
@@ -360,14 +364,14 @@ export function registerWeb(app: Hono, c: Ctx): void {
     heavy(c, u);
     const gid = h.req.param("game_id");
     if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
-    const known = c.db.prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL").get(u.id, gid);
+    const known = await c.db.prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL").get(u.id, gid);
     if (!known) throw new HttpError(404, "not_found");
     const q = h.req.query("spoilers");
-    const spoilers = q === undefined ? settingsOf(u.id).spoilers : q === "1" || q === "true";
+    const spoilers = q === undefined ? (await settingsOf(u.id)).spoilers : q === "1" || q === "true";
     if (c.packs.get(gid)?.community === false) return h.json({ ok: true, available: false, disabled: true });
     const agg = await aggregateFor(c, gid);
-    const mine = mergedState(c, u.id, gid);
-    const cat = mergeCatalogue(c.packs.get(gid), defsFor(c, u.id, gid));
+    const mine = await mergedState(c, u.id, gid);
+    const cat = mergeCatalogue(c.packs.get(gid), await defsFor(c, u.id, gid));
     // Never leak the existence of a secret the viewer has not found.
     const hidden = new Set<string>();
     if (!spoilers) {
@@ -386,7 +390,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
   app.get("/api/v1/games/:game_id/screenshots", async (h) => {
     const u = await user(h);
     heavy(c, u);
-    const rows = c.db
+    const rows = await c.db
       .prepare("SELECT * FROM screenshots WHERE user_id = ? AND game_id = ? ORDER BY taken_at DESC, seq DESC")
       .all(u.id, h.req.param("game_id")) as unknown as {
       id: string; kind: string; caption: string; trig: string; variant: string; taken_at: number; width: number; height: number; bytes: number; blob_key: string;
@@ -405,7 +409,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       });
     }
     const n = (kind: string): number => screenshots.filter((s) => s.kind === kind).length;
-    const bytes = (c.db.prepare("SELECT COALESCE(SUM(bytes + ui_bytes), 0) AS n FROM screenshots WHERE user_id = ?").get(u.id) as { n: number }).n;
+    const bytes = (await c.db.prepare("SELECT COALESCE(SUM(bytes + ui_bytes), 0) AS n FROM screenshots WHERE user_id = ?").get(u.id) as { n: number }).n;
     return h.json({
       ok: true,
       screenshots,
@@ -418,7 +422,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/screenshots/:id/raw", async (h) => {
     const u = await user(h);
-    const r = c.db.prepare("SELECT blob_key, ui_key, mime, game_id, kind, taken_at FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
+    const r = await c.db.prepare("SELECT blob_key, ui_key, mime, game_id, kind, taken_at FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
       | { blob_key: string; ui_key: string; mime: string; game_id: string; kind: string; taken_at: number }
       | undefined;
     const layer = h.req.query("layer");
@@ -445,7 +449,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
   app.get("/api/v1/games/:game_id/album/:key/raw", async (h) => {
     const u = await user(h);
     const gid = h.req.param("game_id");
-    const r = c.db.prepare("SELECT id, mime, blob_key, created_at FROM album_images WHERE user_id = ? AND game_id = ? AND key = ?").get(u.id, gid, h.req.param("key")) as
+    const r = await c.db.prepare("SELECT id, mime, blob_key, created_at FROM album_images WHERE user_id = ? AND game_id = ? AND key = ?").get(u.id, gid, h.req.param("key")) as
       | { id: string; mime: string; blob_key: string; created_at: number }
       | undefined;
     const buf = r ? await c.blobs.get(r.blob_key) : null;
@@ -460,7 +464,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/games/:game_id/blobs/:name", async (h) => {
     const u = await user(h);
-    const b = mergedState(c, u.id, h.req.param("game_id")).blobs;
+    const b = (await mergedState(c, u.id, h.req.param("game_id"))).blobs;
     const name = h.req.param("name");
     const hit = b && Object.prototype.hasOwnProperty.call(b, name) ? b[name] : undefined;
     if (!hit) throw new HttpError(404, "not_found");
@@ -472,7 +476,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.delete("/api/v1/screenshots/:id", async (h) => {
     const u = await user(h);
-    const r = c.db.prepare("SELECT id, blob_key, ui_key FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
+    const r = await c.db.prepare("SELECT id, blob_key, ui_key FROM screenshots WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as
       | { id: string; blob_key: string; ui_key: string }
       | undefined;
     if (!r) throw new HttpError(404, "not_found");
@@ -482,7 +486,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.get("/api/v1/devices", async (h) => {
     const u = await user(h);
-    const rows = c.db
+    const rows = await c.db
       .prepare("SELECT id, name, game_id, platform, game_version, created_at, last_seen FROM devices WHERE user_id = ? AND token_hash IS NOT NULL ORDER BY last_seen DESC")
       .all(u.id) as { game_id: string }[];
     return h.json({ ok: true, devices: rows.map((d) => ({ ...d, game_title: gameTitle(d.game_id) })) });
@@ -490,9 +494,9 @@ export function registerWeb(app: Hono, c: Ctx): void {
 
   app.delete("/api/v1/devices/:id", async (h) => {
     const u = await user(h);
-    const d = c.db.prepare("SELECT * FROM devices WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as DeviceRow | undefined;
+    const d = await c.db.prepare("SELECT * FROM devices WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as DeviceRow | undefined;
     if (!d) throw new HttpError(404, "not_found");
-    removeDevice(c, d);
+    await removeDevice(c, d);
     return h.json({ ok: true });
   });
 }

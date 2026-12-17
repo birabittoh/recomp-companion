@@ -56,27 +56,27 @@ function eventRules(pack: Pack | undefined): EventRules {
  * watched checklist flag set: one event, kept forever. An item a reward gives is shown as the
  * reward alone when both arrive together, or folded into it within the page's merge window.
  */
-export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, touched: Touched): string[] {
+export async function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, touched: Touched): Promise<string[]> {
   /** Goals ("<kind>:<id>") first recorded now that no auto shot names: a server asked shot may serve them. */
   const bare: string[] = [];
   const now = nowS(c);
-  const ins = c.db.prepare("INSERT OR IGNORE INTO events (user_id, game_id, kind, id, at, day) VALUES (?, ?, ?, ?, ?, ?)");
+  const ins = c.db.prepare("INSERT INTO events (user_id, game_id, kind, id, at, day) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING");
   const link = c.db.prepare(
     `UPDATE events SET shot_id = (SELECT id FROM screenshots WHERE user_id = ? AND game_id = ? AND kind = 'auto'
-       AND instr('|' || trig || '|', '|' || ? || '|') > 0 ORDER BY seq DESC LIMIT 1)
+       AND ${c.db.dialect === "postgres" ? "strpos" : "instr"}('|' || trig || '|', '|' || ? || '|') > 0 ORDER BY seq DESC LIMIT 1)
      WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ? AND shot_id IS NULL`,
   );
   const shotOf = c.db.prepare("SELECT shot_id FROM events WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ?");
-  const one = (kind: string, id: string, at: number, day?: string): boolean => {
+  const one = async (kind: string, id: string, at: number, day?: string): Promise<boolean> => {
     const when = at >= MIN_PLAUSIBLE && at <= now + 86400 ? at : now;
-    if (!ins.run(d.user_id, d.game_id, kind, id, when, day ?? dayKey(when, tz)).changes) return false;
-    link.run(d.user_id, d.game_id, `${kind}:${id}`, d.user_id, d.game_id, kind, id);
-    return !(shotOf.get(d.user_id, d.game_id, kind, id) as { shot_id: string | null }).shot_id;
+    if (!(await ins.run(d.user_id, d.game_id, kind, id, when, day ?? dayKey(when, tz))).changes) return false;
+    await link.run(d.user_id, d.game_id, `${kind}:${id}`, d.user_id, d.game_id, kind, id);
+    return !((await shotOf.get(d.user_id, d.game_id, kind, id)) as { shot_id: string | null }).shot_id;
   };
-  for (const id of touched.milestones) if (doc.milestones[id]?.done && one("milestone", id, doc.milestones[id].at)) bare.push(`milestone:${id}`);
-  for (const id of touched.achievements) if (doc.achievements[id]?.unlocked && one("achievement", id, doc.achievements[id].at)) bare.push(`achievement:${id}`);
+  for (const id of touched.milestones) if (doc.milestones[id]?.done && (await one("milestone", id, doc.milestones[id].at))) bare.push(`milestone:${id}`);
+  for (const id of touched.achievements) if (doc.achievements[id]?.unlocked && (await one("achievement", id, doc.achievements[id].at))) bare.push(`achievement:${id}`);
   // A step of a goal is the milestone event "<id>@<step>".
-  for (const { id, step } of touched.steps) if (one("milestone", `${id}@${step}`, now)) bare.push(`milestone:${id}@${step}`);
+  for (const { id, step } of touched.steps) if (await one("milestone", `${id}@${step}`, now)) bare.push(`milestone:${id}@${step}`);
   // A day a per_day goal was reported is the milestone event "<id>@<YYYY-MM-DD>"; its progress is the number of them.
   const today = Math.floor((now + tz * 60) / 86400);
   const count = c.db.prepare("SELECT COUNT(*) AS n FROM events WHERE user_id = ? AND game_id = ? AND kind = 'milestone' AND substr(id, 1, ?) = ?");
@@ -84,26 +84,26 @@ export function recordEvents(c: Ctx, d: DeviceRow, tz: number, doc: StateDoc, to
     // The device's own calendar day, so a resend after midnight is still the day it was played.
     if (Math.abs(day - today) > 1) continue;
     const date = new Date(day * 86400000).toISOString().slice(0, 10);
-    if (one("milestone", `${id}@${date}`, now, date)) bare.push(`milestone:${id}@${date}`);
-    const n = (count.get(d.user_id, d.game_id, id.length + 1, `${id}@`) as { n: number }).n;
+    if (await one("milestone", `${id}@${date}`, now, date)) bare.push(`milestone:${id}@${date}`);
+    const n = ((await count.get(d.user_id, d.game_id, id.length + 1, `${id}@`)) as { n: number }).n;
     doc.milestones[id] = { done: true, progress: n, at: doc.milestones[id]?.at || now };
   }
   const rules = eventRules(c.packs.get(d.game_id));
   const folded = new Set(touched.flags.flatMap((f) => (rules.folds.has(f) ? [`${rules.folds.get(f)!.kind}:${rules.folds.get(f)!.id}`] : [])));
-  for (const id of touched.items) for (const r of rules.items) if (r.ids.has(id) && !folded.has(`${r.kind}:${id}`)) one(r.kind, id, now);
+  for (const id of touched.items) for (const r of rules.items) if (r.ids.has(id) && !folded.has(`${r.kind}:${id}`)) await one(r.kind, id, now);
   const take = c.db.prepare("SELECT shot_id FROM events WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ? AND at >= ?");
   const drop = c.db.prepare("DELETE FROM events WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ?");
   const adopt = c.db.prepare("UPDATE events SET shot_id = ? WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ? AND shot_id IS NULL");
   for (const flag of touched.flags) {
     const kind = rules.flags.get(flag);
     if (!kind) continue;
-    one(kind, String(flag), now);
+    await one(kind, String(flag), now);
     // The item can land a sync or two before its flag; only a recent row is the same pickup.
     const f = rules.folds.get(flag);
-    const prev = f && f.merge_s > 0 && (take.get(d.user_id, d.game_id, f.kind, f.id, now - f.merge_s) as { shot_id: string | null } | undefined);
+    const prev = f && f.merge_s > 0 && ((await take.get(d.user_id, d.game_id, f.kind, f.id, now - f.merge_s)) as { shot_id: string | null } | undefined);
     if (!f || !prev) continue;
-    drop.run(d.user_id, d.game_id, f.kind, f.id);
-    if (prev.shot_id) adopt.run(prev.shot_id, d.user_id, d.game_id, kind, String(flag));
+    await drop.run(d.user_id, d.game_id, f.kind, f.id);
+    if (prev.shot_id) await adopt.run(prev.shot_id, d.user_id, d.game_id, kind, String(flag));
   }
   return bare;
 }
@@ -118,11 +118,11 @@ function stepDef<T extends { title: string; per_day?: boolean }>(ms: Map<string,
 }
 
 /** An auto shot arriving after its events were recorded gets attached to each goal its trigger names. */
-export function attachShot(c: Ctx, d: DeviceRow, shotId: string, trigger: string): void {
+export async function attachShot(c: Ctx, d: DeviceRow, shotId: string, trigger: string): Promise<void> {
   const upd = c.db.prepare("UPDATE events SET shot_id = ? WHERE user_id = ? AND game_id = ? AND kind = ? AND id = ? AND shot_id IS NULL");
   for (const part of trigger.split("|")) {
     const m = GOAL_RE.exec(part);
-    if (m) upd.run(shotId, d.user_id, d.game_id, m[1], m[2]);
+    if (m) await upd.run(shotId, d.user_id, d.game_id, m[1], m[2]);
   }
 }
 
@@ -144,11 +144,11 @@ function pageEventText(pack: Pack | undefined, kind: string, id: string, milesto
 }
 
 /** Keeps the first and last value seen per stat (and per breakdown key) for the device's local day. */
-export function recordSnapshot(c: Ctx, d: DeviceRow, tz: number): void {
-  const merged = mergedState(c, d.user_id, d.game_id);
+export async function recordSnapshot(c: Ctx, d: DeviceRow, tz: number): Promise<void> {
+  const merged = await mergedState(c, d.user_id, d.game_id);
   const now = nowS(c);
   const date = dayKey(now, tz);
-  const row = c.db.prepare("SELECT data FROM days WHERE user_id = ? AND game_id = ? AND date = ?").get(d.user_id, d.game_id, date) as { data: string } | undefined;
+  const row = await c.db.prepare("SELECT data FROM days WHERE user_id = ? AND game_id = ? AND date = ?").get(d.user_id, d.game_id, date) as { data: string } | undefined;
   const data: DayData = row ? JSON.parse(row.data) : { f: {}, l: {}, bf: {}, bl: {} };
   for (const [id, s] of Object.entries(merged.stats)) {
     data.f[id] ??= s.v;
@@ -166,13 +166,13 @@ export function recordSnapshot(c: Ctx, d: DeviceRow, tz: number): void {
   }
   const json = JSON.stringify(data);
   if (row && row.data === json) return;
-  c.db
+  await c.db
     .prepare(
       `INSERT INTO days (user_id, game_id, date, data, updated_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(user_id, game_id, date) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
     )
     .run(d.user_id, d.game_id, date, json, now);
-  if (!row) c.db.prepare("DELETE FROM days WHERE user_id = ? AND game_id = ? AND date < ?").run(d.user_id, d.game_id, dayKey(now - YEAR_S, tz));
+  if (!row) await c.db.prepare("DELETE FROM days WHERE user_id = ? AND game_id = ? AND date < ?").run(d.user_id, d.game_id, dayKey(now - YEAR_S, tz));
 }
 
 const sum = (o: Record<string, number> | undefined): number => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
@@ -207,7 +207,7 @@ interface DayRow {
   play_seconds: number;
 }
 
-function activeDays(c: Ctx, userId: string, gameId: string): DayRow[] {
+async function activeDays(c: Ctx, userId: string, gameId: string): Promise<DayRow[]> {
   const play = c.packs.get(gameId)?.play_time_stat;
   const byDate = new Map<string, DayRow>();
   const get = (date: string): DayRow => {
@@ -215,9 +215,9 @@ function activeDays(c: Ctx, userId: string, gameId: string): DayRow[] {
     if (!r) byDate.set(date, (r = { date, events: 0, play_seconds: 0 }));
     return r;
   };
-  for (const e of c.db.prepare("SELECT day, COUNT(*) AS n FROM events WHERE user_id = ? AND game_id = ? GROUP BY day").all(userId, gameId) as { day: string; n: number }[])
+  for (const e of await c.db.prepare("SELECT day, COUNT(*) AS n FROM events WHERE user_id = ? AND game_id = ? GROUP BY day").all(userId, gameId) as { day: string; n: number }[])
     get(e.day).events = e.n;
-  const rows = c.db.prepare("SELECT date, data FROM days WHERE user_id = ? AND game_id = ?").all(userId, gameId) as { date: string; data: string }[];
+  const rows = await c.db.prepare("SELECT date, data FROM days WHERE user_id = ? AND game_id = ?").all(userId, gameId) as { date: string; data: string }[];
   for (const r of rows) {
     const ds = deltas(JSON.parse(r.data) as DayData);
     if (!ds.length) continue;
@@ -246,7 +246,7 @@ export function registerHistory(app: Hono, c: Ctx): void {
     heavy(c, u);
     const gid = h.req.param("game_id") ?? "";
     if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
-    const ok = c.db
+    const ok = await c.db
       .prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL UNION SELECT 1 FROM game_state WHERE user_id = ? AND game_id = ?")
       .get(u.id, gid, u.id, gid);
     if (!ok) throw new HttpError(404, "not_found");
@@ -258,27 +258,27 @@ export function registerHistory(app: Hono, c: Ctx): void {
     const raw = h.req.query("limit");
     const limit = raw === undefined ? 90 : Number(raw);
     if (!Number.isInteger(limit) || limit < 1 || limit > 365) throw new HttpError(400, "bad_request");
-    return h.json({ ok: true, days: activeDays(c, u.id, gid).slice(0, limit) });
+    return h.json({ ok: true, days: (await activeDays(c, u.id, gid)).slice(0, limit) });
   });
 
   app.get("/api/v1/games/:game_id/timeline", async (h) => {
     const { u, gid } = await known(h);
     let date = h.req.query("date");
     if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, "bad_request");
-    date ??= activeDays(c, u.id, gid)[0]?.date ?? dayKey(nowS(c), 0);
+    date ??= (await activeDays(c, u.id, gid))[0]?.date ?? dayKey(nowS(c), 0);
     const q = h.req.query("spoilers");
-    const spoilers = q === undefined ? settingsFor(c, u.id).spoilers : q === "1" || q === "true";
+    const spoilers = q === undefined ? (await settingsFor(c, u.id)).spoilers : q === "1" || q === "true";
 
     const pack = c.packs.get(gid);
-    const state = mergedState(c, u.id, gid);
-    const full = mergeCatalogue(pack, defsFor(c, u.id, gid));
+    const state = await mergedState(c, u.id, gid);
+    const full = mergeCatalogue(pack, await defsFor(c, u.id, gid));
     const cat = spoilers ? full : redact(full, state);
     const byId = (list: { id: string }[]) => new Map(list.map((e) => [e.id, e as { id: string; title: string; description?: string; unit?: string; tiers?: number[]; breakdown?: { labels?: string }; daily?: boolean; daily_total?: boolean }]));
     const ms = byId(cat.milestones);
     const ach = byId(cat.achievements);
     const stats = byId(cat.stats);
 
-    const evs = c.db
+    const evs = await c.db
       .prepare(
         `SELECT e.kind, e.id, e.at, s.id AS sid, s.blob_key, s.ui_key, s.width, s.height, s.variant
          FROM events e LEFT JOIN screenshots s ON s.id = e.shot_id
@@ -299,7 +299,7 @@ export function registerHistory(app: Hono, c: Ctx): void {
       events.push(out);
     }
 
-    const row = c.db.prepare("SELECT data, updated_at FROM days WHERE user_id = ? AND game_id = ? AND date = ?").get(u.id, gid, date) as { data: string; updated_at: number } | undefined;
+    const row = await c.db.prepare("SELECT data, updated_at FROM days WHERE user_id = ? AND game_id = ? AND date = ?").get(u.id, gid, date) as { data: string; updated_at: number } | undefined;
     const outStats = [];
     for (const s of row ? deltas(JSON.parse(row.data) as DayData) : []) {
       const def = stats.get(s.id);

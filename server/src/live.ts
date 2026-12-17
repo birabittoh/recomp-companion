@@ -1,3 +1,4 @@
+import { tx } from "./db.js";
 import type { Context, Hono } from "hono";
 import { type Ctx, type DeviceRow, authDevice, nowS, readJson, requireUser } from "./ctx.js";
 import { HttpError, ID_RE, randomHex } from "./util.js";
@@ -19,8 +20,8 @@ export interface Presence {
 }
 
 /** online = some device of the user talked to us recently; playing = it also says so. */
-export function presence(c: Ctx, userId: string, gameId: string): Presence {
-  const rows = c.db
+export async function presence(c: Ctx, userId: string, gameId: string): Promise<Presence> {
+  const rows = await c.db
     .prepare("SELECT last_seen, state FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL")
     .all(userId, gameId) as { last_seen: number; state: string }[];
   const t = nowS(c);
@@ -34,12 +35,16 @@ export function presence(c: Ctx, userId: string, gameId: string): Presence {
 }
 
 /** Marks pending requests as sent to this device and returns them. */
-function takeRequests(c: Ctx, d: DeviceRow): { id: string; type: string; params: unknown }[] {
+async function takeRequests(c: Ctx, d: DeviceRow): Promise<{ id: string; type: string; params: unknown }[]> {
   const t = nowS(c);
-  const rows = c.db
-    .prepare("SELECT id, type, params FROM requests WHERE user_id = ? AND game_id = ? AND status = 'pending' AND created_at > ? ORDER BY created_at LIMIT 10")
-    .all(d.user_id, d.game_id, t - REQUEST_TTL_S) as { id: string; type: string; params: string }[];
-  for (const r of rows) c.db.prepare("UPDATE requests SET status = 'sent', device_id = ? WHERE id = ?").run(d.id, r.id);
+  // Two pings at once must not both take a request.
+  const rows = await tx(c.db, async () => {
+    const rows = await c.db
+      .prepare("SELECT id, type, params FROM requests WHERE user_id = ? AND game_id = ? AND status = 'pending' AND created_at > ? ORDER BY created_at LIMIT 10")
+      .all(d.user_id, d.game_id, t - REQUEST_TTL_S) as { id: string; type: string; params: string }[];
+    for (const r of rows) await c.db.prepare("UPDATE requests SET status = 'sent', device_id = ? WHERE id = ?").run(d.id, r.id);
+    return rows;
+  });
   return rows.map((r) => ({ id: r.id, type: r.type, params: JSON.parse(r.params) }));
 }
 
@@ -51,34 +56,36 @@ export const EVENT_SHOT_MAX = 10;
  * from blobs, which the game itself does not know about). The request carries the goals in
  * `params.for`; the shot it answers with is attached to their events.
  */
-export function queueEventShot(c: Ctx, d: DeviceRow, goals: string[]): void {
+export async function queueEventShot(c: Ctx, d: DeviceRow, goals: string[]): Promise<void> {
   if (goals.length === 0 || goals.length > EVENT_SHOT_MAX) return;
   const t = nowS(c);
-  const pend = (c.db.prepare("SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND status IN ('pending','sent') AND created_at > ?").get(d.user_id, t - REQUEST_TTL_S) as { n: number }).n;
+  const pend = (await c.db.prepare("SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND status IN ('pending','sent') AND created_at > ?").get(d.user_id, t - REQUEST_TTL_S) as { n: number }).n;
   if (pend >= MAX_PENDING) return;
   let trigger = "";
   for (const g of goals) if (trigger.length + g.length + 1 <= 255) trigger = trigger ? `${trigger}|${g}` : g;
-  c.db.prepare("INSERT INTO requests (id, user_id, game_id, type, params, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(`r_${randomHex(8)}`, d.user_id, d.game_id, "screenshot", JSON.stringify({ for: trigger }), t);
+  await c.db.prepare("INSERT INTO requests (id, user_id, game_id, type, params, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(`r_${randomHex(8)}`, d.user_id, d.game_id, "screenshot", JSON.stringify({ for: trigger }), t);
 }
 
 /** Stores responses the game sent for requests assigned to it. */
-export function storeResponses(c: Ctx, d: DeviceRow, v: unknown): void {
+export async function storeResponses(c: Ctx, d: DeviceRow, v: unknown): Promise<void> {
   if (v === undefined) return;
   if (!Array.isArray(v) || v.length > 10) throw new HttpError(400, "bad_request");
   for (const r of v) {
     if (!isObj(r) || typeof r.id !== "string") throw new HttpError(400, "bad_request");
     const body = JSON.stringify({ ok: r.ok !== false, data: r.data ?? null });
     if (body.length > MAX_RESULT_BYTES) throw new HttpError(413, "too_large");
-    const done = c.db
-      .prepare("UPDATE requests SET status = 'done', result = ? WHERE id = ? AND device_id = ? AND status = 'sent'")
-      .run(body, r.id, d.id).changes;
+    const done = (
+      await c.db
+        .prepare("UPDATE requests SET status = 'done', result = ? WHERE id = ? AND device_id = ? AND status = 'sent'")
+        .run(body, r.id, d.id)
+    ).changes;
     // A shot the server asked for goals belongs to their events.
     const shot = isObj(r.data) && typeof r.data.shot_id === "string" ? r.data.shot_id : undefined;
     if (!done || r.ok === false || !shot) continue;
-    const req = c.db.prepare("SELECT type, params FROM requests WHERE id = ?").get(r.id) as { type: string; params: string };
+    const req = await c.db.prepare("SELECT type, params FROM requests WHERE id = ?").get(r.id) as { type: string; params: string };
     const goals = req.type === "screenshot" ? (JSON.parse(req.params) as { for?: unknown }).for : undefined;
-    const own = c.db.prepare("SELECT 1 FROM screenshots WHERE id = ? AND user_id = ? AND game_id = ?").get(shot, d.user_id, d.game_id);
-    if (typeof goals === "string" && own) attachShot(c, d, shot, goals);
+    const own = await c.db.prepare("SELECT 1 FROM screenshots WHERE id = ? AND user_id = ? AND game_id = ?").get(shot, d.user_id, d.game_id);
+    if (typeof goals === "string" && own) await attachShot(c, d, shot, goals);
   }
 }
 
@@ -96,41 +103,47 @@ export const locationMsg = (l: Loc): string => {
 };
 
 /** Fast polling while a viewer is watching or a request waits, slow heartbeat otherwise. */
-export function pollHint(c: Ctx, d: DeviceRow): { live: boolean; watching: boolean; next_ping_in: number } {
+export async function pollHint(c: Ctx, d: DeviceRow): Promise<{ live: boolean; watching: boolean; next_ping_in: number }> {
   const watched = c.now() - (c.watch.get(`${d.user_id}:${d.game_id}`) ?? 0) < 60_000;
-  const pending = c.db
+  const pending = await c.db
     .prepare("SELECT 1 FROM requests WHERE user_id = ? AND game_id = ? AND status IN ('pending','sent') AND created_at > ?")
     .get(d.user_id, d.game_id, nowS(c) - REQUEST_TTL_S);
   const live = watched || !!pending;
   return { live, watching: isWatching(c, d.user_id, d.game_id), next_ping_in: live ? 3 : 30 };
 }
 
-export function pendingFor(c: Ctx, d: DeviceRow) {
-  return { requests: takeRequests(c, d), ...pollHint(c, d), catalogue_version: c.packs.get(d.game_id)?.catalogue_version ?? "" };
+export async function pendingFor(c: Ctx, d: DeviceRow) {
+  return { requests: await takeRequests(c, d), ...(await pollHint(c, d)), catalogue_version: c.packs.get(d.game_id)?.catalogue_version ?? "" };
 }
 
 export function registerLive(app: Hono, c: Ctx): void {
   // Lightweight heartbeat from the client's worker thread: presence, requests in, responses out.
   app.post("/api/v1/device/ping", async (h: Context) => {
     const b = await readJson(h);
-    const d = authDevice(c, h, b);
+    const d = await authDevice(c, h, b);
     if (typeof b.playing === "boolean") {
       const st = JSON.parse(d.state) as StateDoc;
       st.session = { ...(st.session ?? { playing: false, t: 0 }), playing: b.playing, t: nowS(c) };
-      c.db.prepare("UPDATE devices SET state = ? WHERE id = ?").run(JSON.stringify(st), d.id);
+      await c.db.prepare("UPDATE devices SET state = ? WHERE id = ?").run(JSON.stringify(st), d.id);
     }
-    storeResponses(c, d, b.responses);
-    return h.json({ ok: true, ...pendingFor(c, d) });
+    await storeResponses(c, d, b.responses);
+    return h.json({ ok: true, ...(await pendingFor(c, d)) });
   });
 
   // High rate location stream; the response tells the game whether to keep sending.
   app.post("/api/v1/device/live", async (h: Context) => {
     const b = await readJson(h);
-    const d = authDevice(c, h, b, false);
+    const d = await authDevice(c, h, b, false);
     c.limiter.check(`live:${d.id}`, 20, 1000);
     const loc = parseLocation({ map_id: b.map_id, x: b.x, y: b.y, heading: b.heading, label: b.label, actors: b.actors }, nowS(c));
     // Patch only the location: the device state document can be large.
-    c.db.prepare("UPDATE devices SET state = json_set(state, '$.location', json(?)) WHERE id = ?").run(JSON.stringify(loc), d.id);
+    await c.db
+      .prepare(
+        c.db.dialect === "postgres"
+          ? "UPDATE devices SET state = jsonb_set(state::jsonb, '{location}', ?::jsonb)::text WHERE id = ?"
+          : "UPDATE devices SET state = json_set(state, '$.location', json(?)) WHERE id = ?",
+      )
+      .run(JSON.stringify(loc), d.id);
     const key = `${d.user_id}:${d.game_id}`;
     const msg = locationMsg(loc);
     for (const send of c.live.get(key) ?? []) send(msg);
@@ -146,20 +159,20 @@ export function registerLive(app: Hono, c: Ctx): void {
     if (!isObj(params) || JSON.stringify(params).length > 1024) throw new HttpError(400, "bad_request");
     c.limiter.check(`req:${u.id}`, 30);
     const t = nowS(c);
-    const pend = (c.db.prepare("SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND status IN ('pending','sent') AND created_at > ?").get(u.id, t - REQUEST_TTL_S) as { n: number }).n;
+    const pend = (await c.db.prepare("SELECT COUNT(*) AS n FROM requests WHERE user_id = ? AND status IN ('pending','sent') AND created_at > ?").get(u.id, t - REQUEST_TTL_S) as { n: number }).n;
     if (pend >= MAX_PENDING) throw new HttpError(429, "too_many_pending", 5);
-    const dev = c.db.prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL").get(u.id, gid);
+    const dev = await c.db.prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL").get(u.id, gid);
     if (!dev) throw new HttpError(404, "not_found");
-    if (!presence(c, u.id, gid).online) throw new HttpError(409, "offline");
+    if (!(await presence(c, u.id, gid)).online) throw new HttpError(409, "offline");
     const id = `r_${randomHex(8)}`;
-    c.db.prepare("INSERT INTO requests (id, user_id, game_id, type, params, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, u.id, gid, b.type, JSON.stringify(params), t);
+    await c.db.prepare("INSERT INTO requests (id, user_id, game_id, type, params, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, u.id, gid, b.type, JSON.stringify(params), t);
     c.watch.set(`${u.id}:${gid}`, c.now());
     return h.json({ ok: true, id, expires_in: REQUEST_TTL_S });
   });
 
   app.get("/api/v1/games/:game_id/requests/:id", async (h) => {
     const u = await requireUser(c, h);
-    const r = c.db.prepare("SELECT type, status, result, created_at FROM requests WHERE id = ? AND user_id = ? AND game_id = ?").get(h.req.param("id"), u.id, h.req.param("game_id")) as
+    const r = await c.db.prepare("SELECT type, status, result, created_at FROM requests WHERE id = ? AND user_id = ? AND game_id = ?").get(h.req.param("id"), u.id, h.req.param("game_id")) as
       | { type: string; status: string; result: string | null; created_at: number }
       | undefined;
     if (!r) throw new HttpError(404, "not_found");

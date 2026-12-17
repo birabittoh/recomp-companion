@@ -42,7 +42,7 @@ test("aggregates need a minimum number of sharing players and are cached", async
   assert.equal((await t.call("GET", "/api/v1/games/example/aggregate", { cookie: cookies[0] })).json.computed_at, before);
   t.clock.t += 3_601_000;
   assert.equal((await t.call("GET", "/api/v1/games/example/aggregate", { cookie: cookies[0] })).json.players, 6);
-  t.close();
+  await t.close();
 });
 
 test("opted-out players are excluded and unauthenticated access is refused", async () => {
@@ -55,7 +55,7 @@ test("opted-out players are excluded and unauthenticated access is refused", asy
   assert.equal(r.players, 2);
   assert.equal(r.milestones.cave, 100);
   assert.equal((await t.call("GET", "/api/v1/games/example/aggregate")).status, 401);
-  t.close();
+  await t.close();
 });
 
 test("a pack can turn community numbers off", async () => {
@@ -65,7 +65,7 @@ test("a pack can turn community numbers off", async () => {
   t.ctx.packs.get("example")!.community = false;
   assert.deepEqual((await t.call("GET", "/api/v1/games/example/aggregate", { cookie: a })).json, { ok: true, available: false, disabled: true });
   assert.equal((await t.call("GET", "/api/v1/games/example", { cookie: a })).json.pack.community, false);
-  t.close();
+  await t.close();
 });
 
 test("a pack can put the daily timeline first on the Goals page", async () => {
@@ -75,7 +75,7 @@ test("a pack can put the daily timeline first on the Goals page", async () => {
   assert.equal((await t.call("GET", "/api/v1/games/example", { cookie: a })).json.pack.goals_recent, undefined);
   t.ctx.packs.get("example")!.goals_recent = true;
   assert.equal((await t.call("GET", "/api/v1/games/example", { cookie: a })).json.pack.goals_recent, true);
-  t.close();
+  await t.close();
 });
 
 test("a goal can name more pages that show its progress", async () => {
@@ -88,7 +88,7 @@ test("a goal can name more pages that show its progress", async () => {
   t.ctx.packs.get("example")!.milestones!.find((m) => m.id === "cave")!.pages = ["quests"];
   const cave = (await t.call("GET", "/api/v1/games/example", { cookie: a })).json.catalogue.milestones.find((m: { id: string }) => m.id === "cave");
   assert.deepEqual(cave.pages, ["quests"]);
-  t.close();
+  await t.close();
 });
 
 test("the progress a player has seen is kept per game and merged", async () => {
@@ -110,5 +110,5 @@ test("the progress a player has seen is kept per game and merged", async () => {
     assert.equal((await t.call("PATCH", url, { cookie: a, body })).status, 400);
   assert.equal((await t.call("PATCH", "/api/v1/games/nope/seen", { cookie: a, body: { base: {} } })).status, 400);
   assert.equal((await t.call("GET", url, {})).status, 401);
-  t.close();
+  await t.close();
 });

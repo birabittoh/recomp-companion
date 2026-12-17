@@ -24,14 +24,14 @@ test("global per IP budget answers 429 with Retry-After, per IP, and spares the 
   assert.equal((await t.call("POST", "/api/v1/device/live", { headers: ip("1.1.1.1"), body: {} })).status, 401);
   t.clock.t += 12_000;
   assert.equal((await t.call("GET", "/api/v1/config", { headers: ip("1.1.1.1") })).status, 200);
-  t.close();
+  await t.close();
 });
 
 test("X-Forwarded-For is ignored without RCOMP_TRUST_PROXY", async () => {
   const t = mk({ RCOMP_RATE_IP_PER_MIN: "3" });
   for (let i = 0; i < 3; i++) await t.call("GET", "/api/v1/config", { headers: ip(`3.3.3.${i}`) });
   assert.equal((await t.call("GET", "/api/v1/config", { headers: ip("3.3.3.9") })).status, 429);
-  t.close();
+  await t.close();
 });
 
 test("device budget limits a device, not its neighbours", async () => {
@@ -46,7 +46,7 @@ test("device budget limits a device, not its neighbours", async () => {
   assert.ok(Number(r.res.headers.get("retry-after")) >= 1);
   assert.equal((await t.call("POST", "/api/v1/device/sync", { body: { device_token: a.token, game_id: "example", state: {} } })).status, 429);
   assert.equal((await ping(b.token)).status, 200);
-  t.close();
+  await t.close();
 });
 
 test("user budget and heavy budget", async () => {
@@ -62,7 +62,7 @@ test("user budget and heavy budget", async () => {
   assert.equal(last, 429);
   const other = await t.login("bob");
   assert.equal((await t.call("GET", "/api/v1/me", { cookie: other })).status, 200);
-  t.close();
+  await t.close();
 });
 
 test("login routes have their own per IP budget", async () => {
@@ -73,7 +73,7 @@ test("login routes have their own per IP budget", async () => {
   assert.equal((await login("4.4.4.4")).status, 429);
   assert.equal((await t.call("GET", "/auth/discord/login", { headers: ip("4.4.4.4") })).status, 429);
   assert.equal((await login("5.5.5.5")).status, 302);
-  t.close();
+  await t.close();
 });
 
 test("failed device tokens back off per IP and never lock out the real device", async () => {
@@ -92,7 +92,7 @@ test("failed device tokens back off per IP and never lock out the real device", 
   for (let i = 0; i < 5; i++) assert.equal((await t.call("GET", "/api/v1/me", { headers: ip("8.8.8.1") })).status, 401);
   for (let i = 0; i < 3; i++) await t.call("GET", "/api/v1/me", { cookie: `rcomp_sid=abc.${"A".repeat(43)}%3D`, headers: ip("8.8.8.2") });
   assert.equal((await t.call("GET", "/api/v1/me", { cookie: `rcomp_sid=abc.${"A".repeat(43)}%3D`, headers: ip("8.8.8.2") })).status, 429);
-  t.close();
+  await t.close();
 });
 
 test("wrong pair secrets and unknown pair codes count as failures", async () => {
@@ -108,7 +108,7 @@ test("wrong pair secrets and unknown pair codes count as failures", async () => 
   assert.equal((await look()).status, 404);
   assert.equal((await look()).status, 404);
   assert.equal((await look()).status, 429);
-  t.close();
+  await t.close();
 });
 
 test("limiter keeps at most maxKeys keys, dropping the least recently used", () => {
@@ -140,7 +140,7 @@ test("upload concurrency cap answers 503 busy", async () => {
   t.ctx.uploads.leave();
   assert.equal((await t.call("POST", "/api/v1/device/screenshot", { body: shotBody(token) })).status, 200);
   assert.equal(t.ctx.uploads.count(), 0);
-  t.close();
+  await t.close();
 });
 
 test("in flight cap", async () => {
@@ -168,7 +168,7 @@ test("in flight cap", async () => {
   release();
   assert.equal((await slow).status, 502);
   assert.equal((await t2.call("GET", "/api/v1/config")).status, 200);
-  t2.close();
+  await t2.close();
 });
 
 test("live sockets are capped per IP", async () => {
@@ -190,16 +190,16 @@ test("live sockets are capped per IP", async () => {
     const a = await open(cookie);
     const b = await open(cookie);
     await assert.rejects(open(cookie), /429/);
-    a.close();
+    await a.close();
     await new Promise((r) => a.once("close", r));
     await new Promise((r) => setTimeout(r, 30));
     const c = await open(cookie);
-    b.close();
-    c.close();
+    await b.close();
+    await c.close();
   } finally {
     live.close();
     server.close();
-    t.close();
+    await t.close();
   }
 });
 
@@ -222,5 +222,5 @@ test("headers on authenticated JSON and https", async () => {
   assert.match(r.res.headers.get("strict-transport-security") ?? "", /max-age=/);
   assert.equal(r.res.headers.get("referrer-policy"), "no-referrer");
   assert.match(r.res.headers.get("permissions-policy") ?? "", /camera=\(\)/);
-  t.close();
+  await t.close();
 });

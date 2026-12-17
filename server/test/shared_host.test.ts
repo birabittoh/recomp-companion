@@ -74,6 +74,6 @@ test("two apps on one host log in and out each on its own", async () => {
   await go(a.t, jar, `${a.base}/auth/logout`, "POST");
   assert.equal((await go(a.t, jar, `${a.base}/api/v1/me`)).status, 401);
   assert.equal((await go(b.t, jar, `${b.base}/api/v1/me`)).status, 200);
-  a.t.close();
-  b.t.close();
+  await a.t.close();
+  await b.t.close();
 });

@@ -61,7 +61,7 @@ test("sync full, delta, and merge across two devices", async () => {
 
   // Bearer auth works too.
   assert.equal((await sync(t, a.token, { full: false }, true)).status, 200);
-  t.close();
+  await t.close();
 });
 
 test("unpairing keeps the device's progress", async () => {
@@ -72,7 +72,7 @@ test("unpairing keeps the device's progress", async () => {
   await t.call("POST", "/api/v1/device/unpair", { body: { device_token: a.token } });
   const g = await t.call("GET", "/api/v1/games/example", { cookie });
   assert.equal(g.json.state.milestones.cave.done, true);
-  t.close();
+  await t.close();
 });
 
 test("limits return 413, bad ids return 400, game mismatch 403", async () => {
@@ -94,7 +94,7 @@ test("limits return 413, bad ids return 400, game mismatch 403", async () => {
   assert.equal(big.json.ok, false);
   const mismatch = await sync(t, a.token, { game_id: "other" });
   assert.equal(mismatch.status, 403);
-  t.close();
+  await t.close();
 });
 
 test("catalogue merge, runtime entries and secret redaction", async () => {
@@ -150,5 +150,5 @@ test("catalogue merge, runtime entries and secret redaction", async () => {
   assert.equal(list[0].icon, "/packs/example/icon-512.png");
   assert.equal(list[0].milestones_done, 1);
   assert.equal((await t.call("GET", "/api/v1/games/nothere", { cookie })).status, 404);
-  t.close();
+  await t.close();
 });

@@ -60,6 +60,6 @@ test("strings: served merged with a hash url, etag and immutable caching", async
     const g2 = await t.call("GET", "/api/v1/games/example", { cookie });
     assert.notEqual(g2.json.pack.strings.it, url);
   } finally {
-    t.close();
+    await t.close();
   }
 });

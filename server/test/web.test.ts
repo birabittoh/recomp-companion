@@ -25,19 +25,19 @@ test("dev login sets a hardened session cookie; logout clears it", async () => {
   assert.equal(evil.res.headers.get("location"), "/");
   await t.call("POST", "/auth/logout", { cookie });
   assert.equal((await t.call("GET", "/api/v1/me", { cookie })).status, 401);
-  t.close();
+  await t.close();
 });
 
 test("dev login is disabled by default; Secure cookie under https", async () => {
   const off = mk({ RCOMP_DEV_LOGIN: "0" });
   assert.equal((await off.call("GET", "/auth/dev/login")).status, 404);
   assert.equal((await off.call("GET", "/api/v1/config")).json.dev_login, false);
-  off.close();
+  await off.close();
   const https = mk({ RCOMP_PUBLIC_URL: "https://c.example.com" });
   const r = await https.call("GET", "/auth/dev/login");
   assert.match(r.res.headers.getSetCookie()[0], /Secure/);
   assert.ok(r.res.headers.get("strict-transport-security"));
-  https.close();
+  await https.close();
 });
 
 test("cross-origin form posts are rejected on cookie routes", async () => {
@@ -49,7 +49,7 @@ test("cross-origin form posts are rejected on cookie routes", async () => {
     body: "{}",
   });
   assert.equal(r.status, 403);
-  t.close();
+  await t.close();
 });
 
 test("discord oauth flow with state check and mocked Discord", async () => {
@@ -80,13 +80,13 @@ test("discord oauth flow with state check and mocked Discord", async () => {
   const me = (await t.call("GET", "/api/v1/me", { cookie: sid })).json.user;
   assert.equal(me.name, "Kira");
   assert.equal(me.avatar_url, "https://cdn.discordapp.com/avatars/123456789012345678/abc123.png?size=128");
-  t.close();
+  await t.close();
 });
 
 test("discord login is 503 when not configured", async () => {
   const t = mk();
   assert.equal((await t.call("GET", "/auth/discord/login")).status, 503);
-  t.close();
+  await t.close();
 });
 
 test("security headers and healthz", async () => {
@@ -100,7 +100,7 @@ test("security headers and healthz", async () => {
   const nf = await t.call("GET", "/api/v1/nope");
   assert.equal(nf.status, 404);
   assert.equal(nf.json.ok, false);
-  t.close();
+  await t.close();
 });
 
 test("S3 image origin is added to the CSP", async () => {
@@ -108,7 +108,7 @@ test("S3 image origin is added to the CSP", async () => {
   const csp = (await t.call("GET", "/healthz")).res.headers.get("content-security-policy")!;
   assert.match(csp, /https:\/\/s3\.example\.com/);
   assert.match(csp, /https:\/\/b\.s3\.example\.com/);
-  t.close();
+  await t.close();
 });
 
 test("packs: pack.json served, traversal blocked, invalid packs rejected", async () => {
@@ -129,7 +129,7 @@ test("packs: pack.json served, traversal blocked, invalid packs rejected", async
     assert.notEqual(r.status, 200, p);
     assert.ok(!(await r.res.clone().text()).includes("recomp-companion-server"), p);
   }
-  t.close();
+  await t.close();
 
   const dir = fs.mkdtempSync(path.join(fs.realpathSync("/tmp"), "rcomp-packs-"));
   fs.mkdirSync(path.join(dir, "bad"));
@@ -141,7 +141,7 @@ test("packs: pack.json served, traversal blocked, invalid packs rejected", async
   fs.writeFileSync(path.join(dir, "good", "pack.json"), JSON.stringify({ schema: 1, id: "good", title: "Renamed" }));
   t2.ctx.packs.load();
   assert.equal(t2.ctx.packs.get("good")?.title, "Renamed");
-  t2.close();
+  await t2.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -163,7 +163,7 @@ test("PWA static files with SPA fallback", async () => {
   const api = await t.call("GET", "/api/v1/unknown");
   assert.equal(api.json.ok, false);
   assert.equal((await t.call("GET", "/packs/example/nothing")).json?.ok, false);
-  t.close();
+  await t.close();
   fs.rmSync(pwa, { recursive: true, force: true });
 });
 
@@ -186,5 +186,5 @@ test("browse: guests read a pack with no account and no progress", async () => {
   }
   assert.equal((await t.call("GET", "/api/v1/browse/nope")).status, 404);
   assert.equal((await t.call("GET", "/api/v1/browse/Bad!")).status, 400);
-  t.close();
+  await t.close();
 });

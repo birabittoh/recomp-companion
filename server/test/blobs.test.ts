@@ -80,7 +80,7 @@ test("blobs drive milestones, stats and flags, and are fetched apart", async () 
     assert.equal((await sync({ blobs: { save: "!!" } })).status, 400);
     assert.equal((await sync({ blobs: { save: Buffer.alloc(200_000).toString("base64") } })).status, 413);
   } finally {
-    t.close();
+    await t.close();
   }
 });
 
@@ -108,7 +108,7 @@ test("event_shots: goals read from a blob ask the device for a picture, attached
     assert.equal(evs.find((e: { id: string }) => e.id === "kills").shot, undefined);
     assert.ok(validatePack({ schema: 1, id: "p", title: "P", event_shots: 1 }, "p").errors.includes("event_shots must be a boolean"));
   } finally {
-    t.close();
+    await t.close();
   }
 });
 
@@ -133,7 +133,7 @@ test("steps: one goal, an event per step passed, titled with the step", async ()
     assert.equal(errs([5, 1]).length, 1);
     assert.equal(errs([1, 5], 4).length, 1);
   } finally {
-    t.close();
+    await t.close();
   }
 });
 
@@ -169,6 +169,6 @@ test("per_day: each day the game reports the goal is one event and a picture; it
     assert.equal(errs({ per_day: true, total: 3 }).length, 1);
     assert.equal(errs({ per_day: 1 }).length, 1);
   } finally {
-    t.close();
+    await t.close();
   }
 });

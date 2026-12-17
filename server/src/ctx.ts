@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import type { Db } from "./db.js";
 import type { Context } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { getConnInfo } from "@hono/node-server/conninfo";
@@ -22,7 +22,7 @@ const SESSION_TTL_S = 30 * 24 * 3600;
 
 export interface Ctx {
   cfg: Config;
-  db: DatabaseSync;
+  db: Db;
   blobs: BlobStore;
   packs: PackRegistry;
   now: () => number; // ms
@@ -85,7 +85,7 @@ export const clearCookie = (c: Ctx, h: Context, name: string): void => void dele
 
 export async function startSession(c: Ctx, h: Context, userId: string): Promise<void> {
   const sid = randomB64u(32);
-  c.db
+  await c.db
     .prepare("INSERT INTO sessions (id_hash, user_id, expires_at) VALUES (?, ?, ?)")
     .run(sha256Hex(sid), userId, nowS(c) + SESSION_TTL_S);
   await setSignedCookie(h, cookieName(c, SESSION_COOKIE), sid, c.secret, cookieOpts(c, SESSION_TTL_S));
@@ -93,13 +93,13 @@ export async function startSession(c: Ctx, h: Context, userId: string): Promise<
 
 export async function endSession(c: Ctx, h: Context): Promise<void> {
   const sid = await getSignedCookie(h, c.secret, cookieName(c, SESSION_COOKIE));
-  if (sid) c.db.prepare("DELETE FROM sessions WHERE id_hash = ?").run(sha256Hex(sid));
+  if (sid) await c.db.prepare("DELETE FROM sessions WHERE id_hash = ?").run(sha256Hex(sid));
   clearCookie(c, h, SESSION_COOKIE);
 }
 
-export function userBySid(c: Ctx, sid: string | false | undefined | null): UserRow | undefined {
+export async function userBySid(c: Ctx, sid: string | false | undefined | null): Promise<UserRow | undefined> {
   return sid
-    ? (c.db
+    ? (await c.db
         .prepare(
           "SELECT u.id, u.name, u.avatar_url FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ? AND s.expires_at > ?",
         )
@@ -120,7 +120,7 @@ export function authFailure(c: Ctx, ip: string, err: HttpError): HttpError {
 
 export async function requireUser(c: Ctx, h: Context): Promise<UserRow> {
   const sid = await getSignedCookie(h, c.secret, cookieName(c, SESSION_COOKIE));
-  const u = userBySid(c, sid);
+  const u = await userBySid(c, sid);
   // A bad signature is forged or from a rotated secret; an expired session is not an attack.
   if (!u) throw sid === false ? authFailure(c, clientIp(c, h), new HttpError(401, "unauthorized")) : new HttpError(401, "unauthorized");
   c.limiter.budget(`user:${u.id}`, c.cfg.rateUserPerMin);
@@ -163,33 +163,33 @@ export async function readJson(h: Context): Promise<Record<string, unknown>> {
 }
 
 /** `metered` false for routes with their own per device limit. */
-export function authDevice(c: Ctx, h: Context, body: Record<string, unknown>, metered = true): DeviceRow {
+export async function authDevice(c: Ctx, h: Context, body: Record<string, unknown>, metered = true): Promise<DeviceRow> {
   let tok: unknown = body.device_token;
   const ah = h.req.header("authorization");
   if (typeof tok !== "string" && ah && /^Bearer /i.test(ah)) tok = ah.slice(7).trim();
   if (typeof tok !== "string" || !tok) throw authFailure(c, clientIp(c, h), new HttpError(401, "unauthorized"));
-  const d = c.db.prepare("SELECT * FROM devices WHERE token_hash = ?").get(sha256Hex(tok)) as DeviceRow | undefined;
+  const d = await c.db.prepare("SELECT * FROM devices WHERE token_hash = ?").get(sha256Hex(tok)) as DeviceRow | undefined;
   if (!d) throw authFailure(c, clientIp(c, h), new HttpError(401, "unpaired"));
   if (metered) c.limiter.budget(`dev:${d.id}`, c.cfg.rateDevicePerMin);
-  c.db.prepare("UPDATE devices SET last_seen = ? WHERE id = ?").run(nowS(c), d.id);
+  await c.db.prepare("UPDATE devices SET last_seen = ? WHERE id = ?").run(nowS(c), d.id);
   return d;
 }
 
-export function userByDiscord(c: Ctx, discordId: string, name: string, avatar: string): UserRow {
-  const ex = c.db.prepare("SELECT id FROM users WHERE discord_id = ?").get(discordId) as { id: string } | undefined;
+export async function userByDiscord(c: Ctx, discordId: string, name: string, avatar: string): Promise<UserRow> {
+  const ex = await c.db.prepare("SELECT id FROM users WHERE discord_id = ?").get(discordId) as { id: string } | undefined;
   if (ex) {
-    c.db.prepare("UPDATE users SET name = ?, avatar_url = ? WHERE id = ?").run(name, avatar, ex.id);
+    await c.db.prepare("UPDATE users SET name = ?, avatar_url = ? WHERE id = ?").run(name, avatar, ex.id);
     return { id: ex.id, name, avatar_url: avatar };
   }
   const id = `u_${randomHex(8)}`;
-  c.db
+  await c.db
     .prepare("INSERT INTO users (id, discord_id, name, avatar_url, created_at) VALUES (?, ?, ?, ?, ?)")
     .run(id, discordId, name, avatar, nowS(c));
   return { id, name, avatar_url: avatar };
 }
 
-export function loadBase(c: Ctx, userId: string, gameId: string): { state: StateDoc; defs: Defs } {
-  const r = c.db.prepare("SELECT state, defs FROM game_state WHERE user_id = ? AND game_id = ?").get(userId, gameId) as
+export async function loadBase(c: Ctx, userId: string, gameId: string): Promise<{ state: StateDoc; defs: Defs }> {
+  const r = await c.db.prepare("SELECT state, defs FROM game_state WHERE user_id = ? AND game_id = ?").get(userId, gameId) as
     | { state: string; defs: string }
     | undefined;
   return {
@@ -199,13 +199,13 @@ export function loadBase(c: Ctx, userId: string, gameId: string): { state: State
 }
 
 /** Runtime definitions are ignored for authoritative packs. */
-export function defsFor(c: Ctx, userId: string, gameId: string): Defs {
-  return c.packs.get(gameId)?.authoritative ? emptyDefs() : loadBase(c, userId, gameId).defs;
+export async function defsFor(c: Ctx, userId: string, gameId: string): Promise<Defs> {
+  return c.packs.get(gameId)?.authoritative ? emptyDefs() : (await loadBase(c, userId, gameId)).defs;
 }
 
-export function saveBase(c: Ctx, userId: string, gameId: string, state?: StateDoc, defs?: Defs): void {
-  const cur = loadBase(c, userId, gameId);
-  c.db
+export async function saveBase(c: Ctx, userId: string, gameId: string, state?: StateDoc, defs?: Defs): Promise<void> {
+  const cur = await loadBase(c, userId, gameId);
+  await c.db
     .prepare(
       `INSERT INTO game_state (user_id, game_id, state, defs) VALUES (?, ?, ?, ?)
        ON CONFLICT(user_id, game_id) DO UPDATE SET state = excluded.state, defs = excluded.defs`,
@@ -213,18 +213,18 @@ export function saveBase(c: Ctx, userId: string, gameId: string, state?: StateDo
     .run(userId, gameId, JSON.stringify(state ?? cur.state), JSON.stringify(defs ?? cur.defs));
 }
 
-export function mergedState(c: Ctx, userId: string, gameId: string): StateDoc {
-  const rows = c.db
+export async function mergedState(c: Ctx, userId: string, gameId: string): Promise<StateDoc> {
+  const rows = await c.db
     .prepare("SELECT state FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL")
     .all(userId, gameId) as { state: string }[];
-  return mergeStates([loadBase(c, userId, gameId).state, ...rows.map((r) => JSON.parse(r.state) as StateDoc)]);
+  return mergeStates([(await loadBase(c, userId, gameId)).state, ...rows.map((r) => JSON.parse(r.state) as StateDoc)]);
 }
 
 /** Deletes a device but keeps its progress by folding it into the archived base. */
-export function removeDevice(c: Ctx, d: DeviceRow): void {
-  tx(c.db, () => {
-    const base = loadBase(c, d.user_id, d.game_id);
-    saveBase(c, d.user_id, d.game_id, mergeStates([base.state, JSON.parse(d.state) as StateDoc]));
-    c.db.prepare("DELETE FROM devices WHERE id = ?").run(d.id);
+export async function removeDevice(c: Ctx, d: DeviceRow): Promise<void> {
+  await tx(c.db, async () => {
+    const base = await loadBase(c, d.user_id, d.game_id);
+    await saveBase(c, d.user_id, d.game_id, mergeStates([base.state, JSON.parse(d.state) as StateDoc]));
+    await c.db.prepare("DELETE FROM devices WHERE id = ?").run(d.id);
   });
 }

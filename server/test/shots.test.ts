@@ -36,7 +36,7 @@ test("screenshot validation", async () => {
   assert.equal((await upload(t, token, {}, jpeg(64, 36, 3000))).status, 413);
   assert.equal((await t.call("POST", "/api/v1/device/screenshot", { body: shotBody(token, { data: "A".repeat(400_000) }) })).status, 413);
   assert.equal(blobFiles(t).length, 1);
-  t.close();
+  await t.close();
 });
 
 test("webp dimensions are checked", async () => {
@@ -47,7 +47,7 @@ test("webp dimensions are checked", async () => {
   w.writeUIntLE(99, 24, 3); w.writeUIntLE(49, 27, 3); // 100x50
   assert.equal((await upload(t, token, { mime: "image/webp", width: 100, height: 50 }, w)).status, 200);
   assert.equal((await upload(t, token, { mime: "image/webp", width: 100, height: 51 }, w)).status, 400);
-  t.close();
+  await t.close();
 });
 
 test("per-kind eviction deletes blobs in the same request", async () => {
@@ -84,7 +84,7 @@ test("per-kind eviction deletes blobs in the same request", async () => {
 
   assert.equal((await t.call("DELETE", `/api/v1/screenshots/${auto}`, { cookie })).status, 200);
   assert.equal(blobFiles(t).length, 3);
-  t.close();
+  await t.close();
 });
 
 test("user byte cap evicts oldest auto then manual", async () => {
@@ -100,10 +100,10 @@ test("user byte cap evicts oldest auto then manual", async () => {
   assert.ok(!a2.evicted.includes(man));
   const big = (await upload(t, token, { kind: "auto" }, jpeg(64, 36, 1000))).json;
   assert.ok(big.evicted.includes(man));
-  const total = (t.ctx.db.prepare("SELECT COALESCE(SUM(bytes),0) AS n FROM screenshots").get() as { n: number }).n;
+  const total = (await t.ctx.db.prepare("SELECT COALESCE(SUM(bytes),0) AS n FROM screenshots").get() as { n: number }).n;
   assert.ok(total <= 1500);
-  assert.equal(blobFiles(t).length, (t.ctx.db.prepare("SELECT COUNT(*) AS n FROM screenshots").get() as { n: number }).n);
-  t.close();
+  assert.equal(blobFiles(t).length, (await t.ctx.db.prepare("SELECT COUNT(*) AS n FROM screenshots").get() as { n: number }).n);
+  await t.close();
 });
 
 test("rate limit is 6 per minute per device", async () => {
@@ -114,7 +114,7 @@ test("rate limit is 6 per minute per device", async () => {
   assert.deepEqual(codes, [200, 200, 200, 200, 200, 200, 429]);
   t.clock.t += 61_000;
   assert.equal((await upload(t, token)).status, 200);
-  t.close();
+  await t.close();
 });
 
 test("startup sweeper removes orphan blobs and rows without blobs", async () => {
@@ -129,8 +129,8 @@ test("startup sweeper removes orphan blobs and rows without blobs", async () => 
   assert.ok(!fs.existsSync(orphan));
   fs.rmSync(files[0]);
   assert.deepEqual(await sweepOrphans(t.ctx), { blobs: 0, rows: 1 });
-  assert.equal(t.ctx.db.prepare("SELECT 1 FROM screenshots WHERE id = ?").get(id), undefined);
-  t.close();
+  assert.equal(await t.ctx.db.prepare("SELECT 1 FROM screenshots WHERE id = ?").get(id), undefined);
+  await t.close();
 });
 
 test("deleting the account removes everything including blobs", async () => {
@@ -142,11 +142,11 @@ test("deleting the account removes everything including blobs", async () => {
   assert.equal((await t.call("DELETE", "/api/v1/me", { cookie })).status, 200);
   assert.equal(blobFiles(t).length, 0);
   for (const tbl of ["users", "devices", "screenshots", "sessions", "game_state"]) {
-    assert.equal((t.ctx.db.prepare(`SELECT COUNT(*) AS n FROM ${tbl}`).get() as { n: number }).n, 0, tbl);
+    assert.equal((await t.ctx.db.prepare(`SELECT COUNT(*) AS n FROM ${tbl}`).get() as { n: number }).n, 0, tbl);
   }
   assert.equal((await t.call("GET", "/api/v1/me", { cookie })).status, 401);
   assert.equal((await upload(t, token)).json.error, "unpaired");
-  t.close();
+  await t.close();
 });
 
 const png = (w: number, h: number, pad = 0): Buffer => {
@@ -186,7 +186,7 @@ test("a UI layer is one shot with two blobs", async () => {
   assert.equal(shot.ui_url, `/api/v1/screenshots/${shot.id}/raw?layer=ui`);
   assert.equal(plain.has_ui, false);
   assert.equal(plain.ui_url, undefined);
-  const total = (t.ctx.db.prepare("SELECT SUM(bytes + ui_bytes) AS n FROM screenshots").get() as { n: number }).n;
+  const total = (await t.ctx.db.prepare("SELECT SUM(bytes + ui_bytes) AS n FROM screenshots").get() as { n: number }).n;
   assert.equal(body.quota.user_bytes, total);
   assert.equal(shot.bytes, jpegLen() + 33);
 
@@ -201,7 +201,7 @@ test("a UI layer is one shot with two blobs", async () => {
 
   assert.equal((await t.call("DELETE", `/api/v1/screenshots/${shot.id}`, { cookie })).status, 200);
   assert.equal(blobFiles(t).length, 1);
-  t.close();
+  await t.close();
 });
 
 const jpegLen = (): number => jpeg(64, 36).length;

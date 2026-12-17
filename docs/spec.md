@@ -10,7 +10,7 @@ game process                       server (Node, one process)          phone
 +---------------------+  POST JSON +---------------------------+ HTTPS +-----+
 | host integration    |----------->| /api/v1/device/*          |<------| PWA |
 |  (adapter / mod)    |            | /api/v1/* (cookie session)|       +-----+
-| librcomp (C11)      |            | SQLite + blob store (S3/fs)|
+| librcomp (C11)      |            | SQLite/Postgres + blobs   |
 +---------------------+            | game packs (static JSON)  |
                                    +---------------------------+
 ```
@@ -20,7 +20,7 @@ Repository layout:
 ```
 client/     C11 library "rcomp": public C ABI, worker thread, JPEG, QR
 adapters/rexglue/  optional C++ glue for ReXGlue SDK hosts
-server/     Node >= 22 TypeScript server (node:sqlite, no native deps)
+server/     Node >= 22 TypeScript server (node:sqlite or Postgres, no native deps)
 pwa/        generic PWA (Vite + Preact + TS), skinned by a game pack
 packs/example/  example game pack
 docs/       this spec, protocol.md, integration guides

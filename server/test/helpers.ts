@@ -32,8 +32,11 @@ export interface T extends Built {
   call(method: string, url: string, opts?: { body?: unknown; cookie?: string; headers?: Record<string, string> }): Promise<{ status: number; json: any; res: Response }>;
   login(name?: string): Promise<string>;
   pair(cookie: string, game?: string): Promise<{ token: string; code: string }>;
-  close(): void;
+  close(): Promise<void>;
 }
+
+/** Set to a Postgres URL to run the tests there, each app in a schema of its own. */
+export const TEST_PG = process.env.RCOMP_TEST_DATABASE_URL ?? "";
 
 export function mk(env: Record<string, string> = {}, deps: AppDeps = {}): T {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rcomp-"));
@@ -44,6 +47,7 @@ export function mk(env: Record<string, string> = {}, deps: AppDeps = {}): T {
     RCOMP_LOG_LEVEL: "silent",
     RCOMP_SESSION_SECRET: "test-secret",
     RCOMP_PUBLIC_URL: "http://localhost:8787",
+    ...(TEST_PG ? { RCOMP_DATABASE_URL: TEST_PG, RCOMP_DATABASE_SCHEMA: `t_${path.basename(dir).replace(/[^a-z0-9]/gi, "").toLowerCase()}` } : {}),
     ...env,
   });
   const clock = { t: 1_800_000_000_000 };
@@ -52,8 +56,9 @@ export function mk(env: Record<string, string> = {}, deps: AppDeps = {}): T {
     ...b,
     dir,
     clock,
-    close: () => {
-      b.close();
+    close: async () => {
+      if (cfg.databaseUrl && cfg.databaseSchema) await b.ctx.db.exec(`DROP SCHEMA ${cfg.databaseSchema} CASCADE`).catch(() => {});
+      await b.close();
       fs.rmSync(dir, { recursive: true, force: true });
     },
     async call(method, url, opts = {}) {

@@ -41,7 +41,7 @@ test("inventory replaces wholesale, null clears, absent keeps, seen is sticky", 
   s = await game();
   assert.equal(s.inventory, undefined);
   assert.ok(s.inventory_seen["3"]);
-  t.close();
+  await t.close();
 });
 
 test("inventory limits and shape", async () => {
@@ -58,7 +58,7 @@ test("inventory limits and shape", async () => {
   assert.equal((await sync(t, token, { inventory: { items: { "1": "x" } } })).status, 400);
   assert.equal((await sync(t, token, { inventory: { worn: { "1": ["A B"] } } })).status, 400);
   assert.equal((await sync(t, token, { inventory: { items: { "1": 1 }, worn: { "1": ["2"] } } })).status, 200);
-  t.close();
+  await t.close();
 });
 
 test("the newest device inventory wins and seen merges", async () => {
@@ -72,7 +72,7 @@ test("the newest device inventory wins and seen merges", async () => {
   const s = (await t.call("GET", "/api/v1/games/example", { cookie })).json.state;
   assert.deepEqual(s.inventory.items, { "2": 1 });
   assert.deepEqual(Object.keys(s.inventory_seen).sort(), ["1", "2"]);
-  t.close();
+  await t.close();
 });
 
 test("the device state fetch carries the inventory", async () => {
@@ -82,7 +82,7 @@ test("the device state fetch carries the inventory", async () => {
   await sync(t, token, { inventory: { items: { "1": 2 }, worn: {} } });
   const r = await t.call("POST", "/api/v1/device/state", { body: { device_token: token, game_id: "example" } });
   assert.deepEqual(r.json.state.inventory.items, { "1": 2 });
-  t.close();
+  await t.close();
 });
 
 const ITEMS = {
@@ -186,5 +186,5 @@ test("pages are filtered by variant", async () => {
   assert.equal(page(g, "gear").entries[0].sources[0].markers.length, 2);
   assert.deepEqual(page(g, "crew").characters.map((c: any) => c.id), ["a", "z"]);
   assert.deepEqual(page(g, "crew").characters[0].abilities.map((x: any) => x.id), [1, 2]);
-  t.close();
+  await t.close();
 });

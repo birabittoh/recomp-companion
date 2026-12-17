@@ -462,15 +462,15 @@ export function registerDevice(app: Hono, c: Ctx): void {
     const b = await readJson(h);
     if (typeof b.game_id !== "string" || !GAME_RE.test(b.game_id)) throw new HttpError(400, "bad_game_id");
     const t = nowS(c);
-    c.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NULL").run(t);
-    const pending = (c.db.prepare("SELECT COUNT(*) AS n FROM pairs").get() as { n: number }).n;
+    await c.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NULL").run(t);
+    const pending = (await c.db.prepare("SELECT COUNT(*) AS n FROM pairs").get() as { n: number }).n;
     if (pending >= MAX_PENDING_PAIRS) throw new HttpError(503, "busy", 30);
     const secret = randomHex(32);
     let code = "";
     for (let i = 0; i < 5; i++) {
       code = newPairCode();
       try {
-        c.db
+        await c.db
           .prepare("INSERT INTO pairs (code, secret_hash, game_id, game_version, platform, device_name, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
           .run(code, sha256Hex(secret), b.game_id, str(b.game_version, 32), str(b.platform, 32), str(b.device_name, 64) || "Unknown device", t, t + PAIR_TTL_S);
         break;
@@ -493,24 +493,24 @@ export function registerDevice(app: Hono, c: Ctx): void {
     const b = await readJson(h);
     const code = normalizePairCode(b.pair_code);
     if (!code || typeof b.pair_secret !== "string") throw new HttpError(400, "bad_request");
-    const p = c.db.prepare("SELECT * FROM pairs WHERE code = ?").get(code) as
+    const p = await c.db.prepare("SELECT * FROM pairs WHERE code = ?").get(code) as
       | { secret_hash: string; expires_at: number; device_id: string | null }
       | undefined;
     if (!p) return h.json({ ok: true, status: "expired" });
     if (!safeEqual(sha256Hex(b.pair_secret), p.secret_hash)) throw authFailure(c, clientIp(c, h), new HttpError(403, "forbidden"));
     if (!p.device_id) {
       if (p.expires_at < nowS(c)) {
-        c.db.prepare("DELETE FROM pairs WHERE code = ?").run(code);
+        await c.db.prepare("DELETE FROM pairs WHERE code = ?").run(code);
         return h.json({ ok: true, status: "expired" });
       }
       return h.json({ ok: true, status: "pending" });
     }
     // Claimed: mint the token now so it only ever exists in plain form in this response.
     const token = randomB64u(32);
-    const user = tx(c.db, () => {
-      c.db.prepare("UPDATE devices SET token_hash = ?, last_seen = ? WHERE id = ?").run(sha256Hex(token), nowS(c), p.device_id);
-      c.db.prepare("DELETE FROM pairs WHERE code = ?").run(code);
-      return c.db
+    const user = await tx(c.db, async () => {
+      await c.db.prepare("UPDATE devices SET token_hash = ?, last_seen = ? WHERE id = ?").run(sha256Hex(token), nowS(c), p.device_id);
+      await c.db.prepare("DELETE FROM pairs WHERE code = ?").run(code);
+      return await c.db
         .prepare("SELECT u.id, u.name, u.avatar_url FROM devices d JOIN users u ON u.id = d.user_id WHERE d.id = ?")
         .get(p.device_id) as unknown as UserRow;
     });
@@ -519,7 +519,7 @@ export function registerDevice(app: Hono, c: Ctx): void {
 
   app.post("/api/v1/device/sync", async (h) => {
     const b = await readJson(h);
-    const d = authDevice(c, h, b);
+    const d = await authDevice(c, h, b);
     if (typeof b.game_id !== "string" || b.game_id !== d.game_id) throw new HttpError(403, "game_mismatch");
     const full = b.full === true;
     const pack = c.packs.get(d.game_id);
@@ -534,32 +534,32 @@ export function registerDevice(app: Hono, c: Ctx): void {
     }
     const t = nowS(c);
     const { doc: next, ignored, touched } = applyState(JSON.parse(d.state) as StateDoc, b.state, full, t, pack);
-    tx(c.db, () => {
+    await tx(c.db, async () => {
       // First: a per_day goal's count comes from its events.
-      const bare = recordEvents(c, d, tz, next, touched);
-      c.db
+      const bare = await recordEvents(c, d, tz, next, touched);
+      await c.db
         .prepare("UPDATE devices SET state = ?, last_sync = ?, game_version = ?, tz_offset_min = ? WHERE id = ?")
         .run(JSON.stringify(next), t, str(b.game_version, 32) || d.game_version, tz, d.id);
-      if (defs) saveBase(c, d.user_id, d.game_id, undefined, mergeDefs(loadBase(c, d.user_id, d.game_id).defs, defs));
-      if (pack?.event_shots) queueEventShot(c, d, bare);
-      recordSnapshot(c, d, tz);
+      if (defs) await saveBase(c, d.user_id, d.game_id, undefined, mergeDefs((await loadBase(c, d.user_id, d.game_id)).defs, defs));
+      if (pack?.event_shots) await queueEventShot(c, d, bare);
+      await recordSnapshot(c, d, tz);
     });
-    storeResponses(c, d, b.responses);
-    const missing = albumMissing(c, d.user_id, d.game_id, next.album?.entries);
+    await storeResponses(c, d, b.responses);
+    const missing = await albumMissing(c, d.user_id, d.game_id, next.album?.entries);
     return h.json({
-      ok: true, next_sync_in: 15, ignored, screenshots: shotQuota(c, d.user_id, d.game_id), ...(missing.length ? { album: { missing } } : {}), ...pendingFor(c, d),
+      ok: true, next_sync_in: 15, ignored, screenshots: await shotQuota(c, d.user_id, d.game_id), ...(missing.length ? { album: { missing } } : {}), ...(await pendingFor(c, d)),
     });
   });
 
   app.post("/api/v1/device/catalogue", async (h) => {
-    const d = authDevice(c, h, await readJson(h));
-    const cat = mergeCatalogue(c.packs.get(d.game_id), defsFor(c, d.user_id, d.game_id));
+    const d = await authDevice(c, h, await readJson(h));
+    const cat = mergeCatalogue(c.packs.get(d.game_id), await defsFor(c, d.user_id, d.game_id));
     return h.json({ ok: true, version: c.packs.get(d.game_id)?.catalogue_version ?? "", ...cat });
   });
 
   app.post("/api/v1/device/state", async (h) => {
-    const d = authDevice(c, h, await readJson(h));
-    const { location, session, blobs: _b, ...rest } = publicState(mergedState(c, d.user_id, d.game_id));
+    const d = await authDevice(c, h, await readJson(h));
+    const { location, session, blobs: _b, ...rest } = publicState(await mergedState(c, d.user_id, d.game_id));
     const strip = <T extends { updated_at: number }>(o: T | null) => (o ? (({ updated_at: _u, ...r }) => r)(o) : undefined);
     return h.json({ ok: true, state: { ...rest, ...(location && { location: strip(location) }), ...(session && { session: strip(session) }) } });
   });
@@ -569,7 +569,7 @@ export function registerDevice(app: Hono, c: Ctx): void {
     if (!c.uploads.enter()) throw new HttpError(503, "busy", 5);
     try {
       const b = await readJson(h);
-      const d = authDevice(c, h, b, false);
+      const d = await authDevice(c, h, b, false);
       return h.json({ ok: true, ...(await store(c, d, b)) });
     } finally {
       c.uploads.leave();
@@ -579,8 +579,8 @@ export function registerDevice(app: Hono, c: Ctx): void {
   app.post("/api/v1/device/album_image", upload(storeAlbumImage));
 
   app.post("/api/v1/device/unpair", async (h) => {
-    const d: DeviceRow = authDevice(c, h, await readJson(h));
-    removeDevice(c, d);
+    const d: DeviceRow = await authDevice(c, h, await readJson(h));
+    await removeDevice(c, d);
     return h.json({ ok: true });
   });
 }

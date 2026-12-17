@@ -38,11 +38,11 @@ test("pairing happy path, token only once, dash and case tolerant", async () => 
   assert.equal(again.json.device_token, undefined);
 
   // Only the hash is stored.
-  const rows = t.ctx.db.prepare("SELECT token_hash FROM devices").all() as { token_hash: string }[];
+  const rows = await t.ctx.db.prepare("SELECT token_hash FROM devices").all() as { token_hash: string }[];
   assert.equal(rows.length, 1);
   assert.notEqual(rows[0].token_hash, ok.json.device_token);
   assert.equal(rows[0].token_hash.length, 64);
-  t.close();
+  await t.close();
 });
 
 test("pair expiry and double claim", async () => {
@@ -62,7 +62,7 @@ test("pair expiry and double claim", async () => {
   assert.equal(late.status, 404);
   const poll = await t.call("POST", "/api/v1/device/pair/poll", { body: { pair_code: s2.json.pair_code, pair_secret: s2.json.pair_secret } });
   assert.equal(poll.json.status, "expired");
-  t.close();
+  await t.close();
 });
 
 test("pair/start validates input and is rate limited per IP", async () => {
@@ -74,7 +74,7 @@ test("pair/start validates input and is rate limited per IP", async () => {
   assert.equal(last, 429);
   const other = await t.call("POST", "/api/v1/device/pair/start", { body: { game_id: "example" }, headers: { "x-forwarded-for": "8.8.8.8" } });
   assert.equal(other.status, 200);
-  t.close();
+  await t.close();
 });
 
 test("unpair from device and from web gives 401 unpaired", async () => {
@@ -95,5 +95,5 @@ test("unpair from device and from web gives 401 unpaired", async () => {
   assert.equal(r2.status, 401);
   assert.equal(r2.json.error, "unpaired");
   assert.equal((await t.call("POST", "/api/v1/device/sync", { body: { game_id: "example" } })).status, 401);
-  t.close();
+  await t.close();
 });

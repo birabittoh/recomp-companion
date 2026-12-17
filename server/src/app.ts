@@ -32,7 +32,7 @@ export interface AppDeps {
 export interface Built {
   app: Hono;
   ctx: Ctx;
-  close: () => void;
+  close: () => Promise<void>;
 }
 
 const fail = (h: Context, status: 400 | 403 | 404 | 413 | 500 | 502 | 503, error: string) => h.json({ ok: false, error }, status);
@@ -48,7 +48,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   const now = deps.now ?? Date.now;
   const ctx: Ctx = {
     cfg,
-    db: openDb(cfg.dataDir),
+    db: openDb({ dataDir: cfg.dataDir, url: cfg.databaseUrl, schema: cfg.databaseSchema }),
     blobs: deps.blobs ?? createBlobStore(cfg),
     packs: new PackRegistry(cfg.packsDir, log),
     now,
@@ -196,27 +196,29 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
     return fail(h, 500, "internal");
   });
 
-  const maintenance = (): void => {
+  const maintenance = async (): Promise<void> => {
     const t = Math.floor(now() / 1000);
     ctx.limiter.prune();
     for (const [k, v] of ctx.watch) if (now() - v > 120_000) ctx.watch.delete(k);
-    ctx.db.prepare("DELETE FROM requests WHERE created_at < ?").run(t - 600);
-    ctx.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(t);
-    ctx.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NULL").run(t - 60);
+    await ctx.db.prepare("DELETE FROM requests WHERE created_at < ?").run(t - 600);
+    await ctx.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(t);
+    await ctx.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NULL").run(t - 60);
     // A claimed pair whose token was never fetched within a day is abandoned.
-    ctx.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NOT NULL").run(t - 86400);
-    ctx.db.prepare("DELETE FROM devices WHERE token_hash IS NULL AND (pair_code IS NULL OR pair_code NOT IN (SELECT code FROM pairs))").run();
+    await ctx.db.prepare("DELETE FROM pairs WHERE expires_at < ? AND device_id IS NOT NULL").run(t - 86400);
+    await ctx.db.prepare("DELETE FROM devices WHERE token_hash IS NULL AND (pair_code IS NULL OR pair_code NOT IN (SELECT code FROM pairs))").run();
   };
-  maintenance();
-  const timer = setInterval(maintenance, 10 * 60_000);
+  const sweep = (): void =>
+    void maintenance().catch((e: Error) => log("error", `maintenance: ${e.message}`));
+  sweep();
+  const timer = setInterval(sweep, 10 * 60_000);
   timer.unref();
 
   return {
     app,
     ctx,
-    close: () => {
+    close: async () => {
       clearInterval(timer);
-      ctx.db.close();
+      await ctx.db.close();
     },
   };
 }

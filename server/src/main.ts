@@ -11,6 +11,13 @@ if (problems.length) {
   process.exit(1);
 }
 const { app, ctx, close } = buildApp(cfg);
+try {
+  await ctx.db.ready;
+} catch (e) {
+  console.error(`[error] database: ${(e as Error).message}`);
+  process.exit(1);
+}
+ctx.log("info", `database: ${ctx.db.dialect}`);
 await startupSweep(ctx);
 
 process.on("SIGHUP", () => ctx.packs.load());
@@ -24,8 +31,7 @@ ctx.log("info", `limits: ${describeLimits(cfg)}`);
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
     server.close(() => {
-      close();
-      process.exit(0);
+      void close().finally(() => process.exit(0));
     });
     setTimeout(() => process.exit(0), 3000).unref();
   });

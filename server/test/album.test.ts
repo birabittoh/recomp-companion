@@ -51,7 +51,7 @@ test("album state replaces wholesale, null clears, absent keeps, fields pass thr
   await sync(t, token, { album: [photo("p3")] });
   await sync(t, token, { stats: { steps: 2 } }, true);
   assert.equal(await album(t, cookie), undefined);
-  t.close();
+  await t.close();
 });
 
 test("album limits and shape", async () => {
@@ -68,7 +68,7 @@ test("album limits and shape", async () => {
   const wide = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`f${i}`, i]));
   assert.equal((await sync(t, token, { album: [{ key: "p1", fields: wide }] })).status, 413);
   assert.equal((await sync(t, token, { album: ["p1"] })).status, 400);
-  t.close();
+  await t.close();
 });
 
 test("latest synced device wins the album", async () => {
@@ -83,7 +83,7 @@ test("latest synced device wins the album", async () => {
   t.clock.t += 5000;
   await sync(t, a.token, { album: [photo("a1")] });
   assert.deepEqual((await album(t, cookie)).map((e: any) => e.key), ["a1"]);
-  t.close();
+  await t.close();
 });
 
 test("sync lists keys without a picture, an upload fills them and shows in the game reply", async () => {
@@ -127,7 +127,7 @@ test("sync lists keys without a picture, an upload fills them and shows in the g
   assert.equal(blobFiles(t).length, 2);
   const b = await album(t, cookie);
   assert.notEqual(b[0].image, first);
-  t.close();
+  await t.close();
 });
 
 test("album image validation", async () => {
@@ -144,7 +144,7 @@ test("album image validation", async () => {
   assert.equal((await t.call("POST", "/api/v1/device/album_image", { body: { device_token: token, key: "p2", mime: "image/jpeg", width: 64, height: 48, data: "A".repeat(400_000) } })).status, 413);
   assert.equal((await t.call("POST", "/api/v1/device/album_image", { body: { key: "p2" } })).status, 401);
   assert.equal(blobFiles(t).length, 1);
-  t.close();
+  await t.close();
 });
 
 test("album image rate limit", async () => {
@@ -154,7 +154,7 @@ test("album image rate limit", async () => {
   assert.equal((await put(t, token, "p1")).status, 200);
   assert.equal((await put(t, token, "p2")).status, 200);
   assert.equal((await put(t, token, "p3")).status, 429);
-  t.close();
+  await t.close();
 });
 
 test("over the cap, pictures outside the album go first, then the oldest", async () => {
@@ -180,7 +180,7 @@ test("over the cap, pictures outside the album go first, then the oldest", async
   const f = await put(t, token, "f");
   assert.deepEqual(f.json.evicted, ["c"]);
   assert.equal(blobFiles(t).length, 3);
-  t.close();
+  await t.close();
 });
 
 test("deleting the account removes album blobs and rows", async () => {
@@ -191,8 +191,8 @@ test("deleting the account removes album blobs and rows", async () => {
   assert.equal(blobFiles(t).length, 1);
   assert.equal((await t.call("DELETE", "/api/v1/me", { cookie })).status, 200);
   assert.equal(blobFiles(t).length, 0);
-  assert.equal((t.ctx.db.prepare("SELECT COUNT(*) AS n FROM album_images").get() as { n: number }).n, 0);
-  t.close();
+  assert.equal((await t.ctx.db.prepare("SELECT COUNT(*) AS n FROM album_images").get() as { n: number }).n, 0);
+  await t.close();
 });
 
 test("sweeper removes orphan album blobs and rows without blobs", async () => {
@@ -207,7 +207,7 @@ test("sweeper removes orphan album blobs and rows without blobs", async () => {
   fs.rmSync(blobFiles(t)[0]);
   assert.deepEqual(await sweepAlbumOrphans(t.ctx), { blobs: 0, rows: 1 });
   assert.equal(blobFiles(t).length, 1);
-  t.close();
+  await t.close();
 });
 
 test("album pages are validated", () => {

@@ -1,8 +1,36 @@
 import { DatabaseSync } from "node:sqlite";
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
+import pg from "pg";
 
-const SCHEMA = `
+/**
+ * The database: SQLite in the data folder (the default), or Postgres when a URL is given.
+ * Queries are written once, in the SQL both understand, with `?` placeholders.
+ */
+export type Param = null | number | bigint | string | Uint8Array;
+export interface RunResult {
+  changes: number;
+}
+export interface Stmt {
+  get(...p: Param[]): Promise<unknown>;
+  all(...p: Param[]): Promise<unknown[]>;
+  run(...p: Param[]): Promise<RunResult>;
+}
+export interface Db {
+  readonly dialect: "sqlite" | "postgres";
+  prepare(sql: string): Stmt;
+  exec(sql: string): Promise<void>;
+  /** Runs fn alone: no other transaction or (on SQLite) statement runs until it ends. */
+  tx<T>(fn: () => Promise<T>): Promise<T>;
+  /** Resolves once the schema is in place; queries wait for it by themselves. */
+  readonly ready: Promise<void>;
+  close(): Promise<void>;
+}
+
+export const tx = <T>(db: Db, fn: () => Promise<T>): Promise<T> => db.tx(fn);
+
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   discord_id TEXT NOT NULL UNIQUE,
@@ -151,31 +179,199 @@ CREATE INDEX IF NOT EXISTS requests_user ON requests(user_id, game_id, status);
 CREATE INDEX IF NOT EXISTS shots_user ON screenshots(user_id, game_id, kind, seq);
 `;
 
-export function openDb(dataDir: string): DatabaseSync {
-  fs.mkdirSync(dataDir, { recursive: true });
-  const db = new DatabaseSync(path.join(dataDir, "companion.db"));
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-  db.exec(SCHEMA);
-  const cols = db.prepare("PRAGMA table_info(users)").all() as { name: string }[];
-  const sc = db.prepare("PRAGMA table_info(screenshots)").all() as { name: string }[];
-  if (!sc.some((c) => c.name === "variant")) db.exec("ALTER TABLE screenshots ADD COLUMN variant TEXT NOT NULL DEFAULT ''");
+/** Columns added after a table was first shipped: [table, column, definition]. */
+const ADDED: [string, string, string][] = [
+  ["screenshots", "variant", "TEXT NOT NULL DEFAULT ''"],
   // The optional UI layer: a transparent PNG stacked over the base image.
-  if (!sc.some((c) => c.name === "ui_key")) db.exec("ALTER TABLE screenshots ADD COLUMN ui_key TEXT NOT NULL DEFAULT ''");
-  if (!sc.some((c) => c.name === "ui_bytes")) db.exec("ALTER TABLE screenshots ADD COLUMN ui_bytes INTEGER NOT NULL DEFAULT 0");
-  const dc = db.prepare("PRAGMA table_info(devices)").all() as { name: string }[];
-  if (!dc.some((c) => c.name === "tz_offset_min")) db.exec("ALTER TABLE devices ADD COLUMN tz_offset_min INTEGER NOT NULL DEFAULT 0");
-  if (!cols.some((c) => c.name === "settings")) db.exec("ALTER TABLE users ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'");
-  return db;
+  ["screenshots", "ui_key", "TEXT NOT NULL DEFAULT ''"],
+  ["screenshots", "ui_bytes", "INTEGER NOT NULL DEFAULT 0"],
+  ["devices", "tz_offset_min", "INTEGER NOT NULL DEFAULT 0"],
+  ["users", "settings", "TEXT NOT NULL DEFAULT '{}'"],
+];
+
+/** The tables in creation order (parents before children). */
+export const TABLES = [...SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]!);
+
+const pgTypes = (sql: string): string => sql.replace(/\bINTEGER\b/g, "BIGINT").replace(/\bBLOB\b/g, "BYTEA");
+
+export interface DbOptions {
+  dataDir: string;
+  /** postgres://... ; empty for SQLite in dataDir. */
+  url?: string;
+  /** Postgres schema to work in (created if missing); default the server's search path. */
+  schema?: string;
 }
 
-export function tx<T>(db: DatabaseSync, fn: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const r = fn();
-    db.exec("COMMIT");
-    return r;
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
+export function openDb(o: DbOptions | string): Db {
+  const opts = typeof o === "string" ? { dataDir: o } : o;
+  return opts.url ? new PgDb(opts.url, opts.schema) : new SqliteDb(opts.dataDir);
+}
+
+class SqliteDb implements Db {
+  readonly dialect = "sqlite";
+  readonly ready = Promise.resolve();
+  private readonly db: DatabaseSync;
+  /** Set while a transaction runs; statements from outside it wait. */
+  private held: Promise<void> | null = null;
+  private readonly inTx = new AsyncLocalStorage<true>();
+
+  constructor(dataDir: string) {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const db = (this.db = new DatabaseSync(path.join(dataDir, "companion.db")));
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    db.exec(SCHEMA);
+    for (const [t, col, def] of ADDED) {
+      const cols = db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[];
+      if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${col} ${def}`);
+    }
+  }
+
+  private async turn(): Promise<void> {
+    if (this.inTx.getStore()) return;
+    while (this.held) await this.held;
+  }
+
+  prepare(sql: string): Stmt {
+    const s = this.db.prepare(sql);
+    return {
+      get: async (...p) => (await this.turn(), s.get(...p)),
+      all: async (...p) => (await this.turn(), s.all(...p)),
+      run: async (...p) => (await this.turn(), { changes: Number(s.run(...p).changes) }),
+    };
+  }
+
+  async exec(sql: string): Promise<void> {
+    await this.turn();
+    this.db.exec(sql);
+  }
+
+  async tx<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.inTx.getStore()) return fn();
+    while (this.held) await this.held;
+    let release!: () => void;
+    this.held = new Promise((r) => (release = r));
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const r = await this.inTx.run(true, fn);
+        this.db.exec("COMMIT");
+        return r;
+      } catch (e) {
+        this.db.exec("ROLLBACK");
+        throw e;
+      }
+    } finally {
+      this.held = null;
+      release();
+    }
+  }
+
+  async close(): Promise<void> {
+    while (this.held) await this.held;
+    this.db.close();
+  }
+
+  /** The raw handle, for tools that read a SQLite file. */
+  get raw(): DatabaseSync {
+    return this.db;
+  }
+}
+
+/** `?` placeholders to `$1, $2, ...`, leaving quoted text alone. */
+export function pgPlaceholders(sql: string): string {
+  let n = 0;
+  return sql.replace(/'(?:[^']|'')*'|\?/g, (m) => (m === "?" ? `$${++n}` : m));
+}
+
+/** Any fixed key: every transaction takes it, so they run one at a time as on SQLite. */
+const TX_LOCK = 0x72636f6d;
+
+// Counts, sums and BIGINT columns come back as numbers, as from SQLite.
+const toNumber = (v: string): number => Number(v);
+const pgTypeParsers = {
+  getTypeParser: ((oid: number, format?: "text" | "binary") =>
+    oid === pg.types.builtins.INT8 || oid === pg.types.builtins.NUMERIC ? toNumber : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
+};
+
+class PgDb implements Db {
+  readonly dialect = "postgres";
+  readonly ready: Promise<void>;
+  readonly pool: pg.Pool;
+  private readonly client = new AsyncLocalStorage<pg.PoolClient>();
+
+  constructor(url: string, schema?: string) {
+    if (schema && !/^[a-z_][a-z0-9_]*$/.test(schema)) throw new Error(`bad schema name ${schema}`);
+    this.pool = new pg.Pool({
+      connectionString: url,
+      max: 10,
+      types: pgTypeParsers,
+      ...(schema ? { options: `-c search_path=${schema}` } : {}),
+    });
+    // An idle connection that drops (server restart) must not take the process down.
+    this.pool.on("error", (e) => console.error(`[error] postgres: ${e.message}`));
+    this.ready = this.init(schema);
+    this.ready.catch(() => {});
+  }
+
+  private async init(schema?: string): Promise<void> {
+    const c = await this.pool.connect();
+    try {
+      // Two servers starting on one empty database must not race on CREATE TABLE.
+      await c.query("SELECT pg_advisory_lock($1)", [TX_LOCK + 1]);
+      try {
+        if (schema) await c.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+        await c.query(pgTypes(SCHEMA));
+        for (const [t, col, def] of ADDED) await c.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS ${col} ${pgTypes(def)}`);
+      } finally {
+        await c.query("SELECT pg_advisory_unlock($1)", [TX_LOCK + 1]);
+      }
+    } finally {
+      c.release();
+    }
+  }
+
+  private async q(sql: string, p: Param[]): Promise<pg.QueryResult> {
+    const c = this.client.getStore();
+    if (c) return c.query(sql, p);
+    await this.ready;
+    return this.pool.query(sql, p);
+  }
+
+  prepare(sql: string): Stmt {
+    const text = pgPlaceholders(sql);
+    return {
+      get: async (...p) => (await this.q(text, p)).rows[0],
+      all: async (...p) => (await this.q(text, p)).rows,
+      run: async (...p) => ({ changes: (await this.q(text, p)).rowCount ?? 0 }),
+    };
+  }
+
+  async exec(sql: string): Promise<void> {
+    await this.q(sql, []);
+  }
+
+  async tx<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.client.getStore()) return fn();
+    await this.ready;
+    const c = await this.pool.connect();
+    try {
+      await c.query("BEGIN");
+      try {
+        await c.query("SELECT pg_advisory_xact_lock($1)", [TX_LOCK]);
+        const r = await this.client.run(c, fn);
+        await c.query("COMMIT");
+        return r;
+      } catch (e) {
+        await c.query("ROLLBACK").catch(() => {});
+        throw e;
+      }
+    } finally {
+      c.release();
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.ready.catch(() => {});
+    await this.pool.end();
   }
 }

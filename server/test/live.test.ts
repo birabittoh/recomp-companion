@@ -50,7 +50,7 @@ test("presence, request/response round trip, and fast polling while watched", as
   assert.equal(g.presence.playing, false);
   assert.equal((await t.call("POST", "/api/v1/games/example/requests", { cookie, body: { type: "location" } })).status, 409);
   assert.equal((await t.call("POST", "/api/v1/games/example/requests", { cookie, body: { type: "Bad Type" } })).status, 400);
-  t.close();
+  await t.close();
 });
 
 test("screenshot variant is stored and listed", async () => {
@@ -60,7 +60,7 @@ test("screenshot variant is stored and listed", async () => {
   await t.call("POST", "/api/v1/device/screenshot", { body: shotBody(token, { variant: "no_ui" }, jpeg(64, 36)) });
   const s = (await t.call("GET", "/api/v1/games/example/screenshots", { cookie })).json.screenshots[0];
   assert.equal(s.variant, "no_ui");
-  t.close();
+  await t.close();
 });
 
 test("actors are validated, capped, stored and replaced by the next sample", async () => {

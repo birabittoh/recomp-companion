@@ -19,8 +19,8 @@ export function parseSettings(c: Ctx, raw: string | undefined): { spoilers: bool
   return { spoilers: s.spoilers === true, share_stats: typeof s.share_stats === "boolean" ? s.share_stats : c.cfg.aggDefaultShare };
 }
 
-export function settingsFor(c: Ctx, userId: string): { spoilers: boolean; share_stats: boolean } {
-  const r = c.db.prepare("SELECT settings FROM users WHERE id = ?").get(userId) as { settings: string } | undefined;
+export async function settingsFor(c: Ctx, userId: string): Promise<{ spoilers: boolean; share_stats: boolean }> {
+  const r = await c.db.prepare("SELECT settings FROM users WHERE id = ?").get(userId) as { settings: string } | undefined;
   return parseSettings(c, r?.settings);
 }
 
@@ -39,7 +39,7 @@ function quantile(sorted: number[], q: number): number {
 async function compute(c: Ctx, gameId: string): Promise<Aggregate> {
   const t = nowS(c);
   const users = (
-    c.db
+    await c.db
       .prepare("SELECT DISTINCT d.user_id AS id, u.settings FROM devices d JOIN users u ON u.id = d.user_id WHERE d.game_id = ? AND d.token_hash IS NOT NULL AND d.last_seen > ? LIMIT ?")
       .all(gameId, t - ACTIVE_WINDOW_S, MAX_PLAYERS) as { id: string; settings: string }[]
   ).filter((u) => parseSettings(c, u.settings).share_stats);
@@ -49,7 +49,7 @@ async function compute(c: Ctx, gameId: string): Promise<Aggregate> {
   const vals: Record<string, number[]> = {};
   let i = 0;
   for (const u of users) {
-    const s = mergedState(c, u.id, gameId);
+    const s = await mergedState(c, u.id, gameId);
     for (const [id, m] of Object.entries(s.milestones)) if (m.done) ms[id] = (ms[id] ?? 0) + 1;
     for (const [id, a] of Object.entries(s.achievements)) if (a.unlocked) ach[id] = (ach[id] ?? 0) + 1;
     for (const [id, v] of Object.entries(s.stats)) (vals[id] ??= []).push(v.v);
@@ -76,14 +76,14 @@ async function compute(c: Ctx, gameId: string): Promise<Aggregate> {
 
 /** Cached per game; recomputed lazily (only when someone asks) at most once per TTL. */
 export async function aggregateFor(c: Ctx, gameId: string): Promise<Aggregate> {
-  const row = c.db.prepare("SELECT data, computed_at FROM aggregates WHERE game_id = ?").get(gameId) as { data: string; computed_at: number } | undefined;
+  const row = await c.db.prepare("SELECT data, computed_at FROM aggregates WHERE game_id = ?").get(gameId) as { data: string; computed_at: number } | undefined;
   if (row && nowS(c) - row.computed_at < c.cfg.aggTtlS) return JSON.parse(row.data) as Aggregate;
   const key = `${gameId}`;
   let p = inflight.get(key);
   if (!p) {
     p = compute(c, gameId)
-      .then((a) => {
-        c.db.prepare("INSERT INTO aggregates (game_id, data, computed_at) VALUES (?, ?, ?) ON CONFLICT(game_id) DO UPDATE SET data = excluded.data, computed_at = excluded.computed_at").run(gameId, JSON.stringify(a), a.computed_at);
+      .then(async (a) => {
+        await c.db.prepare("INSERT INTO aggregates (game_id, data, computed_at) VALUES (?, ?, ?) ON CONFLICT(game_id) DO UPDATE SET data = excluded.data, computed_at = excluded.computed_at").run(gameId, JSON.stringify(a), a.computed_at);
         return a;
       })
       .finally(() => inflight.delete(key));

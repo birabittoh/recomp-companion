@@ -63,7 +63,7 @@ test("variant hides restricted entries and keeps totals honest", async () => {
   assert.equal(g.summary.milestones_done, 2);
   assert.deepEqual(g.pack.maps.map((m: any) => m.image), ["b.webp", "a.webp"]);
   assert.equal(g.catalogue.milestones[0].markers.length, 2);
-  t.close();
+  await t.close();
 });
 
 test("ids of a restricted entry are accepted whatever the variant", async () => {
@@ -71,7 +71,7 @@ test("ids of a restricted entry are accepted whatever the variant", async () => 
   const r = await sync({ session: { playing: true, variant: "a" }, milestones: { only_b: { done: true } } });
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.ignored, { milestones: 0, stats: 0, achievements: 0 });
-  t.close();
+  await t.close();
 });
 
 test("pack validation: variants and per variant maps", () => {

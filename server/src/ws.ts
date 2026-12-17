@@ -36,7 +36,7 @@ export function attachLive(server: Server, c: Ctx, pingMs = PING_MS): { close: (
       const name = cookieName(c, SESSION_COOKIE);
       const raw = cookies[name];
       sid = raw ? (await parseSigned(`${name}=${raw}`, c.secret, name))[name] : undefined;
-      u = userBySid(c, sid);
+      u = await userBySid(c, sid);
     } catch {
       sid = false;
     }
@@ -45,7 +45,7 @@ export function attachLive(server: Server, c: Ctx, pingMs = PING_MS): { close: (
       return reject(sock, bad ? "429 Too Many Requests" : "401 Unauthorized");
     }
     const gid = m[1];
-    const known = c.db
+    const known = await c.db
       .prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL UNION SELECT 1 FROM game_state WHERE user_id = ? AND game_id = ?")
       .get(u.id, gid, u.id, gid);
     if (!known) return reject(sock, "404 Not Found");
@@ -81,8 +81,9 @@ export function attachLive(server: Server, c: Ctx, pingMs = PING_MS): { close: (
         set.delete(send);
         if (!set.size) c.live.delete(key);
       });
-      const loc = mergedState(c, u.id, gid).location;
-      send(loc ? locationMsg(loc) : JSON.stringify({ type: "location", location: null }));
+      void mergedState(c, u.id, gid)
+        .then(({ location: loc }) => send(loc ? locationMsg(loc) : JSON.stringify({ type: "location", location: null })))
+        .catch(() => ws.terminate());
     });
   };
 

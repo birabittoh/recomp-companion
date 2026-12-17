@@ -24,10 +24,10 @@ async function dropBlob(c: Ctx, key: string): Promise<void> {
 const wantedEntries = (c: Ctx, entries: AlbumEntry[]): AlbumEntry[] => entries.slice(0, c.cfg.albumMaxImages);
 
 /** Keys of the first entries of the album that have no stored picture. */
-export function albumMissing(c: Ctx, userId: string, gameId: string, entries: AlbumEntry[] | undefined): string[] {
+export async function albumMissing(c: Ctx, userId: string, gameId: string, entries: AlbumEntry[] | undefined): Promise<string[]> {
   if (!entries?.length) return [];
   const have = new Set(
-    (c.db.prepare("SELECT key FROM album_images WHERE user_id = ? AND game_id = ?").all(userId, gameId) as { key: string }[]).map((r) => r.key),
+    (await c.db.prepare("SELECT key FROM album_images WHERE user_id = ? AND game_id = ?").all(userId, gameId) as { key: string }[]).map((r) => r.key),
   );
   return wantedEntries(c, entries).filter((e) => !have.has(e.key)).map((e) => e.key);
 }
@@ -58,12 +58,12 @@ export async function storeAlbumImage(c: Ctx, d: DeviceRow, b: Record<string, un
     await dropBlob(c, blobKey);
     throw new HttpError(503, "storage_unavailable");
   }
-  const wanted = new Set(wantedEntries(c, mergedState(c, d.user_id, d.game_id).album?.entries ?? []).map((e) => e.key));
+  const wanted = new Set(wantedEntries(c, (await mergedState(c, d.user_id, d.game_id)).album?.entries ?? []).map((e) => e.key));
   wanted.add(key);
   const gone: ImageRow[] = [];
   try {
-    tx(c.db, () => {
-      const rows = c.db.prepare("SELECT id, key, blob_key, seq FROM album_images WHERE user_id = ? AND game_id = ? ORDER BY seq ASC").all(d.user_id, d.game_id) as unknown as ImageRow[];
+    await tx(c.db, async () => {
+      const rows = await c.db.prepare("SELECT id, key, blob_key, seq FROM album_images WHERE user_id = ? AND game_id = ? ORDER BY seq ASC").all(d.user_id, d.game_id) as unknown as ImageRow[];
       const same = rows.filter((r) => r.key === key);
       const others = rows.filter((r) => r.key !== key);
       gone.push(...same);
@@ -73,9 +73,9 @@ export async function storeAlbumImage(c: Ctx, d: DeviceRow, b: Record<string, un
         const order = [...others.filter((r) => !wanted.has(r.key)), ...others.filter((r) => wanted.has(r.key))];
         gone.push(...order.slice(0, over));
       }
-      for (const r of gone) c.db.prepare("DELETE FROM album_images WHERE id = ?").run(r.id);
-      const seq = (c.db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM album_images").get() as { s: number }).s;
-      c.db
+      for (const r of gone) await c.db.prepare("DELETE FROM album_images WHERE id = ?").run(r.id);
+      const seq = (await c.db.prepare("SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM album_images").get() as { s: number }).s;
+      await c.db
         .prepare("INSERT INTO album_images (id, user_id, game_id, key, mime, width, height, bytes, blob_key, created_at, seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(id, d.user_id, d.game_id, key, mime, info.width, info.height, buf.length, blobKey, nowS(c), seq);
     });
@@ -91,21 +91,21 @@ export const albumImageUrl = (gameId: string, key: string, version: string): str
   `/api/v1/games/${gameId}/album/${encodeURIComponent(key)}/raw?v=${version}`;
 
 /** The album for the PWA: every entry gains `image` when its picture is stored. */
-export function withAlbumImages(c: Ctx, userId: string, gameId: string, state: PublicState): PublicState {
+export async function withAlbumImages(c: Ctx, userId: string, gameId: string, state: PublicState): Promise<PublicState> {
   if (!state.album) return state;
-  const rows = c.db.prepare("SELECT id, key FROM album_images WHERE user_id = ? AND game_id = ?").all(userId, gameId) as { id: string; key: string }[];
+  const rows = await c.db.prepare("SELECT id, key FROM album_images WHERE user_id = ? AND game_id = ?").all(userId, gameId) as { id: string; key: string }[];
   const ver = new Map(rows.map((r) => [r.key, r.id]));
   return { ...state, album: state.album.map((e) => (ver.has(e.key) ? { ...e, image: albumImageUrl(gameId, e.key, ver.get(e.key)!) } : e)) };
 }
 
-export function albumBlobKeys(c: Ctx, userId: string): string[] {
-  return (c.db.prepare("SELECT blob_key FROM album_images WHERE user_id = ?").all(userId) as { blob_key: string }[]).map((r) => r.blob_key);
+export async function albumBlobKeys(c: Ctx, userId: string): Promise<string[]> {
+  return (await c.db.prepare("SELECT blob_key FROM album_images WHERE user_id = ?").all(userId) as { blob_key: string }[]).map((r) => r.blob_key);
 }
 
 /** Removes album blobs without a row and rows without a blob. */
 export async function sweepAlbumOrphans(c: Ctx): Promise<{ blobs: number; rows: number }> {
   const keys = new Set(await c.blobs.list("album/"));
-  const rows = c.db.prepare("SELECT id, blob_key FROM album_images").all() as { id: string; blob_key: string }[];
+  const rows = await c.db.prepare("SELECT id, blob_key FROM album_images").all() as { id: string; blob_key: string }[];
   const known = new Set(rows.map((r) => r.blob_key));
   let blobs = 0;
   let missing = 0;
@@ -116,7 +116,7 @@ export async function sweepAlbumOrphans(c: Ctx): Promise<{ blobs: number; rows: 
     }
   for (const r of rows)
     if (!keys.has(r.blob_key)) {
-      c.db.prepare("DELETE FROM album_images WHERE id = ?").run(r.id);
+      await c.db.prepare("DELETE FROM album_images WHERE id = ?").run(r.id);
       missing++;
     }
   return { blobs, rows: missing };

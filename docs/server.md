@@ -1,7 +1,7 @@
 # Server
 
 Node >= 22.13 (24 recommended), TypeScript, [Hono](https://hono.dev) on
-`@hono/node-server`, built-in `node:sqlite`. No native dependencies. One
+`@hono/node-server`, built-in `node:sqlite` or Postgres (`pg`). No native dependencies. One
 process serves the API, the PWA build and the game packs.
 
 ```bash
@@ -33,7 +33,9 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | --- | --- | --- |
 | `RCOMP_PUBLIC_URL` | `http://localhost:<port>` | Base URL phones use. Drives pair URLs, the OAuth redirect and the `Secure` cookie flag (https). |
 | `RCOMP_PORT` / `RCOMP_HOST` | `8787` / `0.0.0.0` | Listen address. |
-| `RCOMP_DATA_DIR` | `./data` | SQLite file (`companion.db`), `session_secret`, fs blobs (`blobs/`). |
+| `RCOMP_DATA_DIR` | `./data` | SQLite file (`companion.db`, when no database URL is set), `session_secret`, fs blobs (`blobs/`). |
+| `RCOMP_DATABASE_URL` | empty | `postgres://user:password@host:5432/db`: keep the data in Postgres instead of SQLite. The schema is created on start. |
+| `RCOMP_DATABASE_SCHEMA` | empty | Postgres schema to use (created if missing); empty for the server's search path. |
 | `RCOMP_PACKS_DIR` | `../packs` | Folder of `<game_id>/pack.json`. Reloaded on `SIGHUP`. Invalid packs are logged and skipped. |
 | `RCOMP_PWA_DIR` | empty | PWA build served at `/` with SPA fallback (not for `/api`, `/auth`, `/packs`). |
 | `RCOMP_DISCORD_CLIENT_ID` / `_SECRET` | empty | Enable Discord login. |
@@ -339,12 +341,27 @@ add up across replicas. The proxy should still:
 
 ## Backups
 
-All relational state is one SQLite file, `<data dir>/companion.db` (WAL mode).
-Back it up with `sqlite3 companion.db ".backup backup.db"` (safe while running)
-or copy the file with its `-wal`/`-shm` siblings while stopped. With the fs
+All relational state is one SQLite file, `<data dir>/companion.db` (WAL mode),
+or the Postgres database of `RCOMP_DATABASE_URL`. Back SQLite up with
+`sqlite3 companion.db ".backup backup.db"` (safe while running) or copy the file
+with its `-wal`/`-shm` siblings while stopped; Postgres with `pg_dump`. With the fs
 driver also copy `blobs/`; with S3 the bucket is the backup. Keep
 `session_secret` (or set `RCOMP_SESSION_SECRET`) if you want logins to survive
 a restore.
+
+### Moving from SQLite to Postgres
+
+Stop the server, then copy the file into an empty Postgres database (one
+transaction, row counts compared after) and start it again with
+`RCOMP_DATABASE_URL` set:
+
+```bash
+RCOMP_DATABASE_URL=postgres://... node dist/src/migrate.js <data dir>/companion.db
+```
+
+Create the database with `--locale=C` (`POSTGRES_INITDB_ARGS`) so text sorts as in
+SQLite. Transactions take one advisory lock, so they run one at a time as they
+did on SQLite.
 
 ## Translations
 
