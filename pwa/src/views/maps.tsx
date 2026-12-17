@@ -763,7 +763,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   const storyIdx = Math.min(Math.max(storyPick !== null ? (stopAt(stops, storyPick) ?? 0) : (nowIdx ?? 0), 0), Math.max(storyMax, 0));
   // With the slider in, a save still puts the map at its own point of the game.
   const storyValue = tl && stops.length && storyOn ? (storyIdx === nowIdx && nowValue !== undefined ? nowValue : stops[storyIdx].value) : nowValue;
-  const storyAway = storyOn && storyIdx !== nowIdx;
+  // A map with no stops never moves: the save's own state is all there is to show.
+  const storyAway = storyOn && stops.length > 0 && storyIdx !== nowIdx;
   const storyAt = useMemo<StoryAt | undefined>(
     () => (tl && storyValue !== undefined ? { value: storyValue, read: tl.read, away: storyAway } : undefined),
     [tl, storyValue, storyAway],

@@ -68,6 +68,19 @@ describe("map timeline", () => {
     expect(screen.queryByRole("button", { name: "Timeline" })).toBeNull();
   });
 
+  it("keeps the save's flags on a map where nothing changes, with the slider in", async () => {
+    show(3);
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    await screen.findByText("One");
+    cleanup();
+    const chest: Marker = { x: 50, y: 50, kind: "chest", title: "Chest", flag: 2 };
+    const d = data(3, [chest]);
+    d.state.flags = { first: 0, bits: btoa(String.fromCharCode(4)) };
+    render(<MapsTab data={d} gameId="g" params={new URLSearchParams("map=town")} spoilers online />);
+    const b = await screen.findByRole("button", { name: "Chest" });
+    expect(b.classList.contains("opened")).toBe(true);
+  });
+
   it("starts at the beginning without a save", () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
