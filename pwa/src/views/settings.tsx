@@ -6,6 +6,7 @@ import { LANGS, LANG_NAMES, currentLang, isLang, setLang, t } from "../i18n";
 import type { Device, GameSummary, User } from "../types";
 import { guestVariant, setGuestVariant } from "../guest";
 import { Avatar, ErrorBanner, Spinner, TopBar } from "../ui";
+import { CloudSavesSection } from "./cloudsaves";
 
 export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onLoggedOut: () => void; onSetting: (p: { spoilers?: boolean; share_stats?: boolean }) => void }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -100,6 +101,8 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
         </div>
       )}
       <div class="row" style={{ marginTop: "12px" }}><a class="btn" href="/pair">{t("Pair another device")}</a></div>
+
+      <CloudSavesSection onLoggedOut={onLoggedOut} />
 
       <h2 class="section-title">{t("Danger zone")}</h2>
       <div class="card">

@@ -116,6 +116,30 @@ CREATE TABLE IF NOT EXISTS days (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, game_id, date)
 );
+CREATE TABLE IF NOT EXISTS saves (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  rev INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  saved_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  device_id TEXT NOT NULL DEFAULT '',
+  device_name TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  parent INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, game_id, rev)
+);
+CREATE TABLE IF NOT EXISTS save_heads (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  rev INTEGER NOT NULL,
+  holder TEXT NOT NULL DEFAULT '',
+  holder_name TEXT NOT NULL DEFAULT '',
+  held_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, game_id)
+);
 CREATE INDEX IF NOT EXISTS requests_user ON requests(user_id, game_id, status);
 CREATE INDEX IF NOT EXISTS shots_user ON screenshots(user_id, game_id, kind, seq);
 `;

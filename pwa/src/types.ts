@@ -620,6 +620,26 @@ export interface Device {
   last_seen?: number | null;
 }
 
+/** One kept revision of a cloud save. kind: save (moved the head on), forced (a newer save of the
+ *  device's own put over it), backup (kept apart, never the head), restore (an older one made head). */
+export interface CloudSave {
+  rev: number;
+  hash: string;
+  size: number;
+  saved_at: number;
+  created_at: number;
+  device_name: string;
+  kind: "save" | "forced" | "backup" | "restore";
+  parent: number;
+}
+export interface CloudSaves {
+  game_id: string;
+  game_title: string;
+  head: number;
+  holder: { device_name: string; held_at: number } | null;
+  saves: CloudSave[];
+}
+
 export interface Shot {
   id: string;
   kind: "auto" | "manual";

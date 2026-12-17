@@ -69,6 +69,9 @@ int rc_mkdir_p(const char* path);
 int rc_file_write_atomic(const char* path, const void* data, size_t len);
 int rc_file_read(const char* path, uint8_t** data, size_t* len); /* free(*data) */
 int rc_file_remove(const char* path);
+/* An exclusive lock on a file another process cannot take while it is held: a handle, or -1. */
+intptr_t rc_file_lock(const char* path);
+void rc_file_unlock(intptr_t lock);
 /* Calls cb for each regular file name (not path) in dir. */
 int rc_dir_foreach(const char* dir, void (*cb)(void* user, const char* name), void* user);
 

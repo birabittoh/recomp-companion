@@ -1,7 +1,7 @@
 import { withBase } from "./base";
 import type { PackStrings } from "./packstrings";
 import type {
-  Aggregate, AppConfig, Day, Device, GameData, GameSummary, PairInfo, Quota, Shot, Timeline, User,
+  Aggregate, AppConfig, CloudSaves, Day, Device, GameData, GameSummary, PairInfo, Quota, Shot, Timeline, User,
 } from "./types";
 
 export class ApiError extends Error {
@@ -71,6 +71,8 @@ export const api = {
   },
   deleteScreenshot: (id: string) => call<unknown>("DELETE", `/api/v1/screenshots/${enc(id)}`),
   devices: async () => list<Device>(await call("GET", "/api/v1/devices"), "devices"),
+  saves: async () => list<CloudSaves>(await call("GET", "/api/v1/saves"), "games"),
+  restoreSave: (game: string, rev: number) => call<{ rev: number }>("POST", `/api/v1/saves/${enc(game)}/${rev}/restore`),
   unpair: (id: string) => call<unknown>("DELETE", `/api/v1/devices/${enc(id)}`),
   pairInfo: (code: string) => call<PairInfo>("GET", `/api/v1/pair/${enc(code)}`),
   claim: (code: string) => call<unknown>("POST", "/api/v1/pair/claim", { pair_code: code }),

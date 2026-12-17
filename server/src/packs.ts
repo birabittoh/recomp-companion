@@ -103,6 +103,8 @@ export interface Pack {
   goals_recent?: boolean;
   /** True: goals the server finds done (read from blobs) ask the playing device for a screenshot. */
   event_shots?: boolean;
+  /** Cloud saves (spec 4.6): devices keep the save file on the server. `max_bytes` defaults to 1 MiB. */
+  cloud_save?: boolean | { max_bytes?: number };
   /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
   catalogue_version: string;
 }
@@ -287,6 +289,11 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
   if (raw.community !== undefined && typeof raw.community !== "boolean") errors.push("community must be a boolean");
   if (raw.goals_recent !== undefined && typeof raw.goals_recent !== "boolean") errors.push("goals_recent must be a boolean");
   if (raw.event_shots !== undefined && typeof raw.event_shots !== "boolean") errors.push("event_shots must be a boolean");
+  if (raw.cloud_save !== undefined && typeof raw.cloud_save !== "boolean") {
+    const cs = raw.cloud_save as Record<string, unknown> | null;
+    const mb = cs && typeof cs === "object" && !Array.isArray(cs) ? cs.max_bytes : null;
+    if (mb !== undefined && (typeof mb !== "number" || !Number.isInteger(mb) || mb < 1 || mb > 4 * 1024 * 1024)) errors.push("cloud_save must be a boolean or {max_bytes} up to 4 MiB");
+  }
   if (raw.play_time_stat !== undefined && (typeof raw.play_time_stat !== "string" || !ID_RE.test(raw.play_time_stat))) errors.push("bad play_time_stat");
   let tables: Record<string, unknown> = {};
   if (raw.labels !== undefined) {

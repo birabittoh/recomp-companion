@@ -1,0 +1,102 @@
+import { useEffect, useState } from "preact/hooks";
+import { ApiError, api } from "../api";
+import { formatDate } from "../format";
+import { t } from "../i18n";
+import type { CloudSave, CloudSaves } from "../types";
+import { Spinner } from "../ui";
+
+const kind = (k: CloudSave["kind"]): string =>
+  k === "forced" ? t("Saved over a newer save") : k === "backup" ? t("Kept as a backup") : k === "restore" ? t("Restored") : t("Saved");
+
+/**
+ * The cloud saves the account has (spec 4.6): per game the save devices start from, and the
+ * revisions kept before it, each one downloadable as a save file or made the current one again.
+ */
+export function CloudSavesSection({ onLoggedOut }: { onLoggedOut: () => void }) {
+  const [games, setGames] = useState<CloudSaves[] | null>(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+
+  const load = () =>
+    api.saves().then(setGames, (e) => {
+      if (e instanceof ApiError && e.unauthorized) onLoggedOut();
+      setGames([]);
+      setError(t("Could not load your cloud saves."));
+    });
+  useEffect(() => void load(), []);
+
+  if (games === null) return <Spinner />;
+  if (!games.length && !error) return null;
+
+  const restore = async (g: CloudSaves, s: CloudSave) => {
+    try {
+      await api.restoreSave(g.game_id, s.rev);
+      setConfirm(null);
+      await load();
+    } catch {
+      setError(t("Could not restore that save."));
+    }
+  };
+
+  return (
+    <>
+      <h2 class="section-title" id="saves">{t("Cloud saves")}</h2>
+      {error && <div class="card empty">{error}</div>}
+      {games.map((g) => {
+        const head = g.saves.find((s) => s.rev === g.head);
+        const older = g.saves.filter((s) => s.rev !== g.head);
+        return (
+          <div class="card" key={g.game_id}>
+            {games.length > 1 && <b>{g.game_title}</b>}
+            {head ? (
+              <div class="row" style={{ flexWrap: "nowrap" }}>
+                <div class="grow">
+                  <div>{t("Current save from {device}, {when}", { device: head.device_name || t("this app"), when: formatDate(head.saved_at) })}</div>
+                  <div class="muted small">
+                    {g.holder ? t("Playing on {device}", { device: g.holder.device_name }) : t("Every device loads it when the game starts.")}
+                  </div>
+                </div>
+                <a class="btn sm" data-native download href={`/api/v1/saves/${encodeURIComponent(g.game_id)}/${head.rev}`}>{t("Download")}</a>
+              </div>
+            ) : (
+              <div class="muted">{t("No save yet.")}</div>
+            )}
+            {older.length > 0 && (
+              <button class="btn sm" style={{ marginTop: "8px" }} onClick={() => setOpen(open === g.game_id ? null : g.game_id)}>
+                {open === g.game_id ? t("Hide older saves") : t("Older saves ({n})", { n: older.length })}
+              </button>
+            )}
+            {open === g.game_id && (
+              <div class="list" style={{ marginTop: "8px" }}>
+                {older.map((s) => {
+                  const key = `${g.game_id}:${s.rev}`;
+                  return (
+                    <div class="item" key={key}>
+                      <div class="body">
+                        <div class="title">{formatDate(s.saved_at)} · {s.device_name || t("this app")}</div>
+                        <div class="muted small">{kind(s.kind)}</div>
+                      </div>
+                      {confirm === key ? (
+                        <div class="row">
+                          <button class="btn sm solid" onClick={() => restore(g, s)}>{t("Use this save")}</button>
+                          <button class="btn sm" onClick={() => setConfirm(null)}>{t("Cancel")}</button>
+                        </div>
+                      ) : (
+                        <div class="row">
+                          <a class="btn sm" data-native download href={`/api/v1/saves/${encodeURIComponent(g.game_id)}/${s.rev}`}>{t("Download")}</a>
+                          <button class="btn sm" aria-label={t("Restore")} onClick={() => setConfirm(key)}>{t("Restore")}</button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                <div class="muted small">{t("A restored save becomes the current one: each game loads it at the title screen.")}</div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}

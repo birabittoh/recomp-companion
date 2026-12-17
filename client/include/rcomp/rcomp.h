@@ -15,8 +15,8 @@ extern "C" {
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant.
-   7: screenshot UI layer. 8: inventory. 9: album. 10: blobs. */
-#define RCOMP_ABI_MINOR 10
+   7: screenshot UI layer. 8: inventory. 9: album. 10: blobs. 11: cloud save. */
+#define RCOMP_ABI_MINOR 11
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -205,6 +205,45 @@ RCOMP_API int rcomp_submit_album_image_rgba(const char* key, const uint8_t* rgba
    drops it); a blob never set is left as the server has it. */
 RCOMP_API int rcomp_set_blob(const char* name, const void* data, size_t len);
 RCOMP_API int rcomp_clear_blob(const char* name);
+/* Cloud save (ABI minor 11, spec 4.6): the server keeps the account's save file
+   for the game (a pack with `cloud_save`), so another device starts from it.
+   The host reports its save file whole: once it is loaded (len 0: there is
+   none) and each time the game writes it, with the time it was written (Unix
+   seconds, 0 now). Nothing happens before the first call, which also takes a
+   lock on data_dir: a second process using the same data_dir stays out
+   (RCOMP_SAVE_LOCKED). The worker compares the file with the server's:
+   * the server's is newer and the file did not change since they were equal:
+     the server's is downloaded (RCOMP_SAVE_NEWER) for the host to install with
+     rcomp_save_take, then report with rcomp_save_set_local;
+   * the file changed and the server's did not: it is uploaded;
+   * both changed: the one written last wins if the file is this device's own
+     (written while it played the save); the other is kept on
+     the server as a backup.
+   rcomp_save_claim says the game loaded the save into play: the device becomes
+   the one playing it, if it has the server's save. Another device that was
+   playing it then shows RCOMP_SAVE_ELSEWHERE, and what it saves is kept as a
+   backup, never over the save in play. Never blocks, no I/O. */
+#define RCOMP_SAVE_OFF 0         /* not set up, or not paired */
+#define RCOMP_SAVE_CHECKING 1    /* asking the server */
+#define RCOMP_SAVE_SYNCED 2      /* the server has this save */
+#define RCOMP_SAVE_UPLOADING 3   /* this save waits to go up (offline, or under way) */
+#define RCOMP_SAVE_NEWER 4       /* a newer save is ready: rcomp_save_take */
+#define RCOMP_SAVE_ELSEWHERE 5   /* another device plays the save now */
+#define RCOMP_SAVE_LOCKED 6      /* another process uses this data_dir */
+#define RCOMP_SAVE_UNAVAILABLE 7 /* the server keeps no saves for this game */
+typedef struct rcomp_save_status {
+  int state;
+  int64_t rev;            /* the server revision the file is (or, NEWER, the one ready) */
+  int64_t saved_at;       /* when the server's save was written, Unix seconds; 0 unknown */
+  char device_name[128];  /* who wrote it (SYNCED, NEWER) or plays it (ELSEWHERE) */
+} rcomp_save_status;
+RCOMP_API int rcomp_save_set_local(const void* data, size_t len, int64_t saved_at);
+RCOMP_API int rcomp_save_claim(void);
+/* 1 and the bytes when a newer save is ready, 0 when none; RCOMP_ERR_LIMIT
+   with *len set when cap is too small. A save taken is not offered again. */
+RCOMP_API int rcomp_save_take(void* buf, size_t cap, size_t* len);
+RCOMP_API int rcomp_save_get_status(rcomp_save_status* out);
+
 RCOMP_API int rcomp_set_session_label(const char* label);
 /* Which release of the game this is ("pc", "console"): [a-z0-9_-], at most 16
    chars, NULL or "" clears it. The pack's catalogue entries that carry

@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { SAVE_KEEP, saveHash } from "../src/cloudsave.js";
+import { mk } from "./helpers.js";
+
+test("saveHash is the client's blob_hash (core.c), on a whole save too", () => {
+  assert.equal(saveHash(new Uint8Array([])), "14650fb0739d0383");
+  assert.equal(saveHash(new Uint8Array([0x61])), "44bd8ad473cd9907");
+  // The C client's value for these 64 KiB (an LCG, seed 1).
+  const b = new Uint8Array(65536);
+  let x = 1;
+  for (let i = 0; i < b.length; i++) {
+    x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+    b[i] = (x >>> 16) & 255;
+  }
+  assert.equal(saveHash(b), "fb0fc5680223d937");
+});
+
+test("cloud saves: head, holder, conflicts, backups, restore", async () => {
+  const t = mk();
+  try {
+    const pack = t.ctx.packs.get("auth")!;
+    const ck = await t.login();
+    const pc = (await t.pair(ck, "auth")).token;
+    const phone = (await t.pair(ck, "auth")).token;
+    const call = (tok: string, op: string, body: object = {}) => t.call("POST", `/api/v1/device/save/${op}`, { body: { device_token: tok, ...body } });
+    const data = (...x: number[]) => Buffer.from(x).toString("base64");
+
+    // Off until the pack turns it on.
+    assert.equal((await call(pc, "head")).status, 404);
+    pack.cloud_save = true;
+    assert.deepEqual((await call(pc, "head")).json, { ok: true, head: null, holder: null });
+
+    // The first save becomes the head, and its uploader the holder.
+    let r = await call(pc, "put", { base_rev: 0, data: data(1, 2, 3), saved_at: 100 });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.rev, 1);
+    assert.equal(r.json.holder.mine, true);
+    assert.equal(r.json.head.hash, saveHash(new Uint8Array([1, 2, 3])));
+    // The same bytes again are no new revision.
+    assert.equal((await call(pc, "put", { base_rev: 1, data: data(1, 2, 3) })).json.rev, 1);
+    // The phone is not the holder: its save does not move the head.
+    r = await call(phone, "put", { base_rev: 1, data: data(9), saved_at: 50 });
+    assert.equal(r.status, 409);
+    assert.equal(r.json.holder.mine, false);
+    // It claims, with the head it has: now the PC is not the holder.
+    r = await call(phone, "claim", { base_rev: 1 });
+    assert.equal(r.json.granted, true);
+    assert.equal((await call(pc, "head")).json.holder.mine, false);
+    assert.equal((await call(phone, "put", { base_rev: 1, data: data(4), saved_at: 200 })).json.rev, 2);
+    // The PC's stale save: refused as head, kept as a backup (once).
+    assert.equal((await call(pc, "put", { base_rev: 1, data: data(5), saved_at: 210 })).status, 409);
+    assert.equal((await call(pc, "put", { as: "backup", base_rev: 1, data: data(5), saved_at: 210 })).json.rev, 3);
+    assert.equal((await call(pc, "put", { as: "backup", base_rev: 1, data: data(5) })).json.rev, 3);
+    assert.equal((await call(pc, "head")).json.head.rev, 2);
+    // A claim from an old revision is not granted, unless the bytes are the head's.
+    assert.equal((await call(pc, "claim", { base_rev: 1 })).json.granted, false);
+    assert.equal((await call(pc, "claim", { base_rev: 1, hash: saveHash(new Uint8Array([4])) })).json.granted, true);
+    // force puts a newer save of the device's own over the head.
+    r = await call(phone, "put", { base_rev: 1, data: data(6), saved_at: 300, force: true });
+    assert.equal(r.json.rev, 4);
+    assert.equal(r.json.holder.mine, true);
+    const got = await call(pc, "get", { rev: 4 });
+    assert.equal(got.json.data, data(6));
+    assert.equal(got.json.saved_at, 300);
+
+    // The app lists them, downloads one and restores one as a new head no device holds.
+    const list = (await t.call("GET", "/api/v1/saves", { cookie: ck })).json.games[0];
+    assert.equal(list.head, 4);
+    assert.deepEqual(list.saves.map((s: { rev: number; kind: string }) => `${s.rev}${s.kind[0]}`), ["4f", "3b", "2s", "1s"]);
+    const dl = await t.call("GET", "/api/v1/saves/auth/2", { cookie: ck });
+    assert.deepEqual([...new Uint8Array(await dl.res.arrayBuffer())], [4]);
+    const origin = new URL(t.ctx.cfg.publicUrl).origin;
+    r = await t.call("POST", "/api/v1/saves/auth/2/restore", { cookie: ck, headers: { origin } });
+    assert.equal(r.json.rev, 5);
+    r = await call(phone, "head");
+    assert.equal(r.json.head.hash, saveHash(new Uint8Array([4])));
+    assert.equal(r.json.holder, null);
+    assert.equal((await t.call("GET", "/api/v1/saves/auth/2", { cookie: await t.login("bob") })).status, 404);
+
+    // Only the newest are kept, and never the head.
+    for (let i = 0; i < SAVE_KEEP + 5; i++) await call(pc, "put", { as: "backup", data: data(100 + i) });
+    const left = (await t.call("GET", "/api/v1/saves", { cookie: ck })).json.games[0].saves as { rev: number }[];
+    assert.equal(left.length, SAVE_KEEP + 1);
+    assert.ok(left.some((s) => s.rev === 5));
+  } finally {
+    t.close();
+  }
+});

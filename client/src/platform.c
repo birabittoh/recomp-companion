@@ -139,6 +139,19 @@ int rc_file_read(const char* path, uint8_t** data, size_t* len) {
   return 0;
 }
 
+/* Held open with no sharing until rc_file_unlock or the process ends. */
+intptr_t rc_file_lock(const char* path) {
+  wchar_t* w = widen(path);
+  HANDLE h;
+  if (!w) return -1;
+  h = CreateFileW(w, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+  free(w);
+  return h == INVALID_HANDLE_VALUE ? -1 : (intptr_t)h;
+}
+void rc_file_unlock(intptr_t lock) {
+  if (lock != -1) CloseHandle((HANDLE)lock);
+}
+
 int rc_file_remove(const char* path) {
   wchar_t* w = widen(path);
   if (!w) return -1;
@@ -170,6 +183,7 @@ int rc_dir_foreach(const char* dir, void (*cb)(void*, const char*), void* user) 
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -311,6 +325,19 @@ int rc_file_read(const char* path, uint8_t** data, size_t* len) {
 }
 
 int rc_file_remove(const char* path) { return unlink(path); }
+
+intptr_t rc_file_lock(const char* path) {
+  int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+  if (fd < 0) return -1;
+  if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+void rc_file_unlock(intptr_t lock) {
+  if (lock != -1) close((int)lock);
+}
 
 int rc_dir_foreach(const char* dir, void (*cb)(void*, const char*), void* user) {
   DIR* d = opendir(dir);

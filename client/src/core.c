@@ -2193,6 +2193,291 @@ static void do_upload(int idx) {
   reply_free(&r);
 }
 
+static uint64_t blob_hash(const uint8_t* p, size_t n);
+
+/* ---- cloud save (spec 4.6) ----
+ * The host reports its save file (rcomp_save_set_local) when it loads it and each time it writes
+ * it, and says when the game loads it into play (rcomp_save_claim). The worker compares it with
+ * the server's head and does one of: upload it as the new head, keep it as a backup, download the
+ * head for the host to install (rcomp_save_take). cloud_save.json keeps the revision the local file
+ * was last equal to (base), and the hash of the last save this device wrote while it was playing
+ * the save (owned): a file that changed since the base is uploaded over a newer head only if it is
+ * one of those and was written after the head. A lock file keeps a second process on the same
+ * data_dir out. All of CS is guarded by MU. */
+
+#define RC_SAVE_CHECK_MS 20000
+#define RC_SAVE_MAX (4 * 1024 * 1024)
+#define RC_SAVE_FLUSH_MS 4000 /* extra shutdown budget for a save waiting to go up */
+
+enum { CS_NONE, CS_HEAD, CS_CLAIM, CS_PUT, CS_FORCE, CS_BACKUP, CS_GET };
+
+static struct CS {
+  int on, locked, unavailable, local_known;
+  intptr_t lock;
+  char path[420];
+  /* the host's save: local_n 0 is "no save here" */
+  uint8_t* local;
+  size_t local_n;
+  uint64_t local_h;
+  int64_t local_at;
+  /* persisted */
+  int64_t base_rev;
+  uint64_t base_h, owned_h;
+  int persist_req;
+  /* this run */
+  int intent, claim_req, holding, elsewhere, resolved;
+  uint64_t backed_h;
+  char other[128];
+  /* the server's head as last seen */
+  int head_none;
+  int64_t head_rev, head_at;
+  uint64_t head_h;
+  char head_name[128];
+  int holder_other;
+  /* a downloaded head waiting for the host */
+  uint8_t* take;
+  size_t take_n;
+  int64_t take_rev, taken_rev; /* taken: handed to the host, waiting for its set_local */
+  uint64_t take_h;
+  int64_t next_at, next_check;
+  int fail;
+} CS = {.lock = -1};
+
+static uint64_t hex64(const char* s) {
+  uint64_t v = 0;
+  for (int i = 0; i < 16 && s[i]; i++) {
+    char c = s[i];
+    v = v << 4 | (uint64_t)(c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0');
+  }
+  return v;
+}
+
+static void cs_reset(void) {
+  free(CS.local);
+  free(CS.take);
+  rc_file_unlock(CS.lock);
+  memset(&CS, 0, sizeof(CS));
+  CS.lock = -1;
+}
+
+static void cs_load(void) {
+  uint8_t* data = NULL;
+  size_t len = 0;
+  rj* j;
+  if (rc_file_read(CS.path, &data, &len) != 0) return;
+  j = rj_parse((const char*)data, len);
+  free(data);
+  if (!j) return;
+  if (strcmp(rj_str(j, "server_url", ""), G.server_url) == 0 && strcmp(rj_str(j, "game_id", ""), G.game_id) == 0) {
+    CS.base_rev = rj_int(j, "base_rev", 0);
+    CS.base_h = hex64(rj_str(j, "base_hash", ""));
+    CS.owned_h = hex64(rj_str(j, "owned_hash", ""));
+  }
+  rj_free(j);
+}
+
+static void cs_persist(void) {
+  rc_buf b;
+  char path[420];
+  CS.persist_req = 0;
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"server_url\":");
+  rc_buf_json_str(&b, G.server_url);
+  rc_buf_puts(&b, ",\"game_id\":");
+  rc_buf_json_str(&b, G.game_id);
+  rc_buf_printf(&b, ",\"base_rev\":%" PRId64 ",\"base_hash\":\"%016" PRIx64 "\",\"owned_hash\":\"%016" PRIx64 "\"}\n", CS.base_rev,
+                CS.base_h, CS.owned_h);
+  snprintf(path, sizeof(path), "%s", CS.path);
+  rc_unlock(&MU);
+  if (!b.oom && rc_file_write_atomic(path, b.p, b.len) != 0) logmsg(RCOMP_LOG_WARN, "cannot write %s", path);
+  rc_buf_free(&b);
+  rc_lock(&MU);
+}
+
+/* A local save not seen by the server that may still win over a newer head: written by this
+   device while it played the save. A save never synced loses to the head there is (and is kept
+   as a backup): the first device to upload sets the save the others start from. */
+static int cs_owned(void) { return CS.owned_h && CS.local_h == CS.owned_h; }
+
+/* What the file and the head as last seen call for: an upload, a download or nothing. */
+static int cs_transfer(void) {
+  int clean;
+  if (CS.head_none) return CS.local_n ? CS_PUT : CS_NONE;
+  if (CS.local_n && CS.local_h == CS.head_h) return CS_NONE;
+  clean = !CS.local_n || CS.local_h == CS.base_h;
+  if (CS.head_rev == CS.base_rev && !clean && (CS.holding || !CS.holder_other)) return CS_PUT;
+  if (clean && CS.head_rev == CS.base_rev) return CS_NONE;
+  if (!clean && cs_owned() && !CS.elsewhere && CS.local_at > CS.head_at) return CS_FORCE;
+  if (!clean && CS.backed_h != CS.local_h) return CS_BACKUP;
+  if (CS.taken_rev == CS.head_rev) return CS_NONE;
+  return CS.take_rev == CS.head_rev && CS.take ? CS_NONE : CS_GET;
+}
+
+/* The next request, from what is known. */
+static int cs_next(int64_t now) {
+  if (!CS.resolved || now >= CS.next_check) return CS_HEAD;
+  if (CS.claim_req) return CS_CLAIM;
+  return cs_transfer();
+}
+
+/* A reply's head and holder. */
+static void cs_apply_head(const rj* json) {
+  const rj* h = rj_get(json, "head");
+  const rj* o = rj_get(json, "holder");
+  int mine;
+  CS.resolved = 1;
+  if (!h || h->t != RJ_OBJ) {
+    CS.head_none = 1;
+    CS.head_rev = 0;
+    CS.head_h = 0;
+  } else {
+    CS.head_none = 0;
+    CS.head_rev = rj_int(h, "rev", 0);
+    CS.head_h = hex64(rj_str(h, "hash", ""));
+    CS.head_at = rj_int(h, "saved_at", 0);
+    cpy(CS.head_name, sizeof(CS.head_name), rj_str(h, "device_name", ""));
+  }
+  mine = o && o->t == RJ_OBJ && rj_bool(o, "mine", 0);
+  CS.holder_other = o && o->t == RJ_OBJ && !mine;
+  if (CS.holding && !mine) {
+    /* Another device loaded the save: what this one saves from now on is a backup. */
+    CS.elsewhere = 1;
+    CS.intent = 0;
+    cpy(CS.other, sizeof(CS.other), CS.holder_other ? rj_str(o, "device_name", "") : "");
+    logmsg(RCOMP_LOG_INFO, "cloud save: now played on %s", CS.other[0] ? CS.other : "another device");
+  }
+  CS.holding = mine;
+  if (mine) CS.elsewhere = 0;
+  if (CS.local_n && !CS.head_none && CS.local_h == CS.head_h && (CS.base_rev != CS.head_rev || CS.base_h != CS.head_h)) {
+    CS.base_rev = CS.head_rev;
+    CS.base_h = CS.head_h;
+    CS.persist_req = 1;
+  }
+  if (CS.take && (CS.head_none || CS.take_rev != CS.head_rev)) {
+    free(CS.take);
+    CS.take = NULL;
+    CS.take_n = 0;
+  }
+}
+
+static void cs_step(int action) {
+  rc_buf b;
+  reply r;
+  const char* path = "/api/v1/device/save/head";
+  uint8_t* data = NULL;
+  size_t n = 0;
+  uint64_t sent_h = CS.local_h;
+  int64_t want = CS.head_rev;
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"device_token\":");
+  rc_buf_json_str(&b, G.token);
+  rc_buf_printf(&b, ",\"base_rev\":%" PRId64, CS.base_rev);
+  if (action == CS_CLAIM) {
+    path = "/api/v1/device/save/claim";
+    if (CS.local_n) rc_buf_printf(&b, ",\"hash\":\"%016" PRIx64 "\"", CS.local_h);
+  } else if (action == CS_GET) {
+    path = "/api/v1/device/save/get";
+    rc_buf_printf(&b, ",\"rev\":%" PRId64, want);
+  } else if (action == CS_PUT || action == CS_FORCE || action == CS_BACKUP) {
+    path = "/api/v1/device/save/put";
+    n = CS.local_n;
+    rc_buf_printf(&b, ",\"saved_at\":%" PRId64 ",\"as\":\"%s\"%s,\"data\":\"", CS.local_at, action == CS_BACKUP ? "backup" : "head",
+                  action == CS_FORCE ? ",\"force\":true" : "");
+    data = (uint8_t*)malloc(rc_b64_encoded_len(n) + 1);
+    if (data) {
+      size_t m = rc_b64_encode(CS.local, n, (char*)data);
+      rc_buf_append(&b, data, m);
+    }
+    rc_buf_puts(&b, "\"");
+  }
+  rc_buf_putc(&b, '}');
+  free(data);
+  rc_unlock(&MU);
+  if (b.oom) memset(&r, 0, sizeof(r));
+  else do_post(path, b.p, b.len, &r);
+  rc_buf_free(&b);
+  rc_lock(&MU);
+  int64_t now = rc_mono_ms();
+  if (!CS.on) {
+    reply_free(&r);
+    return;
+  }
+  if (r.status == 401) {
+    drop_token_locked("unpaired by server");
+  } else if (r.status == 404 && strcmp(rj_str(r.json, "error", ""), "no_cloud_save") == 0) {
+    if (!CS.unavailable) logmsg(RCOMP_LOG_INFO, "cloud save: not offered by the server");
+    CS.unavailable = 1;
+    CS.next_at = now + 600000;
+  } else if (r.ok || r.status == 409) {
+    CS.fail = 0;
+    CS.unavailable = 0;
+    if (action != CS_GET) cs_apply_head(r.json);
+    if (action == CS_HEAD) CS.next_check = now + RC_SAVE_CHECK_MS;
+    if (action == CS_CLAIM) {
+      CS.claim_req = 0;
+      if (!rj_bool(r.json, "granted", 0)) {
+        CS.intent = 0; /* the game runs an older save than the head */
+        logmsg(RCOMP_LOG_INFO, "cloud save: a newer save is on the server");
+      }
+    }
+    if ((action == CS_PUT || action == CS_FORCE) && r.ok && sent_h == CS.local_h) {
+      CS.base_rev = rj_int(r.json, "rev", CS.base_rev);
+      CS.base_h = sent_h;
+      CS.persist_req = 1;
+      logmsg(RCOMP_LOG_INFO, "cloud save: uploaded revision %" PRId64, CS.base_rev);
+    }
+    if (action == CS_BACKUP && r.ok) {
+      CS.backed_h = sent_h;
+      logmsg(RCOMP_LOG_INFO, "cloud save: kept this save as backup revision %" PRId64, rj_int(r.json, "rev", 0));
+    }
+    if (action == CS_GET && r.ok) {
+      const char* s = rj_str(r.json, "data", "");
+      size_t sl = strlen(s);
+      uint8_t* bytes = (uint8_t*)malloc(sl / 4 * 3 + 3);
+      size_t bn = bytes ? rc_b64_decode(s, sl, bytes) : 0;
+      if (bytes && bn && blob_hash(bytes, bn) == hex64(rj_str(r.json, "hash", ""))) {
+        free(CS.take);
+        CS.take = bytes;
+        CS.take_n = bn;
+        CS.take_rev = rj_int(r.json, "rev", want);
+        CS.take_h = blob_hash(bytes, bn);
+        logmsg(RCOMP_LOG_INFO, "cloud save: revision %" PRId64 " from %s is ready", CS.take_rev, rj_str(r.json, "device_name", "?"));
+      } else {
+        free(bytes);
+        CS.next_at = now + 60000;
+        logmsg(RCOMP_LOG_WARN, "cloud save: revision %" PRId64 " did not decode", want);
+      }
+    }
+  } else {
+    CS.fail++;
+    CS.next_at = now + backoff_ms_for(CS.fail);
+    logmsg(RCOMP_LOG_WARN, "cloud save: HTTP %d", r.status);
+  }
+  reply_free(&r);
+}
+
+/* The upload the final flush should make, or CS_NONE. Lock held. */
+static int cs_pending(void) {
+  int a;
+  if (!CS.on || CS.locked || !G.token[0] || !CS.resolved || !CS.local_n) return CS_NONE;
+  a = cs_transfer();
+  return a == CS_PUT || a == CS_FORCE || a == CS_BACKUP ? a : CS_NONE;
+}
+
+/* One request when one is due: 1 when it did something. Lock held. */
+static int cs_work(int64_t now) {
+  int a;
+  if (CS.persist_req && CS.on) {
+    cs_persist();
+    return 1;
+  }
+  if (!CS.on || CS.locked || !CS.local_known || !G.token[0] || now < CS.next_at) return 0;
+  a = cs_next(now);
+  if (a == CS_NONE) return 0;
+  cs_step(a);
+  return 1;
+}
+
 static void worker_main(void* arg) {
   (void)arg;
   rc_lock(&MU);
@@ -2248,6 +2533,7 @@ static void worker_main(void* arg) {
         do_sync(0);
         continue;
       }
+      if (cs_work(now)) continue;
       if (now >= G.next_ping_at || (G.ping_now && !G.pfail)) {
         do_ping();
         continue;
@@ -2269,6 +2555,15 @@ static void worker_main(void* arg) {
     int idx;
     while ((idx = find_raw()) >= 0) do_encode(idx);
     while ((idx = find_araw()) >= 0) do_aencode(idx);
+    /* A save written as the game closes goes up first, with a budget of its own. */
+    int up = cs_pending();
+    if (up != CS_NONE) {
+      int builtin = G.tp.post_json == rc_builtin_post;
+      if (builtin) rc_builtin_set_timeout_ms(RC_SAVE_FLUSH_MS - 200);
+      cs_step(up);
+      if (builtin) rc_builtin_set_timeout_ms(15000);
+    }
+    if (CS.persist_req) cs_persist();
     if (G.token[0] && (G.need_full || G.dirty)) do_sync(1);
     if (G.persist_req) do_persist();
     if (G.cat_persist_req) do_persist_catalogue();
@@ -2324,6 +2619,7 @@ int rcomp_init(const rcomp_config* cfg) {
     return RCOMP_ERR_STATE;
   }
   memset(&G, 0, sizeof(G));
+  cs_reset();
   G.tp = *tp;
   G.log = c.log;
   G.log_user = c.log_user;
@@ -2418,7 +2714,7 @@ void rcomp_shutdown(void) {
   }
   G.stopping = 1;
   rc_cond_broadcast(&CV);
-  int64_t deadline = rc_mono_ms() + RC_FINAL_FLUSH_MS;
+  int64_t deadline = rc_mono_ms() + RC_FINAL_FLUSH_MS + (cs_pending() != CS_NONE ? RC_SAVE_FLUSH_MS : 0);
   while (!G.worker_done && rc_mono_ms() < deadline) rc_cond_wait_ms(&CV, &MU, 50);
   th = G.th;
   if (!G.worker_done) {
@@ -2439,6 +2735,7 @@ void rcomp_shutdown(void) {
   free(G.cats.p); free(G.mdefs.p); free(G.sdefs.p); free(G.adefs.p);
   for (int i = 0; i < G.nresp; i++) resp_free(&G.resp[i]);
     free_state();
+  cs_reset();
   memset(&G, 0, sizeof(G));
   rc_unlock(&MU);
 }
@@ -3499,6 +3796,110 @@ int rcomp_get_ignored(int* milestones, int* stats, int* achievements) {
   if (milestones) *milestones = G.ign_ms;
   if (stats) *stats = G.ign_st;
   if (achievements) *achievements = G.ign_ach;
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+/* ---- cloud save API ---- */
+
+int rcomp_save_set_local(const void* data, size_t len, int64_t saved_at) {
+  uint8_t* copy = NULL;
+  if ((len && !data) || len > RC_SAVE_MAX) return len > RC_SAVE_MAX ? RCOMP_ERR_LIMIT : RCOMP_ERR_ARG;
+  if (len && !(copy = (uint8_t*)malloc(len))) return RCOMP_ERR_NOMEM;
+  if (len) memcpy(copy, data, len);
+  ENTER((free(copy), RCOMP_ERR_STATE))
+  if (!CS.on && G.persist) {
+    char lock[420];
+    CS.on = 1;
+    snprintf(CS.path, sizeof(CS.path), "%s/cloud_save.json", G.data_dir);
+    snprintf(lock, sizeof(lock), "%s/cloud_save.lock", G.data_dir);
+    CS.lock = rc_file_lock(lock);
+    CS.locked = CS.lock == -1;
+    if (CS.locked) logmsg(RCOMP_LOG_WARN, "cloud save: off, another process uses %s", G.data_dir);
+    else cs_load();
+  }
+  free(CS.local);
+  CS.local = copy;
+  CS.local_n = len;
+  CS.local_h = len ? blob_hash(copy, len) : 0;
+  CS.local_at = saved_at > 0 ? saved_at : rc_unix_time();
+  CS.local_known = 1;
+  /* What the device writes while it plays the save is its own. */
+  if (len && CS.intent && !CS.elsewhere && CS.owned_h != CS.local_h) {
+    CS.owned_h = CS.local_h;
+    CS.persist_req = 1;
+  }
+  if (len && !CS.head_none && CS.resolved && CS.local_h == CS.head_h && CS.base_rev != CS.head_rev) {
+    CS.base_rev = CS.head_rev;
+    CS.base_h = CS.head_h;
+    CS.persist_req = 1;
+  }
+  CS.next_at = 0;
+  rc_cond_broadcast(&CV);
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_save_claim(void) {
+  ENTER(RCOMP_ERR_STATE)
+  if (!CS.on) {
+    rc_unlock(&MU);
+    return RCOMP_ERR_STATE;
+  }
+  CS.intent = 1;
+  CS.claim_req = 1;
+  CS.elsewhere = 0;
+  CS.next_at = 0;
+  rc_cond_broadcast(&CV);
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
+int rcomp_save_take(void* buf, size_t cap, size_t* len) {
+  int rc = 0;
+  ENTER(RCOMP_ERR_STATE)
+  if (CS.take && CS.take_rev == CS.head_rev && CS.take_h != CS.local_h) {
+    if (len) *len = CS.take_n;
+    if (!buf || cap < CS.take_n) {
+      rc = RCOMP_ERR_LIMIT;
+    } else {
+      memcpy(buf, CS.take, CS.take_n);
+      CS.taken_rev = CS.take_rev;
+      free(CS.take);
+      CS.take = NULL;
+      CS.take_n = 0;
+      CS.elsewhere = 0;
+      rc = 1;
+    }
+  }
+  rc_unlock(&MU);
+  return rc;
+}
+
+int rcomp_save_get_status(rcomp_save_status* out) {
+  if (!out) return RCOMP_ERR_ARG;
+  memset(out, 0, sizeof(*out));
+  ENTER(RCOMP_ERR_STATE)
+  out->rev = CS.base_rev;
+  if (!CS.on || !G.token[0]) out->state = RCOMP_SAVE_OFF;
+  else if (CS.locked) out->state = RCOMP_SAVE_LOCKED;
+  else if (CS.unavailable) out->state = RCOMP_SAVE_UNAVAILABLE;
+  else if (!CS.resolved || !CS.local_known) out->state = RCOMP_SAVE_CHECKING;
+  else if (CS.take && CS.take_rev == CS.head_rev && CS.take_h != CS.local_h) {
+    out->state = RCOMP_SAVE_NEWER;
+    out->rev = CS.head_rev;
+    out->saved_at = CS.head_at;
+    cpy(out->device_name, sizeof(out->device_name), CS.head_name);
+  } else if (CS.elsewhere) {
+    out->state = RCOMP_SAVE_ELSEWHERE;
+    cpy(out->device_name, sizeof(out->device_name), CS.other);
+  } else if (CS.local_n && (CS.head_none || CS.local_h != CS.head_h)) {
+    out->state = RCOMP_SAVE_UPLOADING;
+  } else {
+    out->state = RCOMP_SAVE_SYNCED;
+    out->saved_at = CS.head_at;
+    cpy(out->device_name, sizeof(out->device_name), CS.head_name);
+  }
   rc_unlock(&MU);
   return RCOMP_OK;
 }

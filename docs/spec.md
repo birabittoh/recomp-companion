@@ -713,6 +713,41 @@ the save's flags and live actors are left out. With the slider in, a save that g
 `read` still filters the markers the same way at its own value; with no such save, every marker
 without `timeline_only` shows.
 
+### 4.6 Cloud saves
+
+A pack with `"cloud_save": true` (or `{"max_bytes": n}`, default 1 MiB, at most 4 MiB) lets its
+devices keep the game's save file on the server, so another device starts from it. The server
+keeps per user and game a **head** (the save devices load), the revisions before it (the newest
+30, never dropping the head) and a **holder**: the device that plays the save now.
+
+Device routes (`device_token` in the body; 404 `no_cloud_save` when the pack has none):
+
+| Route | Body | Reply |
+|---|---|---|
+| `POST /api/v1/device/save/head` | | `head`, `holder` |
+| `POST /api/v1/device/save/get` | `rev` | `rev`, `hash`, `saved_at`, `device_name`, `data` (base64) |
+| `POST /api/v1/device/save/claim` | `base_rev`, `hash`? | `granted`, `head`, `holder` |
+| `POST /api/v1/device/save/put` | `base_rev`, `saved_at`, `data`, `as` (`head`, `backup`), `force`? | `rev`, `head`, `holder`; 409 `conflict` with `head`, `holder` |
+
+`head` is `{rev, hash, size, saved_at, device_name}` or null; `holder` is `{mine, device_name,
+held_at}` or null. `hash` is FNV-1a 64 of the bytes xor their length, 16 hex chars.
+
+* `claim`: the game loaded the save into play. Granted, and the device becomes the holder, when
+  there is no head or the device has it (`base_rev` is the head, or `hash` is the head's).
+* `put` as `head` moves the head on when the device is the holder (or there is none) and
+  `base_rev` is the head; else 409. `force` skips both: the client sends it only for a save of the
+  device's own written after the head was. The same bytes as the head are no new revision.
+* `put` as `backup` keeps the save apart; bytes the server keeps already are not stored twice.
+
+The app: `GET /api/v1/saves` (per game: `head`, `holder`, `saves` newest first, each `{rev, hash,
+size, saved_at, created_at, device_name, kind, parent}`, kind `save`, `forced`, `backup` or
+`restore`), `GET /api/v1/saves/:game_id/:rev` (the file), `POST /api/v1/saves/:game_id/:rev/restore`
+(a copy of that revision becomes the head, with no holder). The Account page lists them.
+
+The client side is in section 6 (`rcomp_save_*`): it keeps in `cloud_save.json` the revision the
+local file was last equal to and the hash of the last save the device wrote while it held the
+save, and takes `cloud_save.lock` so a second process on the same data directory stays out.
+
 ## 5. Screenshots: storage budget
 
 Client side (defaults, overridable, and the server's `/sync` reply may lower
@@ -924,6 +959,37 @@ called on every poll; the call does no I/O. A delta carries only the blobs that
 changed since the last sync, a full sync every blob set. Blobs are never written
 to `companion.json` nor put in a `state` request's answer. `rcomp_clear_blob` sends
 `null`, which removes the blob on the server.
+
+`RCOMP_ABI_MINOR = 11` adds the cloud save (§4.6):
+
+```c
+int rcomp_save_set_local(const void* data, size_t len, int64_t saved_at);
+int rcomp_save_claim(void);
+int rcomp_save_take(void* buf, size_t cap, size_t* len);
+int rcomp_save_get_status(rcomp_save_status* out);
+```
+The host reports its save file when it is loaded (`len` 0: none) and after each
+write, with the time it was written; nothing happens before the first call. The
+worker then asks for the head (again every 20 s, and on each report or claim)
+and, comparing the file, its base revision and the head:
+
+| Case | Action |
+|---|---|
+| no head | upload the file as the head |
+| file = head | none (the base becomes the head) |
+| file changed since the base, head = base, holder or none holds it | upload as the head |
+| file unchanged since the base, head moved | download the head (`RCOMP_SAVE_NEWER`) |
+| file changed, head moved (or held elsewhere), file is the device's own and newer than the head | upload with `force` |
+| otherwise | keep the file as a backup, download the head |
+
+The device's own file is one written while it held the save (after a claim,
+until another device took it). A file never synced loses to an existing head: the
+first device to upload sets the save the others start from. The host installs a
+downloaded save with `rcomp_save_take` and reports it like any write. Status
+states: `OFF`, `CHECKING`, `SYNCED`, `UPLOADING`, `NEWER`, `ELSEWHERE` (another
+device took the save: what this one saves goes to backups), `LOCKED` (another
+process holds `cloud_save.lock`), `UNAVAILABLE` (no cloud saves for the game).
+A save waiting to upload goes in the final flush too.
 
 Mods: when built with `RCOMP_EXPORT_SYMBOLS` the library marks every `rcomp_*`
 function exported from the host executable, so a mod resolves them with
