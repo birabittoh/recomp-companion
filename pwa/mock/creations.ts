@@ -117,6 +117,7 @@ export function creationsMock(opts: {
     if (c.ui && c.picture) out.ui_url = `${base}/showcase/${c.id}/image?layer=ui&v=${c.picture.seed}`;
     if (published) Object.assign(out, { up, down, score: 1 + up - down, author: author(c.owner) });
     if (signedIn) Object.assign(out, { mine: c.owner === ME, my_vote: c.votes[ME] ?? 0 });
+    if (signedIn && c.owner === ME && c.kind === "photo") out.source = c.source;
     return out;
   };
 

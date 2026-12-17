@@ -64,6 +64,7 @@ describe("creations mock", () => {
     const first = (await call("POST", "creations/photo", { shot_id: shot, ui: false, tags: ["night"] }))?.body as any;
     expect(first.item.kind).toBe("photo");
     expect(first.item.published_at).not.toBeNull();
+    expect(first.item.source).toBe(shot);
     expect(((await call("POST", "creations/photo", { shot_id: shot, ui: false, tags: [] }))?.body as any).error).toBe("already_shared");
   });
 });

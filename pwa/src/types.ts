@@ -539,6 +539,8 @@ export interface Creation {
   /** Sent when the request has a session. */
   mine?: boolean;
   my_vote?: -1 | 0 | 1;
+  /** Own photos only: the screenshot id it was shared from. */
+  source?: string;
 }
 
 export interface CreationList {
