@@ -107,6 +107,8 @@ export interface Pack {
   event_shots?: boolean;
   /** Cloud saves (spec 4.6): devices keep the save file on the server. `max_bytes` defaults to 1 MiB. */
   cloud_save?: boolean | { max_bytes?: number };
+  /** Showcase (creations): kinds made in the browser, whether screenshots can be shared, and the tags. */
+  showcase?: { kinds: string[]; photos?: boolean; tags: string[] };
   /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
   catalogue_version: string;
 }
@@ -297,6 +299,7 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
     if (mb !== undefined && (typeof mb !== "number" || !Number.isInteger(mb) || mb < 1 || mb > 4 * 1024 * 1024)) errors.push("cloud_save must be a boolean or {max_bytes} up to 4 MiB");
   }
   if (raw.play_time_stat !== undefined && (typeof raw.play_time_stat !== "string" || !ID_RE.test(raw.play_time_stat))) errors.push("bad play_time_stat");
+  validateShowcase(raw.showcase, errors);
   let tables: Record<string, unknown> = {};
   if (raw.labels !== undefined) {
     if (!isObj(raw.labels)) errors.push("labels must be an object");
@@ -358,6 +361,23 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
 }
 
 const isFlag = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1_000_000;
+
+/** Showcase tags are ids the database stores: they are never renamed once deployed (see the companion handoff). */
+export const SHOWCASE_TAG_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+export const SHOWCASE_KIND_RE = /^[a-z0-9_-]{1,16}$/;
+
+function validateShowcase(s: unknown, errors: string[]): void {
+  if (s === undefined) return;
+  if (!isObj(s)) return void errors.push("showcase must be an object");
+  const kinds = s.kinds;
+  if (!Array.isArray(kinds) || kinds.length < 1 || kinds.length > 8 || kinds.some((k) => typeof k !== "string" || !SHOWCASE_KIND_RE.test(k) || k === "photo"))
+    errors.push("showcase.kinds must be 1 to 8 kind ids (a-z, 0-9, _ -; not photo)");
+  else if (new Set(kinds).size !== kinds.length) errors.push("showcase.kinds must be unique");
+  if (s.photos !== undefined && typeof s.photos !== "boolean") errors.push("showcase.photos must be a boolean");
+  const tags = s.tags;
+  if (!Array.isArray(tags) || tags.length > 512 || tags.some((t) => typeof t !== "string" || !SHOWCASE_TAG_RE.test(t))) errors.push("showcase.tags must be up to 512 tag ids");
+  else if (new Set(tags).size !== tags.length) errors.push("showcase.tags must be unique");
+}
 
 /** A map id may repeat when the entries name disjoint variants (one set of maps per release). */
 function validateMapVariants(maps: unknown, errors: string[]): void {

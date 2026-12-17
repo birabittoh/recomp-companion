@@ -29,6 +29,16 @@ export interface Config {
   shotClientDim: number;
   shotClientBytes: number;
   shotRatePerMin: number;
+  /** Showcase (creations): limits per user and game, and the sizes of what they hold. */
+  showcaseMaxPerUser: number;
+  showcaseDataMaxBytes: number;
+  showcaseThumbMaxBytes: number;
+  showcaseThumbMaxDim: number;
+  showcasePhotoMaxBytes: number;
+  showcasePhotoMaxDim: number;
+  showcaseUiMaxBytes: number;
+  /** A published entry whose score falls to this or below is deleted; a value >= 0 turns that off. */
+  showcaseDeleteScore: number;
   albumMaxImages: number;
   albumRatePerMin: number;
   aggMinPlayers: number;
@@ -69,6 +79,13 @@ const num = (v: string | undefined, d: number): number => {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : d;
 };
+
+/** Like num, but negative values are allowed (a score floor). */
+const signedNum = (v: string | undefined, d: number): number => {
+  if (v === undefined || v === "") return d;
+  const n = Number(v);
+  return Number.isInteger(n) ? n : d;
+};
 const flag = (v: string | undefined): boolean => v === "1" || v === "true";
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -102,6 +119,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     shotClientDim: num(env.RCOMP_SHOT_CLIENT_DIM, 960),
     shotClientBytes: num(env.RCOMP_SHOT_CLIENT_BYTES, 120 * 1024),
     shotRatePerMin: 6,
+    showcaseMaxPerUser: Math.max(1, num(env.RCOMP_SHOWCASE_MAX_PER_USER, 100)),
+    showcaseDataMaxBytes: num(env.RCOMP_SHOWCASE_DATA_MAX_BYTES, 32 * 1024),
+    showcaseThumbMaxBytes: num(env.RCOMP_SHOWCASE_THUMB_MAX_BYTES, 64 * 1024),
+    showcaseThumbMaxDim: num(env.RCOMP_SHOWCASE_THUMB_MAX_DIM, 512),
+    showcasePhotoMaxBytes: num(env.RCOMP_SHOWCASE_PHOTO_MAX_BYTES, 200 * 1024),
+    showcasePhotoMaxDim: num(env.RCOMP_SHOWCASE_PHOTO_MAX_DIM, 1280),
+    showcaseUiMaxBytes: num(env.RCOMP_SHOWCASE_UI_MAX_BYTES, 200 * 1024),
+    showcaseDeleteScore: signedNum(env.RCOMP_SHOWCASE_DELETE_SCORE, -10),
     albumMaxImages: Math.max(1, num(env.RCOMP_ALBUM_MAX_IMAGES, 64)),
     albumRatePerMin: 12,
     aggMinPlayers: Math.max(2, num(env.RCOMP_AGG_MIN_PLAYERS, 5)),

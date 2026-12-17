@@ -22,6 +22,7 @@ import { registerCloudSave } from "./cloudsave.js";
 import { registerHistory } from "./history.js";
 import { sweepOrphans } from "./shots.js";
 import { sweepAlbumOrphans } from "./album.js";
+import { registerCreations, sweepShowcaseOrphans } from "./creations.js";
 
 export interface AppDeps {
   blobs?: BlobStore;
@@ -34,6 +35,9 @@ export interface Built {
   ctx: Ctx;
   close: () => Promise<void>;
 }
+
+/** Creation routes that take a body (create, patch) get the larger cap; the rest of the API keeps 64 KiB. */
+const CREATION_PATH_RE = /^\/api\/v1\/games\/[^/]+\/creations(\/[^/]+)?$/;
 
 const fail = (h: Context, status: 400 | 403 | 404 | 413 | 500 | 502 | 503, error: string) => h.json({ ok: false, error }, status);
 
@@ -124,7 +128,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   const limits = new Map<number, ReturnType<typeof bodyLimit>>();
   app.use("*", async (h, next) => {
     const p = h.req.path;
-    const max = p === "/api/v1/device/sync" ? 512 * 1024 : p === "/api/v1/device/save/put" ? 6 * 1024 * 1024 : p === "/api/v1/device/screenshot" || p === "/api/v1/device/album_image" ? shotBody : 64 * 1024;
+    const max = p === "/api/v1/device/sync" ? 512 * 1024 : p === "/api/v1/device/save/put" ? 6 * 1024 * 1024 : p === "/api/v1/device/screenshot" || p === "/api/v1/device/album_image" ? shotBody : CREATION_PATH_RE.test(p) ? 160 * 1024 : 64 * 1024;
     let mw = limits.get(max);
     if (!mw) {
       mw = bodyLimit({ maxSize: max, onError: (x) => fail(x, 413, "too_large") });
@@ -135,7 +139,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
 
   // Cookie-authenticated mutating routes must come from our own origin.
   const csrfMw = csrf({ origin: new URL(cfg.publicUrl).origin });
-  for (const p of ["/api/v1/pair/*", "/api/v1/me", "/api/v1/screenshots/*", "/api/v1/devices/*", "/api/v1/saves/*", "/auth/logout"]) app.use(p, csrfMw);
+  for (const p of ["/api/v1/pair/*", "/api/v1/me", "/api/v1/screenshots/*", "/api/v1/devices/*", "/api/v1/saves/*", "/api/v1/games/*", "/auth/logout"]) app.use(p, csrfMw);
 
   app.get("/healthz", (h) => h.json({ ok: true }));
 
@@ -154,6 +158,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   registerLive(app, ctx);
   registerCloudSave(app, ctx);
   registerHistory(app, ctx);
+  registerCreations(app, ctx);
 
   const rel = (p: string): string => path.relative(process.cwd(), p) || ".";
   // Static caching is applied after the fact so it also covers etag's rewritten responses.
@@ -229,8 +234,9 @@ export async function startupSweep(ctx: Ctx): Promise<void> {
     await ctx.blobs.init?.();
     const r = await sweepOrphans(ctx);
     const a = await sweepAlbumOrphans(ctx);
-    const blobs = r.blobs + a.blobs;
-    const rows = r.rows + a.rows;
+    const s = await sweepShowcaseOrphans(ctx);
+    const blobs = r.blobs + a.blobs + s.blobs;
+    const rows = r.rows + a.rows + s.rows;
     if (blobs || rows) ctx.log("warn", `sweeper removed ${blobs} orphan blob(s) and ${rows} row(s)`);
   } catch (e) {
     ctx.log("error", `orphan sweep failed: ${(e as Error).message}`);

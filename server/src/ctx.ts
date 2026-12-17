@@ -127,6 +127,12 @@ export async function requireUser(c: Ctx, h: Context): Promise<UserRow> {
   return u;
 }
 
+/** The signed-in user, or null: never a 401, never counted as a failed login (guests call these on every load). */
+export async function maybeUser(c: Ctx, h: Context): Promise<UserRow | null> {
+  const sid = await getSignedCookie(h, c.secret, cookieName(c, SESSION_COOKIE));
+  return (sid ? await userBySid(c, sid) : undefined) ?? null;
+}
+
 /** Extra budget for the routes that rebuild merged state or list blobs. */
 export const heavy = (c: Ctx, u: UserRow): void => c.limiter.budget(`heavy:${u.id}`, c.cfg.rateUserHeavyPerMin);
 

@@ -5,6 +5,7 @@
   "short_title": "Example",
   "authoritative": true,
   "play_time_stat": "play_time",
+  "showcase": { "kinds": ["look"], "photos": true, "tags": ["a", "b", "c", "d"] },
   "icon": "icon-512.png",
   "theme": {
     "primary": "#3b4ea8",

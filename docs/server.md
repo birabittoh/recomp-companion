@@ -49,6 +49,12 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | `RCOMP_SHOT_USER_BYTES` | `8388608` | Per user cap across games; evicts oldest auto, then manual. |
 | `RCOMP_ALBUM_MAX_IMAGES` | `64` | Album pictures kept per user per game; ones whose key left the album go first, then the oldest. Not part of `RCOMP_SHOT_USER_BYTES`. |
 | `RCOMP_SHOT_CLIENT_DIM` / `_BYTES` | `960` / `122880` | Values suggested to clients in the sync reply. |
+| `RCOMP_SHOWCASE_MAX_PER_USER` | `100` | Creations (all kinds) kept per user and game; the next create gets `too_many`. |
+| `RCOMP_SHOWCASE_DATA_MAX_BYTES` | `32768` | Largest `data` JSON of a creation, serialized. |
+| `RCOMP_SHOWCASE_THUMB_MAX_BYTES` / `_MAX_DIM` | `65536` / `512` | Largest character picture (bytes) and its width and height. |
+| `RCOMP_SHOWCASE_PHOTO_MAX_BYTES` / `_MAX_DIM` | `204800` / `1280` | Largest shared photo (the screenshot's own bytes and size). |
+| `RCOMP_SHOWCASE_UI_MAX_BYTES` | `204800` | Largest UI layer PNG of a shared photo. |
+| `RCOMP_SHOWCASE_DELETE_SCORE` | `-10` | A published entry whose score (1 + up - down) falls to this or below is deleted. A value of 0 or more turns the deletion off. |
 | `RCOMP_BLOB_DRIVER` | `s3` if a bucket is set, else `fs` | Blob storage. |
 | `RCOMP_S3_BUCKET`, `_REGION`, `_ENDPOINT` | empty, `auto`, empty | Any S3 compatible store (AWS, R2, MinIO, B2, RustFS). |
 | `RCOMP_S3_FORCE_PATH_STYLE` | `0` | Set `1` for MinIO, RustFS and most self-hosted stores. |
