@@ -260,8 +260,9 @@ a.equip-link { color: inherit; text-decoration: none; }
 .shot img.ui-layer { position: absolute; inset: 0; }
 .shot span { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 5px; font-size: 0.72rem; color: #fff; background: linear-gradient(transparent, rgb(0 0 0 / 0.7)); }
 .lightbox { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / 0.92); display: flex; flex-direction: column; padding: calc(var(--sat) + 8px) 12px calc(var(--sab) + 12px); color: #fff; }
-.lightbox .stage { flex: 1; min-height: 0; display: grid; place-items: center; }
-.lightbox img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; border-radius: calc(var(--radius) * 0.57); grid-area: 1 / 1; }
+.lightbox .stage { flex: 1; min-height: 0; position: relative; }
+/* The picture fills the stage and is letterboxed inside it: whole, as large as the screen allows. */
+.lightbox .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; border-radius: calc(var(--radius) * 0.57); }
 .lightbox .bar2 { display: flex; align-items: center; gap: 10px; padding-top: 10px; }
 .lightbox .icon-btn { color: #fff; }
 

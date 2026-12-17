@@ -160,6 +160,7 @@ const it: Record<string, string> = {
   "Retry": "Riprova",
   "Reveal secret milestones and achievements before you earn them.": "Mostra traguardi e trofei segreti prima di ottenerli.",
   "Save image": "Salva immagine",
+  "Share": "Condividi",
   "Show UI": "Mostra interfaccia",
   "Hide UI": "Nascondi interfaccia",
   "Save point": "Punto di salvataggio",

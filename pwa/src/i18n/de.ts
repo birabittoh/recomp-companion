@@ -160,6 +160,7 @@ const de: Record<string, string> = {
   "Retry": "Erneut versuchen",
   "Reveal secret milestones and achievements before you earn them.": "Geheime Meilensteine und Erfolge anzeigen, bevor du sie erreichst.",
   "Save image": "Bild speichern",
+  "Share": "Teilen",
   "Show UI": "Benutzeroberfläche zeigen",
   "Hide UI": "Benutzeroberfläche ausblenden",
   "Save point": "Speicherpunkt",

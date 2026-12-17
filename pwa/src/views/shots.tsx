@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, api } from "../api";
+import { extension } from "../ext";
 import { ask, askMessage } from "../ask";
 import { formatBytes, formatDate } from "../format";
 import { locale, t } from "../i18n";
@@ -37,6 +38,8 @@ interface TabProps {
   variants?: Variant[];
   /** Request poll interval; tests shorten it. */
   pollMs?: number;
+  /** Given (the pack's showcase tags): the player may share a screenshot, with the game's dialog (ext.ts photoShare). */
+  shareTags?: string[];
 }
 
 const kindKey = (gameId: string) => `rcomp.shots.kind:${gameId}`;
@@ -48,7 +51,7 @@ const loadKind = (gameId: string): Kind => {
   }
 };
 
-export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }: TabProps) {
+export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, shareTags }: TabProps) {
   const [shots, setShots] = useState<Shot[] | null>(null);
   const [cap, setCap] = useState<Record<Kind, number>>({ auto: DEFAULT_MAX, manual: DEFAULT_MAX });
   // The tab last picked, kept across reloads.
@@ -67,6 +70,8 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
     return v ? <em class="badge">{v.label}</em> : null;
   };
   const [open, setOpen] = useState<Shot | null>(null);
+  // The screenshot being shared: the game's dialog for it, over this page.
+  const [sharing, setSharing] = useState<Shot | null>(null);
   const [error, setError] = useState("");
 
   const known = useRef<Set<string> | null>(null);
@@ -189,7 +194,11 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000 }
           tag={tag(open)}
           onClose={() => setOpen(null)}
           onDelete={() => remove(open)}
+          onShare={shareTags && extension.photoShare ? () => { setSharing(open); setOpen(null); } : undefined}
         />
+      )}
+      {sharing && extension.photoShare && (
+        <extension.photoShare gameId={gameId} shot={sharing} tags={shareTags ?? []} onClose={() => setSharing(null)} />
       )}
     </div>
   );

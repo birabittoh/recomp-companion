@@ -160,6 +160,7 @@ const ja: Record<string, string> = {
   "Retry": "再試行",
   "Reveal secret milestones and achievements before you earn them.": "シークレットのマイルストーンや実績を、達成前に表示します。",
   "Save image": "画像を保存",
+  "Share": "共有",
   "Show UI": "UIを表示",
   "Hide UI": "UIを隠す",
   "Save point": "セーブポイント",

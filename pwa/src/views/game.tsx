@@ -226,7 +226,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
           {view === "stats" && <StatsTab data={data} gameId={gameId} spoilers={spoilers} agg={agg} />}
           {view === "trophies" && <AchievementsTab data={data} gameId={gameId} agg={agg} />}
           {view === "map" && <MapsTab data={data} gameId={gameId} params={params} spoilers={spoilers} online={onlineRef.current} />}
-          {view === "photos" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} />}
+          {view === "photos" && <ShotsTab gameId={gameId} online={pres ? pres.online : true} variants={variants} shareTags={pack?.showcase?.photos && !guest ? pack.showcase.tags : undefined} />}
           {view === "timeline" && <TimelineView gameId={gameId} data={data} params={params} online={pres ? pres.online : true} />}
           {view === "community" && <CommunityView data={data} agg={agg} />}
           {page?.type === "roster" &&

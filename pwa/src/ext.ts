@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import ext from "virtual:rcomp-ext";
-import type { CustomPage, GameData, GameMap, User } from "./types";
+import type { CustomPage, GameData, GameMap, Shot, User } from "./types";
 
 /** What a page component of an extension gets. */
 export interface PageProps {
@@ -42,6 +42,9 @@ export interface Extension {
   home?: ComponentType<{ data: GameData; gameId: string; spoilers: boolean }>;
   /** Shown under the open map (what can be met there, say). */
   mapInfo?: ComponentType<MapInfoProps>;
+  /** Shares one screenshot from the photo viewer (its tags first); closed by `onClose`. */
+  /** `tags`: the ids the pack allows for showcase entries. */
+  photoShare?: ComponentType<{ gameId: string; shot: Shot; tags: string[]; onClose: () => void }>;
 }
 
 export const extension: Extension = ext;

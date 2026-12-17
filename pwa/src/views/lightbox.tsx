@@ -40,6 +40,8 @@ export function Lightbox(props: {
   stage?: ComponentChildren;
   /** False hides the save button. */
   canSave?: boolean;
+  /** Given: a share button, which the owner of the page handles. */
+  onShare?: () => void;
   onClose: () => void;
   onDelete?: () => void;
 }) {
@@ -70,6 +72,11 @@ export function Lightbox(props: {
         {props.uiUrl && (
           <button class="btn sm" style={{ color: "#fff" }} aria-pressed={showUi} onClick={() => setShowUi(!showUi)}>
             {showUi ? t("Hide UI") : t("Show UI")}
+          </button>
+        )}
+        {props.onShare && (
+          <button class="icon-btn" aria-label={t("Share")} title={t("Share")} onClick={(e) => { e.stopPropagation(); props.onShare?.(); }}>
+            <Icon name="share" />
           </button>
         )}
         {props.canSave !== false && <SaveButton url={props.url} uiUrl={ui} filename={props.filename} />}
