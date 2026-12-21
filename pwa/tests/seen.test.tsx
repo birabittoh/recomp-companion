@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { milestoneViews } from "../src/catalogue";
-import { GOALS, hasNew, level, placesOf, seenWho, syncSeen, useEntriesSeen, useSeenOwner, useTour } from "../src/seen";
+import { GOALS, hasNew, level, placesOf, resetSeen, seenWho, syncSeen, useEntriesSeen, useSeenOwner, useTour } from "../src/seen";
 import type { MilestoneView } from "../src/catalogue";
 import type { GameData, GameState } from "../src/types";
 import { GameHome } from "../src/views/gamehome";
@@ -40,11 +40,13 @@ const hasState = (s: GameState) => Object.keys(s.milestones ?? {}).length > 0;
 type Store = { base: Record<string, number>; places: Record<string, Record<string, number>>; entries?: Record<string, Record<string, number>> };
 let server: Store | null;
 let patches: number;
+let loads: number;
 
 /** The server's two routes, merging as it does. */
 beforeEach(() => {
   server = null;
   patches = 0;
+  loads = 0;
   vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
     if (init?.method === "PATCH") {
       patches++;
@@ -53,6 +55,8 @@ beforeEach(() => {
       for (const [id, v] of Object.entries(b.base ?? {})) if (server.base[id] === undefined || v < server.base[id]) server.base[id] = v;
       for (const [p, lv] of Object.entries(b.places ?? {})) Object.assign((server.places[p] ??= {}), lv);
       for (const [p, lv] of Object.entries(b.entries ?? {})) (server.entries ??= {})[p] = lv;
+    } else {
+      loads++;
     }
     return new Response(JSON.stringify({ ok: true, seen: server }), { status: 200 });
   });
@@ -153,6 +157,17 @@ describe("seen", () => {
     await waitFor(() => expect(cls("3")).toContain("glow"), { timeout: 2000 });
     await waitFor(() => expect(cls("3")).toBe(""), { timeout: 3000 });
   }, 15000);
+
+  it("drops the cached record after progress was erased", async () => {
+    server = { base: { quests: 2 }, places: {} };
+    render(<Player who="u7" state={{}} />);
+    await waitFor(() => expect(loads).toBe(1));
+    cleanup();
+    server = null;
+    resetSeen();
+    render(<Player who="u7" state={{}} />);
+    await waitFor(() => expect(loads).toBe(2));
+  });
 
   it("shows nothing as new the first time a page is shown", async () => {
     server = { base: { quests: 0 }, places: {} };

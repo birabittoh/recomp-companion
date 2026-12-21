@@ -7,6 +7,7 @@ import { cacheClear, cacheGet, cacheSet } from "./cache";
 import { interceptLinks, navigate, useRoute } from "./router";
 import { guestOn, guestUser, isGuest, setGuestOn, setGuestSpoilers } from "./guest";
 import { onLocalBlobs } from "./local";
+import { resetSeen } from "./seen";
 import { applyTheme } from "./theme";
 import type { AppConfig, GameSummary, User } from "./types";
 import { Spinner } from "./ui";
@@ -113,6 +114,12 @@ function Shell() {
   };
   const setSpoilers = (on: boolean) => setSetting({ spoilers: on });
 
+  const onProgressErased = useCallback(() => {
+    cacheClear();
+    resetSeen();
+    void loadGames();
+  }, [loadGames]);
+
   const onLoggedOut = () => {
     setGuestOn(false);
     cacheClear();
@@ -139,7 +146,7 @@ function Shell() {
       view = guest ? (
         <GuestSettingsView user={auth.user} games={games} onLeave={onLoggedOut} onSetting={setSetting} />
       ) : (
-        <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSetting={setSetting} />
+        <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSetting={setSetting} onProgressErased={onProgressErased} />
       );
       break;
     case "home":

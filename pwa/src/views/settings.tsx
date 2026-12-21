@@ -8,10 +8,19 @@ import { guestVariant, setGuestVariant } from "../guest";
 import { Avatar, ErrorBanner, Spinner, TopBar } from "../ui";
 import { CloudSavesSection } from "./cloudsaves";
 
-export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onLoggedOut: () => void; onSetting: (p: { spoilers?: boolean; share_stats?: boolean }) => void }) {
+export function SettingsView({
+  user, onLoggedOut, onSetting, onProgressErased,
+}: {
+  user: User;
+  onLoggedOut: () => void;
+  onSetting: (p: { spoilers?: boolean; share_stats?: boolean }) => void;
+  onProgressErased: () => void;
+}) {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [confirmErase, setConfirmErase] = useState(false);
+  const [erased, setErased] = useState(false);
   const [wipe, setWipe] = useState<"idle" | "ask">("idle");
   const [typed, setTyped] = useState("");
 
@@ -42,6 +51,14 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
     if (await guard(gone, t("Could not unpair that device."))) {
       setDevices((d) => d && d.filter((x) => x.id !== id));
       setConfirmId(null);
+    }
+  };
+
+  const erase = async () => {
+    if (await guard(api.eraseProgress, t("Could not erase your progress."))) {
+      setConfirmErase(false);
+      setErased(true);
+      onProgressErased();
     }
   };
 
@@ -106,6 +123,20 @@ export function SettingsView({ user, onLoggedOut, onSetting }: { user: User; onL
 
       <h2 class="section-title">{t("Danger zone")}</h2>
       <div class="card">
+        <p class="muted small">
+          {t("Erase the progress the companion keeps for your account. Paired devices, cloud saves, screenshots, creations and votes are kept, and your progress comes back from your save the next time you open the game.")}
+        </p>
+        {confirmErase ? (
+          <div class="row">
+            <button class="btn danger solid" onClick={erase}>{t("Erase")}</button>
+            <button class="btn" onClick={() => setConfirmErase(false)}>{t("Keep")}</button>
+          </div>
+        ) : (
+          <button class="btn danger" onClick={() => { setConfirmErase(true); setErased(false); }}>{t("Erase progress")}</button>
+        )}
+      </div>
+      {erased && <div class="card empty" style={{ marginTop: "16px" }} role="status">{t("Progress erased. It will be synced again the next time you open the game.")}</div>}
+      <div class="card" style={{ marginTop: "16px" }}>
         <p class="muted" style={{ marginTop: 0 }}>
           {t("Deleting your account removes your progress, stats and screenshots from {name}. This cannot be undone.", { name: brand.name })}
         </p>

@@ -85,6 +85,15 @@ async function load(): Promise<void> {
   }
 }
 
+/** Drops the cached record after progress was erased; the next view loads it again. */
+export function resetSeen(): void {
+  loadSeq++;
+  owner = null;
+  store = null;
+  pending = [];
+  changed();
+}
+
 function send(p: SeenPatch): void {
   const o = owner;
   if (!o || !store) return;

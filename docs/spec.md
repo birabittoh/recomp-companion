@@ -221,6 +221,14 @@ per device (429). The key does not have to be in the synced album yet.
 * `GET  /api/v1/me` → `{ ok, user: {id, name, avatar_url}, settings: { spoilers } }`
   or 401. `PATCH /api/v1/me { settings }`. `DELETE /api/v1/me` deletes the
   account and every blob.
+* `DELETE /api/v1/me/progress` (session; `{ ok }`, idempotent) erases
+  the account's stored progress across its games: the merged base states (kept:
+  their runtime definitions), every paired device's state copies, the history
+  (`events`, `days`), the seen markers and the games' community caches (so the
+  erased progress stops counting at the next recompute). Pairing, devices,
+  cloud saves, screenshots, album pictures, creations and votes stay, as do
+  account and settings. The next time a game opens it sends a full sync, which
+  rebuilds the progress from the save.
 * `GET /api/v1/games/:game_id?spoilers=1` returns secret undone entries in
   full (still `secret: true`); without the param the stored preference
   applies.
@@ -1204,6 +1212,9 @@ Web endpoints:
   `milestone`, `achievement` or a page's event kind, which carries that page's
   `label`. Secrets follow the spoiler setting. Stats with a zero delta or
   `daily: false` are omitted.
+
+Erasing stored progress (§3.6) removes the account's events, days and seen
+markers; the next full sync records them again from the save.
 
 ### 8.4 Saving images
 `GET /api/v1/screenshots/:id/raw?download=1` adds `Content-Disposition:

@@ -139,7 +139,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
 
   // Cookie-authenticated mutating routes must come from our own origin.
   const csrfMw = csrf({ origin: new URL(cfg.publicUrl).origin });
-  for (const p of ["/api/v1/pair/*", "/api/v1/me", "/api/v1/screenshots/*", "/api/v1/devices/*", "/api/v1/saves/*", "/api/v1/games/*", "/auth/logout"]) app.use(p, csrfMw);
+  for (const p of ["/api/v1/pair/*", "/api/v1/me", "/api/v1/me/*", "/api/v1/screenshots/*", "/api/v1/devices/*", "/api/v1/saves/*", "/api/v1/games/*", "/auth/logout"]) app.use(p, csrfMw);
 
   app.get("/healthz", (h) => h.json({ ok: true }));
 

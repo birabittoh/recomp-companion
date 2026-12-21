@@ -68,6 +68,7 @@ export const api = {
   seen: (id: string) => call<{ seen: SeenStore | null }>("GET", `/api/v1/games/${enc(id)}/seen`),
   setSeen: (id: string, patch: SeenPatch) => call<unknown>("PATCH", `/api/v1/games/${enc(id)}/seen`, patch),
   aggregate: (id: string) => call<Aggregate>("GET", `/api/v1/games/${enc(id)}/aggregate`),
+  eraseProgress: () => call<unknown>("DELETE", "/api/v1/me/progress"),
   games: async () => list<GameSummary>(await call("GET", "/api/v1/games"), "games"),
   game: (id: string, spoilers?: boolean) => call<GameData>("GET", `/api/v1/games/${enc(id)}${spoilers ? "?spoilers=1" : ""}`),
   screenshots: async (id: string): Promise<{ shots: Shot[]; quota?: Quota }> => {

@@ -164,6 +164,27 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({ ok: true });
   });
 
+  // Erases the account's stored progress across its games (spec 3.6): the merged base states
+  // (keeping runtime definitions), device copies, history, seen markers and aggregate caches.
+  // Pairing, cloud saves, screenshots, album pictures, creations and votes stay; the next time
+  // a game opens it sends a full sync that rebuilds the progress from the save.
+  app.delete("/api/v1/me/progress", async (h) => {
+    const u = await user(h);
+    heavy(c, u);
+    await tx(c.db, async () => {
+      const games = await c.db
+        .prepare("SELECT game_id FROM devices WHERE user_id = ? UNION SELECT game_id FROM game_state WHERE user_id = ?")
+        .all(u.id, u.id) as { game_id: string }[];
+      await c.db.prepare("UPDATE game_state SET state = ? WHERE user_id = ?").run(JSON.stringify(emptyState()), u.id);
+      await c.db.prepare("UPDATE devices SET state = '{}' WHERE user_id = ?").run(u.id);
+      await c.db.prepare("DELETE FROM events WHERE user_id = ?").run(u.id);
+      await c.db.prepare("DELETE FROM days WHERE user_id = ?").run(u.id);
+      await c.db.prepare("DELETE FROM seen WHERE user_id = ?").run(u.id);
+      for (const g of games) await c.db.prepare("DELETE FROM aggregates WHERE game_id = ?").run(g.game_id);
+    });
+    return h.json({ ok: true });
+  });
+
   const pairRow = async (h: Context, raw: unknown) => {
     const ip = clientIp(c, h);
     c.limiter.check(`pairlookup:${ip}`, 30);
