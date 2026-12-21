@@ -188,3 +188,33 @@ test("browse: guests read a pack with no account and no progress", async () => {
   assert.equal((await t.call("GET", "/api/v1/browse/Bad!")).status, 400);
   await t.close();
 });
+
+test("signed in with no game paired: the pack, the sandbox pool and the Showcase work", async () => {
+  const t = mk();
+  const alice = await t.login("alice");
+  const g = await t.call("GET", "/api/v1/games/example", { cookie: alice });
+  assert.equal(g.status, 200);
+  assert.equal(g.json.guest, true);
+  assert.equal(g.json.presence, null);
+  assert.deepEqual(g.json.state.milestones, {});
+  assert.ok(g.json.pack.title);
+  const secret = (c: { milestones: { secret?: boolean; title: string }[] }) => c.milestones.filter((m) => m.secret);
+  assert.ok(secret(g.json.catalogue).every((m) => m.title === "Secret"));
+  // Their own spoiler setting applies.
+  await t.call("PATCH", "/api/v1/me", { cookie: alice, body: { settings: { spoilers: true } } });
+  const spoil = await t.call("GET", "/api/v1/games/example", { cookie: alice });
+  assert.ok(secret(spoil.json.catalogue).some((m) => m.title !== "Secret"));
+  // No pack: 404; no session: 401.
+  assert.equal((await t.call("GET", "/api/v1/games/nope", { cookie: alice })).status, 404);
+  assert.equal((await t.call("GET", "/api/v1/games/example")).status, 401);
+  // A look made in the Sandbox is saved and published without ever pairing a game.
+  const c = await t.call("POST", "/api/v1/games/example/creations", { cookie: alice, body: { kind: "look", data: { v: 1, look: {} } } });
+  assert.equal(c.status, 200, JSON.stringify(c.json));
+  const p = await t.call("POST", `/api/v1/games/example/creations/${c.json.item.id}/publish`, { cookie: alice, body: { tags: ["a"] } });
+  assert.equal(p.status, 200, JSON.stringify(p.json));
+  const bob = await t.login("bob");
+  const list = await t.call("GET", "/api/v1/games/example/showcase", { cookie: bob });
+  assert.ok(list.json.items.some((x: { id: string }) => x.id === c.json.item.id));
+  assert.equal((await t.call("POST", `/api/v1/games/example/showcase/${c.json.item.id}/vote`, { cookie: bob, body: { value: 1 } })).status, 200);
+  await t.close();
+});

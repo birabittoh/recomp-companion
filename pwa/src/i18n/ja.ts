@@ -114,6 +114,7 @@ const ja: Record<string, string> = {
   "No activity recorded yet. Play with the game paired and your days show up here.": "まだ記録がありません。ゲームをペアリングしてプレイすると、日ごとの記録がここに表示されます。",
   "No data yet": "まだデータがありません",
   "No devices paired.": "ペアリング済みのデバイスはありません。",
+  "No game paired yet.": "まだゲームが連携されていません。",
   "No games yet": "まだゲームがありません",
   "No map matches.": "該当するマップがありません。",
   "No stats changed on this day.": "この日は変化した統計がありません。",

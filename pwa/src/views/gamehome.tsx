@@ -69,6 +69,8 @@ export function GameHome(props: {
   spoilers?: boolean;
   /** Set for a guest, who picks the release to browse. */
   onVariant?: (v: string) => void;
+  /** Signed in with no game paired yet: the pack alone, no progress of their own. */
+  unpaired?: boolean;
 }) {
   const { gameId, data } = props;
   const pack = data.pack;
@@ -116,6 +118,11 @@ export function GameHome(props: {
               <button key={v.id} aria-pressed={data.variant === v.id} onClick={() => data.variant !== v.id && props.onVariant!(v.id)}>{pt(v.label)}</button>
             ))}
           </div>
+        )}
+        {props.unpaired && data.guest && (
+          <p class="home-unpaired">
+            {t("No game paired yet.")} <a href="/pair">{t("Enter a pairing code")}</a>
+          </p>
         )}
       </div>
 

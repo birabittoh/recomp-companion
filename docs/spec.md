@@ -230,7 +230,10 @@ per device (429). The key does not have to be in the synced album yet.
   milestones_done, milestones_total, achievements_done, achievements_total }]`
 * `GET  /api/v1/games/:game_id` → `{ pack (theme, maps), catalogue (merged
   categories/milestones/stats/achievements, secrets redacted unless done),
-  state, summary }`
+  state, summary }`. A signed-in player with no device and no stored state for
+  the game gets the guest browsing reply instead (below): the pack with
+  `guest: true`, `presence: null` and an empty state, built with their spoiler
+  setting. A game id the server has no pack for is still 404.
 * `GET  /api/v1/games/:game_id/screenshots` → `[{ id, kind, caption,
   trigger, taken_at, width, height, bytes, url, has_ui, ui_url? }]` (url is a
   short-lived presigned S3 GET when `RCOMP_S3_PROXY=0`, otherwise the
@@ -253,9 +256,11 @@ per device (429). The key does not have to be in the synced album yet.
   title, icon, default_variant, variants }] }` lists every pack, and
   `GET /api/v1/browse/:game_id?variant=<id>&spoilers=1` answers like the games
   reply for an empty state: `guest: true`, `presence: null`, `variant` the one
-  asked for when the pack names it, else `default_variant`. `pack.variants` is
-  `[{ id, label }]`, every variant id the pack names (default first), labelled
-  from `variant_labels` (4.1).
+  asked for when the pack names it, else `default_variant`. The games reply for
+  a signed-in player with no device and no stored state for the game is the
+  same body (at the pack's `default_variant`), so browsing and publishing work
+  before pairing. `pack.variants` is `[{ id, label }]`, every variant id the
+  pack names (default first), labelled from `variant_labels` (4.1).
 * `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
   `{ discord_enabled, dev_login, public_url }`.
 
@@ -315,8 +320,9 @@ Rules:
   never trusted from the request. Limits are in `docs/server.md`.
 * **Browsing without an account** needs no login; saving, publishing, sharing, voting and copying do.
 * **Account deletion** removes the creations, their pictures and the votes the account cast.
-* **Known limit**: `GET /api/v1/games/:id` answers 404 without a paired device, so a signed-in player who never
-  paired sees "No data yet" for the game. Voting and publishing are in practice for paired players; guests can browse.
+* **No game paired**: a signed-in player without a device or stored state reads the pack (3.6); creating,
+  editing, returning a look from the Sandbox, publishing, copying and voting need only the session. Photos
+  still need a paired game, since only it sends screenshots.
 
 ### 3.7 Presence and requests
 

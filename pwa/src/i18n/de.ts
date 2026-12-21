@@ -114,6 +114,7 @@ const de: Record<string, string> = {
   "No activity recorded yet. Play with the game paired and your days show up here.": "Noch keine Aktivität aufgezeichnet. Spiele mit gekoppeltem Spiel, dann erscheinen deine Tage hier.",
   "No data yet": "Noch keine Daten",
   "No devices paired.": "Keine Geräte gekoppelt.",
+  "No game paired yet.": "Noch kein Spiel gekoppelt.",
   "No games yet": "Noch keine Spiele",
   "No map matches.": "Keine Karte gefunden.",
   "No stats changed on this day.": "An diesem Tag haben sich keine Statistiken geändert.",

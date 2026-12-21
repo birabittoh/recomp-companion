@@ -55,12 +55,14 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
     setPick(v);
   };
   const blobs = useLocalBlobs(gameId);
-  const local = guest ? blobs : null;
-  // Secrets are redacted here once the opened blobs say which are done.
-  const askSpoilers = spoilers || !!local;
-  const key = guest ? `browse:${gameId}:${pick ?? ""}:${askSpoilers ? "s" : "n"}` : `game:${gameId}:${spoilers ? "s" : "n"}`;
+  const key = guest ? `browse:${gameId}:${pick ?? ""}:${spoilers || !!blobs ? "s" : "n"}` : `game:${gameId}:${spoilers ? "s" : "n"}`;
   const lang = useLang();
   const [raw, setData] = useState<GameData | null>(() => cacheGet<GameData>(key)?.data ?? null);
+  // The pack alone (a guest, or a signed-in player with no game paired): a save opened in this
+  // browser is then the player's own progress, merged in as for a paired game.
+  const local = guest || raw?.guest ? blobs : null;
+  // Secrets are redacted here once the opened blobs say which are done.
+  const askSpoilers = spoilers || !!local;
   const [strings, setStrings] = useState<PackStrings | null>(() => cachedPackStrings(gameId, lang, raw?.pack ?? null));
   const stringsUrl = raw?.pack?.strings?.[lang];
   useEffect(() => {
@@ -82,8 +84,8 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   const sockLoc = useRef<{ gameId: string; loc: Location } | null>(null);
   const route = LEGACY_ROUTE[tab ?? ""] ?? tab ?? "";
   const [agg, setAgg] = useState<Aggregate | null>(null);
-  // A pack can turn community numbers off for its game.
-  const wantsAgg = !!raw && !guest && raw.pack?.community !== false && ["goals", "trophies", "stats", "community"].includes(route);
+  // A pack can turn community numbers off for its game, and a player with no game paired has none.
+  const wantsAgg = !!raw && !guest && !raw.guest && raw.pack?.community !== false && ["goals", "trophies", "stats", "community"].includes(route);
   // Community numbers are fetched once per game view, when a tab first needs them.
   useEffect(() => {
     setAgg(null);
@@ -98,7 +100,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
 
   const load = useCallback(async () => {
     try {
-      const d = applyVariant(guest ? await api.browseGame(gameId, pick, askSpoilers) : await api.game(gameId));
+      const d = applyVariant(guest ? await api.browseGame(gameId, pick, askSpoilers) : await api.game(gameId, askSpoilers));
       // A socket sample at least as new as the polled one stays.
       const sock = sockLoc.current;
       if (sock && sock.gameId === gameId && (sock.loc.updated_at ?? 0) >= (d.state.location?.updated_at ?? 0)) d.state.location = sock.loc;
@@ -113,7 +115,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
       else if (isNetworkError(e)) setStale(true);
       else setError(t("The server had a problem. Try again in a moment."));
     }
-  }, [gameId, key]);
+  }, [gameId, key, askSpoilers]);
 
   useEffect(() => {
     setData(cacheGet<GameData>(key)?.data ?? null);
@@ -126,14 +128,16 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   }, [load, key]);
 
   // The socket carries the location the moment the game sends it; the poll above stays as fallback.
+  // The pack alone (no game paired) has no presence stream; the socket opens once the game is paired.
+  const paired = !guest && !!data && !data.guest;
   useEffect(() => {
     sockLoc.current = null;
-    if (guest) return;
+    if (!paired) return;
     return openLive(gameId, (loc) => {
       sockLoc.current = { gameId, loc };
       setData((d) => (d ? { ...d, state: { ...d.state, location: loc } } : d));
     });
-  }, [gameId, guest]);
+  }, [gameId, paired]);
 
   onlineRef.current = !!data?.presence?.online && !stale;
 
@@ -147,7 +151,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   const view = route && route !== "settings" && (!data || viewAvailable(route, data)) ? route : undefined;
   const page = pageById(data, view);
   // New progress: kept per player, a save opened in the browser being its own.
-  const seenVersion = useSeenOwner(gameId, seenWho(data, user.id, guest));
+  const seenVersion = useSeenOwner(gameId, seenWho(data, user.id));
   const goals = useMemo(() => (data ? milestoneViews(data.catalogue, data.state) : []), [data]);
   useEffect(() => {
     if (data) syncSeen(goals, Object.keys(data.state.milestones ?? {}).length > 0);
@@ -192,7 +196,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
         {data ? (
           <>
             <div style={{ padding: "0 16px" }}>{banners}</div>
-            <GameHome gameId={gameId} data={data} showBack={showBack} spoilers={spoilers} onVariant={guest ? onVariant : undefined} />
+            <GameHome gameId={gameId} data={data} showBack={showBack} spoilers={spoilers} onVariant={guest ? onVariant : undefined} unpaired={!guest && !!data.guest} />
           </>
         ) : stale ? (
           <div class="empty">{t("Offline and nothing saved for this game yet.")}</div>

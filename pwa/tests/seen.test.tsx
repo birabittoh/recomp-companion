@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { milestoneViews } from "../src/catalogue";
-import { GOALS, hasNew, level, placesOf, syncSeen, useEntriesSeen, useSeenOwner, useTour } from "../src/seen";
+import { GOALS, hasNew, level, placesOf, seenWho, syncSeen, useEntriesSeen, useSeenOwner, useTour } from "../src/seen";
 import type { MilestoneView } from "../src/catalogue";
 import type { GameData, GameState } from "../src/types";
 import { GameHome } from "../src/views/gamehome";
@@ -164,5 +164,21 @@ describe("seen", () => {
     render(<Player who="u5" state={{ milestones: { quests: { done: false, progress: 0 } } }} show={() => <Rows />} />);
     await waitFor(() => expect(server!.entries?.items).toEqual({ "7": 1 }));
     expect([...got!]).toEqual([]);
+  });
+});
+
+describe("seenWho", () => {
+  const data: GameData = { pack: { id: "g", title: "G" }, catalogue: { categories: [], milestones: [], stats: [], achievements: [] }, state: {} };
+  it("is the player's own record for a paired game", () => {
+    expect(seenWho(data, "u1")).toBe("u1");
+  });
+  it("is the browser save's record (or none) for the pack alone, signed in or not", () => {
+    expect(seenWho({ ...data, guest: true }, "u1")).toBeNull();
+    expect(seenWho({ ...data, guest: true, local: true }, "u1")).toBe("local");
+    expect(seenWho({ ...data, guest: true, local: true }, "guest")).toBe("local");
+    expect(seenWho({ ...data, guest: true }, "guest")).toBeNull();
+  });
+  it("is none with no data", () => {
+    expect(seenWho(null, "u1")).toBeNull();
   });
 });

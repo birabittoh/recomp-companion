@@ -276,10 +276,33 @@ export function registerWeb(app: Hono, c: Ctx): void {
     };
   };
 
-  // Guest browsing: the pack as a wiki, no account, no progress. One reply per pack, variant and
-  // spoiler setting, so it is built once and kept until the registry reloads the pack.
+  // Guest browsing, and a signed-in player with no device and no stored state for the game:
+  // the pack as a wiki, no progress. One reply per pack, variant and spoiler setting, so it is
+  // built once and kept until the registry reloads the pack.
   const browseCache = new WeakMap<Pack, Map<string, string>>();
   const browseBudget = (h: Context) => c.limiter.budget(`browse:${clientIp(c, h)}`, c.cfg.rateUserHeavyPerMin);
+  const browseJson = (gid: string, pack: Pack, variant: string | undefined, spoilers: boolean): string => {
+    const key = `${variant ?? ""}:${spoilers ? 1 : 0}`;
+    let per = browseCache.get(pack);
+    if (!per) browseCache.set(pack, (per = new Map()));
+    let body = per.get(key);
+    if (!body) {
+      const state = emptyState();
+      const cat = forVariant(mergeCatalogue(pack, emptyDefs()), variant);
+      body = JSON.stringify({
+        ok: true,
+        guest: true,
+        pack: { ...packOut(gid, pack, variant), variants: packVariants(pack) },
+        catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
+        state: publicState(state),
+        summary: summarize(cat, state),
+        variant: variant ?? null,
+        presence: null,
+      });
+      per.set(key, body);
+    }
+    return body;
+  };
 
   app.get("/api/v1/browse", (h) => {
     browseBudget(h);
@@ -296,29 +319,9 @@ export function registerWeb(app: Hono, c: Ctx): void {
     if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
     const pack = c.packs.get(gid);
     if (!pack) throw new HttpError(404, "not_found");
-    const variants = packVariants(pack);
     const q = h.req.query("variant");
-    const variant = q && variants.some((v) => v.id === q) ? q : pack.default_variant;
-    const spoilers = h.req.query("spoilers") === "1";
-    const key = `${variant ?? ""}:${spoilers ? 1 : 0}`;
-    let per = browseCache.get(pack);
-    if (!per) browseCache.set(pack, (per = new Map()));
-    let body = per.get(key);
-    if (!body) {
-      const state = emptyState();
-      const cat = forVariant(mergeCatalogue(pack, emptyDefs()), variant);
-      body = JSON.stringify({
-        ok: true,
-        guest: true,
-        pack: { ...packOut(gid, pack, variant), variants },
-        catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
-        state: publicState(state),
-        summary: summarize(cat, state),
-        variant: variant ?? null,
-        presence: null,
-      });
-      per.set(key, body);
-    }
+    const variant = q && packVariants(pack).some((v) => v.id === q) ? q : pack.default_variant;
+    const body = browseJson(gid, pack, variant, h.req.query("spoilers") === "1");
     return new Response(body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
   });
 
@@ -327,13 +330,20 @@ export function registerWeb(app: Hono, c: Ctx): void {
     heavy(c, u);
     const gid = h.req.param("game_id");
     if (!GAME_RE.test(gid)) throw new HttpError(400, "bad_game_id");
+    const q = h.req.query("spoilers");
+    const spoilers = q === undefined ? (await settingsOf(u.id)).spoilers : q === "1" || q === "true";
     const known = await c.db
       .prepare("SELECT 1 FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL UNION SELECT 1 FROM game_state WHERE user_id = ? AND game_id = ?")
       .get(u.id, gid, u.id, gid);
-    if (!known) throw new HttpError(404, "not_found");
+    if (!known) {
+      // No device and no progress yet: the player still reads the pack (creations, votes and a
+      // sandbox pool need only a session). Same reply as a guest's, with their spoiler setting.
+      const pack = c.packs.get(gid);
+      if (!pack) throw new HttpError(404, "not_found");
+      const body = browseJson(gid, pack, pack.default_variant, spoilers);
+      return new Response(body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, max-age=30" } });
+    }
     c.watch.set(`${u.id}:${gid}`, c.now());
-    const q = h.req.query("spoilers");
-    const spoilers = q === undefined ? (await settingsOf(u.id)).spoilers : q === "1" || q === "true";
     const { pack, state, cat, summary } = await gameView(u.id, gid);
     return h.json({
       ok: true,

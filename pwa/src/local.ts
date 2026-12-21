@@ -3,8 +3,8 @@ import { fromBase64, toBase64 } from "./blobs";
 import { readFlags, readMilestone, readValue } from "./derive";
 import type { Catalogue, GameData } from "./types";
 
-// Blobs a guest opened in this browser (a save file). They are never uploaded: the pack's
-// rules are applied here as the server does for a paired game.
+// Blobs opened in this browser (a guest's, or a signed-in player with no game paired): never
+// uploaded. The pack's rules are applied here as the server does for a paired game.
 const KEY = "rcomp:local:";
 const EVT = "rcomp:local";
 
@@ -74,7 +74,7 @@ function redact(cat: Catalogue, done: (id: string) => boolean): Catalogue {
   };
 }
 
-/** A guest's reply (fetched with spoilers, so nothing is redacted yet) with their own blobs as its state. */
+/** The pack alone with this browser's save blobs as its state (a guest, or a game not paired). */
 export function withLocal(data: GameData, blobs: Blobs, spoilers: boolean): GameData {
   const milestones: NonNullable<GameData["state"]["milestones"]> = {};
   for (const m of data.catalogue.milestones) {

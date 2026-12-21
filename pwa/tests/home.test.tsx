@@ -102,6 +102,15 @@ describe("GameHome", () => {
     fireEvent.click(screen.getByRole("button", { name: "Menu" }));
     expect(screen.getByRole("menuitem", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   });
+  it("tells a signed-in player with no game paired how to pair", () => {
+    const { container, rerender } = render(<GameHome gameId="g" data={{ ...base, guest: true }} showBack unpaired />);
+    expect(container.querySelector(".home-unpaired")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Enter a pairing code" }).getAttribute("href")).toBe("/pair");
+    rerender(<GameHome gameId="g" data={{ ...base, guest: true }} showBack />);
+    expect(container.querySelector(".home-unpaired")).toBeNull();
+    rerender(<GameHome gameId="g" data={base} showBack unpaired />);
+    expect(container.querySelector(".home-unpaired")).toBeNull();
+  });
 });
 
 describe("goals category filter", () => {

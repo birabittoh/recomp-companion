@@ -69,7 +69,7 @@ export const api = {
   setSeen: (id: string, patch: SeenPatch) => call<unknown>("PATCH", `/api/v1/games/${enc(id)}/seen`, patch),
   aggregate: (id: string) => call<Aggregate>("GET", `/api/v1/games/${enc(id)}/aggregate`),
   games: async () => list<GameSummary>(await call("GET", "/api/v1/games"), "games"),
-  game: (id: string) => call<GameData>("GET", `/api/v1/games/${enc(id)}`),
+  game: (id: string, spoilers?: boolean) => call<GameData>("GET", `/api/v1/games/${enc(id)}${spoilers ? "?spoilers=1" : ""}`),
   screenshots: async (id: string): Promise<{ shots: Shot[]; quota?: Quota }> => {
     const v = await call<any>("GET", `/api/v1/games/${enc(id)}/screenshots`);
     return { shots: list<Shot>(v, "screenshots"), quota: v && !Array.isArray(v) ? v.quota : undefined };

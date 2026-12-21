@@ -306,6 +306,9 @@ export function useTour(ids: string[] | null): { glow: string | null; passed: Se
   return { glow, passed };
 }
 
-/** Whose record a game's data has: the player's own, a save opened in the browser, or none (a guest). */
-export const seenWho = (data: GameData | null, userId: string, guest: boolean): string | null =>
-  !data ? null : guest ? (data.local ? "local" : null) : userId;
+/**
+ * Whose record a game's data has: the player's own (a paired game), a save opened in the browser
+ * (a guest, or a signed-in player with no game paired), or none.
+ */
+export const seenWho = (data: GameData | null, userId: string): string | null =>
+  !data ? null : data.guest ? (data.local ? "local" : null) : userId;
