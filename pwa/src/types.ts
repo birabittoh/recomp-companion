@@ -608,6 +608,8 @@ export interface GameState {
   /** The in-game photo album in display order; absent when the game reports none. */
   album?: AlbumEntry[];
   blobs?: Record<string, BlobInfo>;
+  /** Documents the running game passes on and the server does not store (relay.ts); null: it has none. */
+  relay?: Record<string, BlobInfo | null>;
 }
 
 /** What the loaded save holds: loose item counts and what each holder wears. */

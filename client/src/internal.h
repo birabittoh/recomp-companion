@@ -122,9 +122,12 @@ int rc_builtin_post_ms(const char* url, const char* body, size_t len, int timeou
                        char** out_body, size_t* out_len);
 void rc_builtin_free(void* user, char* body);
 
+void rc_sha256_hex(const uint8_t* p, size_t n, char out[65]);
+
 /* ---- core hooks for tests ---- */
 /* Builds a sync request body from the live state exactly like the worker and
    marks it acknowledged. Requires rcomp_init. */
 int rc__build_sync(int full, rc_buf* out);
+void rc__relay_reply(const char* json); /* a reply's `relay` */
 
 #endif

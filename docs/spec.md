@@ -773,6 +773,39 @@ newest device wins, and a full sync without `blobs` keeps the last ones (no save
 loaded yet). Replies carry `state.blobs.<name>: {hash, size, updated_at}`; the bytes
 are at `GET /api/v1/games/:game_id/blobs/:name?v=<hash>`.
 
+#### 4.4a Relayed documents
+
+What describes the game as it is installed (what its mods add, say) and not the
+player's progress is a relayed document. A device names the ones it has by their
+SHA-256: `state.relay: { "monsters": "<64 hex digits>" }`, `null` for none, names and
+limits as for blobs. The server takes only what its owner approved, by the pack's
+`relay.json` (next to `pack.json`, read again when it changes; without it nothing is
+approved):
+
+```json
+{ "monsters": [{ "sha256": "<64 hex digits>", "title": "whose it is, for the owner" }] }
+```
+
+The replies to `sync` and `ping` have the state of each, `relay: { "monsters": "send" }`:
+
+* `send`: approved and not here. The device posts it to `POST /api/v1/device/relay`
+  `{ device_token, name, data: "<base64>" }`, up to 128 KiB; one whose bytes do not hash
+  to an approved entry gets 403 `not_approved`.
+* `held`: approved and here, whoever sent it.
+* `refused`: not on the list. The client logs the hash and leaves the bytes in its data
+  folder (`relay_<name>.bin`) for the server's owner to look at.
+* `none`: the device said `null`.
+
+A name the reply lacks is one the server does not know of (it restarted, or did not hear
+from the device for 10 minutes): the client sends the hash again. Each document is held
+once for all players, in memory and never in the database, until it leaves the list.
+The web API's `state.relay.<name>` is `{hash, size, updated_at}`, or `null` when the game
+has none or none approved; absent, no game is connected (or its document is on the way)
+and the app shows the last copy its browser kept. The bytes are at
+`GET /api/v1/games/:game_id/relay/:name`, for a player whose own game has it.
+
+#### 4.4b Reads
+
 A milestone or stat with a `read` takes its value from a blob, on the server:
 
 ```json
@@ -1074,6 +1107,16 @@ called on every poll; the call does no I/O. A delta carries only the blobs that
 changed since the last sync, a full sync every blob set. Blobs are never written
 to `companion.json` nor put in a `state` request's answer. `rcomp_clear_blob` sends
 `null`, which removes the blob on the server.
+
+`RCOMP_ABI_MINOR = 12` adds relayed documents (§4.4a):
+
+```c
+int rcomp_set_relay(const char* name, const void* data, size_t len);
+int rcomp_clear_relay(const char* name);
+```
+As for blobs, whose limits they share; one name cannot be both (`RCOMP_ERR_ARG`).
+`rcomp_clear_relay` tells the app there is none, so a game that may have one calls one
+of the two.
 
 `RCOMP_ABI_MINOR = 11` adds the cloud save (§4.6):
 

@@ -5,6 +5,7 @@ import {
   publicUser, readJson, readTempCookie, removeDevice, requireUser, setTempCookie, startSession, userByDiscord,
 } from "./ctx.js";
 import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
+import { dropRelay, publicRelay, relayDoc } from "./relay.js";
 import { effectiveVariant, emptyDefs, emptyState, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, overviewForVariant, publicState, redact, summarize, usedLabels } from "./state.js";
 import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
@@ -160,6 +161,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       await c.db.prepare("DELETE FROM pairs WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?)").run(u.id);
       await c.db.prepare("DELETE FROM users WHERE id = ?").run(u.id);
     });
+    dropRelay(c, u.id);
     clearCookie(c, h, SESSION_COOKIE);
     return h.json({ ok: true });
   });
@@ -370,7 +372,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       ok: true,
       pack: pack ? packOut(gid, pack, effectiveVariant(pack, state.session?.variant)) : null,
       catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
-      state: await withAlbumImages(c, u.id, gid, publicState(state)),
+      state: { ...(await withAlbumImages(c, u.id, gid, publicState(state))), ...publicRelay(c, u.id, gid) },
       summary,
       variant: state.session?.variant ?? null,
       presence: await presence(c, u.id, gid),
@@ -505,6 +507,14 @@ export function registerWeb(app: Hono, c: Ctx): void {
     const headers = { etag: tag, "cache-control": h.req.query("v") === hit.h ? "private, max-age=86400, immutable" : "private, no-cache" };
     if (h.req.header("if-none-match") === tag) return h.body(null, 304, headers);
     return h.body(new Uint8Array(Buffer.from(hit.data, "base64")), 200, { ...headers, "content-type": "application/octet-stream" });
+  });
+
+  // What the player's running game passes on (relay.ts); the app keeps its own copy.
+  app.get("/api/v1/games/:game_id/relay/:name", async (h) => {
+    const u = await user(h);
+    const data = relayDoc(c, u.id, h.req.param("game_id"), h.req.param("name"));
+    if (!data) throw new HttpError(404, "not_found");
+    return h.body(new Uint8Array(data), 200, { "content-type": "application/octet-stream", "cache-control": "private, no-store" });
   });
 
   app.delete("/api/v1/screenshots/:id", async (h) => {

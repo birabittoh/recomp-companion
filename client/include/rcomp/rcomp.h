@@ -15,8 +15,9 @@ extern "C" {
 #define RCOMP_ABI_VERSION 1
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant.
-   7: screenshot UI layer. 8: inventory. 9: album. 10: blobs. 11: cloud save. */
-#define RCOMP_ABI_MINOR 11
+   7: screenshot UI layer. 8: inventory. 9: album. 10: blobs. 11: cloud save.
+   12: relayed documents. */
+#define RCOMP_ABI_MINOR 12
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -205,6 +206,18 @@ RCOMP_API int rcomp_submit_album_image_rgba(const char* key, const uint8_t* rgba
    drops it); a blob never set is left as the server has it. */
 RCOMP_API int rcomp_set_blob(const char* name, const void* data, size_t len);
 RCOMP_API int rcomp_clear_blob(const char* name);
+
+/* The same for a document that is only passed on (ABI minor 12, spec 4.4a,
+   state.relay): what describes the game as it is installed (added by mods, say)
+   and not the player's progress. Only its SHA-256 goes out; the server asks for
+   the bytes when it is on the server's list of approved ones and no other game
+   has sent it, holds them in memory for the players' apps and never stores them.
+   One not on the list is logged and left in <data_dir>/relay_<name>.bin.
+   Counts towards the blobs' limits; a name is a blob's or a relayed document's
+   (else RCOMP_ERR_ARG). rcomp_clear_relay says there is none, so the app forgets
+   the copy it keeps: a game that may have one calls one of the two. */
+RCOMP_API int rcomp_set_relay(const char* name, const void* data, size_t len);
+RCOMP_API int rcomp_clear_relay(const char* name);
 /* Cloud save (ABI minor 11, spec 4.6): the server keeps the account's save file
    for the game (a pack with `cloud_save`), so another device starts from it.
    The host reports its save file whole: once it is loaded (len 0: there is

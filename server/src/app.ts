@@ -1,3 +1,4 @@
+import { RelayStore } from "./relay.js";
 import fs from "node:fs";
 import path from "node:path";
 import { Hono, type Context } from "hono";
@@ -63,6 +64,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
     log,
     watch: new Map(),
     live: new Map(),
+    relay: new RelayStore(cfg.packsDir, log),
   };
 
   // SVGs from packs are only ever shown via <img>; sandbox them if opened directly.
@@ -128,7 +130,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
   const limits = new Map<number, ReturnType<typeof bodyLimit>>();
   app.use("*", async (h, next) => {
     const p = h.req.path;
-    const max = p === "/api/v1/device/sync" ? 512 * 1024 : p === "/api/v1/device/save/put" ? 6 * 1024 * 1024 : p === "/api/v1/device/screenshot" || p === "/api/v1/device/album_image" ? shotBody : CREATION_PATH_RE.test(p) ? 160 * 1024 : 64 * 1024;
+    const max = p === "/api/v1/device/sync" ? 512 * 1024 : p === "/api/v1/device/relay" ? 192 * 1024 : p === "/api/v1/device/save/put" ? 6 * 1024 * 1024 : p === "/api/v1/device/screenshot" || p === "/api/v1/device/album_image" ? shotBody : CREATION_PATH_RE.test(p) ? 160 * 1024 : 64 * 1024;
     let mw = limits.get(max);
     if (!mw) {
       mw = bodyLimit({ maxSize: max, onError: (x) => fail(x, 413, "too_large") });

@@ -476,7 +476,8 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
   the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels) and
   gets the id a link asked for (`focus`).
 * `rcomp/<file>` is this module's `src/<file>`: `useBlob` (`rcomp/blobs`) reads a
-  document the game reported, `pt` and `useLang` translate, `packUrl` finds pack
+  document the game reported, `useRelay` (`rcomp/relay`) one the server only passes on
+  (spec 4.4a; this browser keeps the last copy), `pt` and `useLang` translate, `packUrl` finds pack
   files, `rcomp/ui` has the shared parts.
 * The folder may have its own `package.json`; the Docker build installs it
   (`EXT_DIR` build argument). `preact` always resolves to this module's copy.

@@ -177,6 +177,13 @@ delta sync sends only the blobs that changed, base64, a full sync all of them.
 `companion.json` and of the built-in `state` answer. Mods resolve `set_blob` and
 `clear_blob` (NULL on an older host).
 
+`rcomp_set_relay` / `rcomp_clear_relay` (ABI minor 12, spec 4.4a) do the same for a
+document the server only passes on to the player's app and never stores, such as what
+the game's mods add. A sync has its SHA-256; the bytes go up when a reply asks for them,
+that is when the server's owner approved it and no other game has sent it yet. One not
+approved is logged with its hash and left in `<data_dir>/relay_<name>.bin`.
+Mods resolve `set_relay` and `clear_relay`.
+
 Live stream (ABI minor 4): while the ping or sync reply says `watching`, a
 separate thread sends the newest location to `/api/v1/device/live` (see the
 spec, 3.8). The setters only copy the sample into a small slot under its own

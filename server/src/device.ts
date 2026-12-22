@@ -1,3 +1,4 @@
+import { noteRelay, parseRelay, takeRelay } from "./relay.js";
 import type { Context, Hono } from "hono";
 import { tx } from "./db.js";
 import {
@@ -5,7 +6,7 @@ import {
 } from "./ctx.js";
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
 import {
-  emptyState, flagReader, mergeCatalogue, publicState, splitKey, type Actor, type AlbumEntry, type AS, type Defs, type Flags, type Inventory, type Loc, type MS, type StateDoc,
+  BLOB_RE, MAX_BLOBS, blobBytes, emptyState, flagReader, mergeCatalogue, publicState, splitKey, type Actor, type AlbumEntry, type AS, type Defs, type Flags, type Inventory, type Loc, type MS, type StateDoc,
 } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { albumMissing, storeAlbumImage } from "./album.js";
@@ -204,9 +205,6 @@ function applyState(cur: StateDoc, v: unknown, full: boolean, t: number, pack?: 
   return { doc: out, ignored, touched };
 }
 
-const BLOB_RE = /^[a-z0-9_-]{1,32}$/;
-export const MAX_BLOBS = { n: 8, bytes: 128 * 1024 };
-
 /** Named base64 documents, replaced one by one; null removes one. */
 function parseBlobs(v: unknown, cur: StateDoc["blobs"], t: number): StateDoc["blobs"] {
   if (!isObj(v)) throw new HttpError(400, "bad_request");
@@ -217,9 +215,8 @@ function parseBlobs(v: unknown, cur: StateDoc["blobs"], t: number): StateDoc["bl
       delete out[name];
       continue;
     }
-    if (typeof d !== "string" || d.length % 4 !== 0 || !B64_RE.test(d)) throw new HttpError(400, "bad_request");
-    const bytes = Buffer.from(d, "base64");
-    out[name] = { data: d, h: sha256Hex(bytes).slice(0, 16), size: bytes.length, t };
+    const bytes = blobBytes(d);
+    out[name] = { data: d as string, h: sha256Hex(bytes).slice(0, 16), size: bytes.length, t };
   }
   const all = Object.values(out);
   if (all.length > MAX_BLOBS.n) throw new HttpError(413, "too_many");
@@ -533,6 +530,7 @@ export function registerDevice(app: Hono, c: Ctx): void {
       tz = z;
     }
     const t = nowS(c);
+    const relay = parseRelay(b.state);
     const { doc: next, ignored, touched } = applyState(JSON.parse(d.state) as StateDoc, b.state, full, t, pack);
     await tx(c.db, async () => {
       // First: a per_day goal's count comes from its events.
@@ -544,6 +542,7 @@ export function registerDevice(app: Hono, c: Ctx): void {
       if (pack?.event_shots) await queueEventShot(c, d, bare);
       await recordSnapshot(c, d, tz);
     });
+    noteRelay(c, d, relay, full);
     await storeResponses(c, d, b.responses);
     const missing = await albumMissing(c, d.user_id, d.game_id, next.album?.entries);
     return h.json({
@@ -562,6 +561,13 @@ export function registerDevice(app: Hono, c: Ctx): void {
     const { location, session, blobs: _b, ...rest } = publicState(await mergedState(c, d.user_id, d.game_id));
     const strip = <T extends { updated_at: number }>(o: T | null) => (o ? (({ updated_at: _u, ...r }) => r)(o) : undefined);
     return h.json({ ok: true, state: { ...rest, ...(location && { location: strip(location) }), ...(session && { session: strip(session) }) } });
+  });
+
+  // A document a reply asked for (relay.ts).
+  app.post("/api/v1/device/relay", async (h) => {
+    const b = await readJson(h);
+    takeRelay(c, await authDevice(c, h, b), b);
+    return h.json({ ok: true });
   });
 
   // Uploads decode a large body and write a blob; only a few run at once.

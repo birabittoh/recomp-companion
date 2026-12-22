@@ -1,4 +1,5 @@
 import { type Entry, type Pack, VARIANT_RE } from "./packs.js";
+import { HttpError } from "./util.js";
 
 export interface MS { done: boolean; progress: number; at: number }
 export interface AS { unlocked: boolean; at: number }
@@ -22,6 +23,14 @@ export interface Inventory { items: Record<string, number>; worn: Record<string,
 export interface AlbumEntry { key: string; taken_at: number; fields: Record<string, number>; image?: string }
 /** An opaque document the game reports (a save image), base64; `h` is the start of its SHA-256. */
 export interface Blob { data: string; h: string; size: number; t: number }
+const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+export const BLOB_RE = /^[a-z0-9_-]{1,32}$/;
+export const MAX_BLOBS = { n: 8, bytes: 128 * 1024 };
+/** The bytes of a base64 document in a request. */
+export function blobBytes(v: unknown): Buffer {
+  if (typeof v !== "string" || v.length % 4 !== 0 || !B64_RE.test(v)) throw new HttpError(400, "bad_request");
+  return Buffer.from(v, "base64");
+}
 export interface Sess { playing: boolean; label?: string; variant?: string; t: number }
 
 /** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */

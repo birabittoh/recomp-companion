@@ -157,6 +157,9 @@ typedef struct {
   size_t n;
   uint64_t hash, ack_hash;
   int set, ack_valid, ack_null;
+  /* In state.relay (spec 4.4a) by its SHA-256; the bytes only when a reply asks for them. */
+  int relay, relay_send, relay_refused;
+  char sha[65];
 } blob_st;
 
 /* One album picture on its way to the server. */
@@ -608,15 +611,21 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
     }
   }
   /* Blobs go only in syncs: never in companion.json nor in a request's answer. */
-  if (commit && mode != M_ACKED) {
+  for (int relay = 0; relay < 2 && commit && mode != M_ACKED; relay++) {
     int any = 0;
     for (int i = 0; i < G.nblobs; i++) {
       blob_st* e = &G.blobs[i];
       int same = e->ack_valid && (e->set == 2 ? e->ack_null : !e->ack_null && e->ack_hash == e->hash);
       char* tmp = NULL;
       size_t n = 0;
-      if (!e->set || (mode == M_DELTA && same)) continue;
-      if (e->set == 1) {
+      if (e->relay != relay || !e->set || (mode == M_DELTA && same)) continue;
+      if (e->set == 1 && relay) {
+        n = 64;
+        if (!(tmp = dupstr(e->sha))) {
+          b->oom = 1;
+          continue;
+        }
+      } else if (e->set == 1) {
         n = rc_b64_encoded_len(e->n);
         if (!(tmp = (char*)malloc(n + 1))) {
           b->oom = 1;
@@ -627,7 +636,7 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
       if (!any) {
         if (!first) rc_buf_putc(b, ',');
         first = 0;
-        rc_buf_puts(b, "\"blobs\":{");
+        rc_buf_puts(b, relay ? "\"relay\":{" : "\"blobs\":{");
       } else {
         rc_buf_putc(b, ',');
       }
@@ -1422,6 +1431,87 @@ static void dispatch_request(const rj* req) {
   else respond_err(id, "unsupported");
 }
 
+/* One the server does not take is left in data_dir, for its owner to look at. */
+static void relay_refused(blob_st* e) {
+  char path[460];
+  e->relay_refused = 1;
+  if (G.persist) {
+    snprintf(path, sizeof(path), "%s/relay_%s.bin", G.data_dir, e->name);
+    if (rc_file_write_atomic(path, e->data, e->n) != 0) snprintf(path, sizeof(path), "(not written)");
+  } else {
+    snprintf(path, sizeof(path), "(no data_dir)");
+  }
+  logmsg(RCOMP_LOG_WARN, "relay %s: not approved by this server, sha256 %s", e->name, e->sha);
+  logmsg(RCOMP_LOG_WARN, "relay %s: its data is in %s", e->name, path);
+}
+
+/* `relay` in a reply has what becomes of each relayed document. One the server does
+   not know of (it restarted, or did not hear from us for long) is named again. */
+static void relay_check(const rj* json) {
+  const rj* all = rj_get(json, "relay");
+  if (!all || all->t != RJ_OBJ) return; /* a server without them */
+  for (int i = 0; i < G.nblobs; i++) {
+    blob_st* e = &G.blobs[i];
+    const char* s = rj_str(all, e->name, "");
+    if (!e->relay || !e->set || !e->ack_valid) continue;
+    if (!*s) {
+      e->ack_valid = 0;
+      G.dirty = 1;
+      continue;
+    }
+    /* Changed since it was named: the reply is about the one before. */
+    if (e->set != 1 || e->ack_null || e->ack_hash != e->hash) continue;
+    e->relay_send = strcmp(s, "send") == 0;
+    if (strcmp(s, "refused") != 0) e->relay_refused = 0;
+    else if (!e->relay_refused) relay_refused(e);
+  }
+}
+
+static void drop_token_locked(const char* why);
+
+static int find_relay(void) {
+  for (int i = 0; i < G.nblobs; i++)
+    if (G.blobs[i].relay_send) return i;
+  return -1;
+}
+
+/* A failed one is asked for again by the next reply. */
+static void do_relay(int idx) {
+  blob_st* e = &G.blobs[idx];
+  size_t n = rc_b64_encoded_len(e->n);
+  char* tmp = (char*)malloc(n + 1);
+  rc_buf b;
+  reply r;
+  e->relay_send = 0;
+  if (!tmp) return;
+  rc_b64_encode(e->data, e->n, tmp);
+  rc_buf_init(&b);
+  rc_buf_puts(&b, "{\"device_token\":");
+  rc_buf_json_str(&b, G.token);
+  rc_buf_puts(&b, ",\"name\":");
+  rc_buf_json_str(&b, e->name);
+  rc_buf_puts(&b, ",\"data\":\"");
+  rc_buf_append(&b, tmp, n);
+  rc_buf_puts(&b, "\"}");
+  free(tmp);
+  rc_unlock(&MU);
+  do_post("/api/v1/device/relay", b.p, b.len, &r);
+  rc_buf_free(&b);
+  rc_lock(&MU);
+  G.online = r.status > 0;
+  if (r.status == 401) drop_token_locked("unpaired by server");
+  else if (!r.ok) logmsg(RCOMP_LOG_WARN, "relay failed: HTTP %d", r.status);
+  reply_free(&r);
+}
+
+void rc__relay_reply(const char* json) {
+  rj* j = rj_parse(json, strlen(json));
+  rc_lock(&MU);
+  relay_check(j);
+  rc_unlock(&MU);
+  rj_free(j);
+}
+
 /* Reads requests, live and next_ping_in from a ping or sync reply. */
 static void process_live(const rj* json) {
   const rj* reqs = rj_get(json, "requests");
@@ -1435,6 +1525,7 @@ static void process_live(const rj* json) {
   if (G.live && G.fail == 0 && G.last_sync_mono && G.next_sync_at > G.last_sync_mono + G.next_ping_ms)
     G.next_sync_at = G.last_sync_mono + G.next_ping_ms;
   live_refresh_locked(rj_bool(json, "watching", 0));
+  relay_check(json);
   if (reqs && reqs->t == RJ_ARR)
     for (size_t i = 0; i < reqs->n && !G.stopping; i++) dispatch_request(&reqs->kids[i]);
 }
@@ -2538,6 +2629,10 @@ static void worker_main(void* arg) {
         do_ping();
         continue;
       }
+      if ((idx = find_relay()) >= 0) {
+        do_relay(idx);
+        continue;
+      }
       if (now >= G.next_upload_at && (idx = find_ready()) >= 0) {
         do_upload(idx);
         continue;
@@ -3317,7 +3412,7 @@ static blob_st* blob_find(const char* name) {
   return NULL;
 }
 
-int rcomp_set_blob(const char* name, const void* data, size_t len) {
+static int blob_set(const char* name, const void* data, size_t len, int relay) {
   blob_st* e;
   uint64_t h;
   size_t total = len;
@@ -3329,7 +3424,9 @@ int rcomp_set_blob(const char* name, const void* data, size_t len) {
   e = blob_find(name);
   for (int i = 0; i < G.nblobs; i++)
     if (&G.blobs[i] != e && G.blobs[i].set == 1) total += G.blobs[i].n;
-  if (e && e->set == 1 && e->hash == h && e->n == len) {
+  if (e && e->relay != relay) {
+    rc = RCOMP_ERR_ARG;
+  } else if (e && e->set == 1 && e->hash == h && e->n == len) {
     /* unchanged */
   } else if (total > RC_MAX_BLOB_BYTES || (!e && G.nblobs >= RC_MAX_BLOBS)) {
     rc = RCOMP_ERR_LIMIT;
@@ -3343,12 +3440,15 @@ int rcomp_set_blob(const char* name, const void* data, size_t len) {
         e = &G.blobs[G.nblobs++];
         memset(e, 0, sizeof(*e));
         cpy(e->name, sizeof(e->name), name);
+        e->relay = relay;
       }
       free(e->data);
       e->data = copy;
       e->n = len;
       e->hash = h;
       e->set = 1;
+      e->relay_send = e->relay_refused = 0;
+      if (relay) rc_sha256_hex(copy, len, e->sha);
       G.dirty = 1;
     }
   }
@@ -3356,8 +3456,9 @@ int rcomp_set_blob(const char* name, const void* data, size_t len) {
   return rc;
 }
 
-int rcomp_clear_blob(const char* name) {
+static int blob_clear(const char* name, int relay) {
   blob_st* e;
+  int rc;
   if (!blob_name_ok(name)) return RCOMP_ERR_ARG;
   ENTER(RCOMP_ERR_STATE)
   e = blob_find(name);
@@ -3365,17 +3466,25 @@ int rcomp_clear_blob(const char* name) {
     e = &G.blobs[G.nblobs++];
     memset(e, 0, sizeof(*e));
     cpy(e->name, sizeof(e->name), name);
+    e->relay = relay;
   }
-  if (e && e->set != 2) {
+  rc = !e ? RCOMP_ERR_LIMIT : e->relay != relay ? RCOMP_ERR_ARG : RCOMP_OK;
+  if (rc == RCOMP_OK && e->set != 2) {
     free(e->data);
     e->data = NULL;
     e->n = 0;
     e->set = 2;
+    e->relay_send = 0;
     G.dirty = 1;
   }
   rc_unlock(&MU);
-  return e ? RCOMP_OK : RCOMP_ERR_LIMIT;
+  return rc;
 }
+
+int rcomp_set_blob(const char* name, const void* data, size_t len) { return blob_set(name, data, len, 0); }
+int rcomp_clear_blob(const char* name) { return blob_clear(name, 0); }
+int rcomp_set_relay(const char* name, const void* data, size_t len) { return blob_set(name, data, len, 1); }
+int rcomp_clear_relay(const char* name) { return blob_clear(name, 1); }
 
 int rcomp_album_wants_image(const char* key) {
   int r;

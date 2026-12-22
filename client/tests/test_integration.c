@@ -22,6 +22,7 @@ static int fake_live = 0, fake_ping_in = 30, fake_sync_in = 1;
 static char fake_reqs[1024];
 static char fake_missing[160];           /* album keys the sync reply reports missing, as JSON strings */
 static char fake_cat_ver[20];            /* empty: replies carry no catalogue_version */
+static char fake_relay[80];              /* what a sync reply says of the relayed documents */
 static int fake_ign[3] = {-1, 0, 0};     /* first < 0: no "ignored" object */
 
 static int fake_post(void* user, const char* url, const char* body, size_t len, char** out, size_t* outlen) {
@@ -67,6 +68,10 @@ static int fake_post(void* user, const char* url, const char* body, size_t len, 
         size_t n = strlen(extra);
         snprintf(extra + n, sizeof(extra) - n, ",\"ignored\":{\"milestones\":%d,\"stats\":%d,\"achievements\":%d}",
                  fake_ign[0], fake_ign[1], fake_ign[2]);
+      }
+      if (fake_relay[0]) {
+        size_t n = strlen(extra);
+        snprintf(extra + n, sizeof(extra) - n, ",\"relay\":{%s}", fake_relay);
       }
       if (fake_missing[0]) {
         size_t n = strlen(extra);
@@ -795,6 +800,29 @@ int main(void) {
   CHECK(j && rj_get(rj_get(rj_get(j, "state"), "stats"), "steps") != NULL);
   rj_free(j);
   free(b);
+
+  /* a relayed document: its hash, then the bytes once asked for; one refused is left in data_dir */
+  {
+    const char* path = "/api/v1/device/relay";
+    pthread_mutex_lock(&mu);
+    snprintf(fake_relay, sizeof(fake_relay), "\"mods\":\"send\"");
+    pthread_mutex_unlock(&mu);
+    CHECK(rcomp_set_relay("mods", "hello", 5) == RCOMP_OK);
+    b = wait_req(path, 1, 8000);
+    CHECK(b && strstr(b, "\"name\":\"mods\"") && strstr(b, "\"data\":\"aGVsbG8=\""));
+    free(b);
+    pthread_mutex_lock(&mu);
+    snprintf(fake_relay, sizeof(fake_relay), "\"mods\":\"refused\"");
+    pthread_mutex_unlock(&mu);
+    CHECK(rcomp_set_relay("mods", "other", 5) == RCOMP_OK);
+    for (int i = 0; i < 80 && !(cf = read_file("relay_mods.bin")); i++) rc_sleep_ms(100);
+    CHECK(cf && strncmp(cf, "other", 5) == 0);
+    free(cf);
+    CHECK(count_path(path) == 1);
+    pthread_mutex_lock(&mu);
+    fake_relay[0] = 0;
+    pthread_mutex_unlock(&mu);
+  }
 
   /* a 401 drops the token */
   pthread_mutex_lock(&mu);

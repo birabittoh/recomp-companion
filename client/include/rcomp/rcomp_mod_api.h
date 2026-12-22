@@ -58,6 +58,8 @@ typedef int (*rcomp_album_wants_image_fn)(const char* key);
 typedef int (*rcomp_submit_album_image_rgba_fn)(const char* key, const uint8_t* rgba, int w, int h, int stride);
 typedef int (*rcomp_set_blob_fn)(const char* name, const void* data, size_t len);
 typedef int (*rcomp_clear_blob_fn)(const char* name);
+typedef int (*rcomp_set_relay_fn)(const char* name, const void* data, size_t len);
+typedef int (*rcomp_clear_relay_fn)(const char* name);
 typedef int (*rcomp_set_session_label_fn)(const char* label);
 typedef int (*rcomp_set_variant_fn)(const char* variant);
 typedef int (*rcomp_request_screenshot_fn)(int kind, const char* trigger, const char* caption);
@@ -145,6 +147,8 @@ typedef struct rcomp_mod_api {
   /* ABI minor 10: NULL on an older host. */
   rcomp_set_blob_fn set_blob;
   rcomp_clear_blob_fn clear_blob;
+  rcomp_set_relay_fn set_relay;
+  rcomp_clear_relay_fn clear_relay;
 } rcomp_mod_api;
 
 /* Returns 0 when every symbol resolved and the ABI version matches. On
@@ -213,6 +217,8 @@ static inline int rcomp_mod_resolve(rcomp_mod_api* out) {
   RC_MOD_OPT(out->submit_album_image_rgba, "rcomp_submit_album_image_rgba");
   RC_MOD_OPT(out->set_blob, "rcomp_set_blob");
   RC_MOD_OPT(out->clear_blob, "rcomp_clear_blob");
+  RC_MOD_OPT(out->set_relay, "rcomp_set_relay");
+  RC_MOD_OPT(out->clear_relay, "rcomp_clear_relay");
 #undef RC_MOD_OPT
   if (missing || out->abi_version() != RCOMP_ABI_VERSION) {
     memset(out, 0, sizeof(*out));

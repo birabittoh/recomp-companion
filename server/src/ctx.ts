@@ -1,3 +1,4 @@
+import type { RelayStore } from "./relay.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { Db } from "./db.js";
@@ -36,6 +37,8 @@ export interface Ctx {
   watch: Map<string, number>;
   /** user:game -> open live sockets (as send functions); non empty means a viewer is watching live. */
   live: Map<string, Set<(msg: string) => void>>;
+  /** Device -> the documents it passes to the player's app; never written anywhere (relay.ts). */
+  relay: RelayStore;
 }
 
 export const nowS = (c: Ctx): number => Math.floor(c.now() / 1000);
@@ -233,4 +236,5 @@ export async function removeDevice(c: Ctx, d: DeviceRow): Promise<void> {
     await saveBase(c, d.user_id, d.game_id, mergeStates([base.state, JSON.parse(d.state) as StateDoc]));
     await c.db.prepare("DELETE FROM devices WHERE id = ?").run(d.id);
   });
+  c.relay.devices.delete(d.id);
 }

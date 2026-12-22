@@ -5,6 +5,7 @@ import { HttpError, ID_RE, randomHex } from "./util.js";
 import type { Loc, StateDoc } from "./state.js";
 import { parseLocation } from "./device.js";
 import { attachShot } from "./history.js";
+import { relayStatus } from "./relay.js";
 
 export const REQUEST_TTL_S = 60;
 const ONLINE_S = 90;
@@ -113,7 +114,7 @@ export async function pollHint(c: Ctx, d: DeviceRow): Promise<{ live: boolean; w
 }
 
 export async function pendingFor(c: Ctx, d: DeviceRow) {
-  return { requests: await takeRequests(c, d), ...(await pollHint(c, d)), catalogue_version: c.packs.get(d.game_id)?.catalogue_version ?? "" };
+  return { requests: await takeRequests(c, d), ...(await pollHint(c, d)), catalogue_version: c.packs.get(d.game_id)?.catalogue_version ?? "", relay: relayStatus(c, d) };
 }
 
 export function registerLive(app: Hono, c: Ctx): void {

@@ -323,6 +323,28 @@ static void test_state_diff(void) {
     CHECK(rcomp_submit_album_image_rgba("p1", px, 1, 1, 4) == RCOMP_ERR_STATE);
   }
 
+  /* SHA-256, at the lengths where the padding changes (values from Python's hashlib). */
+  {
+    char hex[65];
+    uint8_t a[128];
+    memset(a, 'a', sizeof(a));
+    static const struct { size_t n; const char* h; } T[] = {
+        
+        {0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {3, "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0"},
+        {55, "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318"},
+        {56, "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a"},
+        {63, "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34"},
+        {64, "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"},
+        {65, "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0"},
+        {120, "2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c"},
+        {128, "6836cf13bac400e9105071cd6af47084dfacad4e5e302c94bfed24e013afb73e"},};
+    for (size_t i = 0; i < sizeof(T) / sizeof(T[0]); i++) {
+      rc_sha256_hex(a, T[i].n, hex);
+      CHECK(strcmp(hex, T[i].h) == 0);
+    }
+  }
+
   /* Blobs: base64 in syncs, unchanged bytes are no change, limits, clear sends null. */
   {
     static uint8_t big[128 * 1024];
@@ -354,6 +376,31 @@ static void test_state_diff(void) {
     rc_buf_init(&b);
     CHECK(rc__build_sync(0, &b) == RCOMP_OK);
     CHECK(strstr(b.p, "\"blobs\":{\"mac\":null}") != NULL);
+    rc_buf_free(&b);
+
+    /* Relayed: apart from the blobs, sharing their names and limits, and sent
+       again once a reply shows the server no longer has it. */
+    CHECK(rcomp_set_relay("save", save, 5) == RCOMP_ERR_ARG);
+    CHECK(rcomp_clear_relay("save") == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_relay("mods", save, 5) == RCOMP_OK);
+    CHECK(rcomp_set_blob("mods", save, 5) == RCOMP_ERR_ARG);
+    CHECK(rcomp_set_relay("more", big, sizeof big) == RCOMP_ERR_LIMIT);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"relay\":{\"mods\":\"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"}") != NULL && strstr(b.p, "blobs") == NULL);
+    rc_buf_free(&b);
+    const char* replies[] = {"{}", "{\"relay\":{\"mods\":\"held\"}}", "{\"relay\":{}}"};
+    for (int i = 0; i < 3; i++) {
+      rc__relay_reply(replies[i]);
+      rc_buf_init(&b);
+      CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+      CHECK((strstr(b.p, "\"relay\"") != NULL) == (i == 2));
+      rc_buf_free(&b);
+    }
+    CHECK(rcomp_clear_relay("mods") == RCOMP_OK);
+    rc_buf_init(&b);
+    CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+    CHECK(strstr(b.p, "\"relay\":{\"mods\":null}") != NULL);
     rc_buf_free(&b);
   }
 
