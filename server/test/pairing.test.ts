@@ -77,6 +77,21 @@ test("pair/start validates input and is rate limited per IP", async () => {
   await t.close();
 });
 
+test("a paired device can be renamed by its owner only", async () => {
+  const t = mk();
+  const cookie = await t.login();
+  const s = await t.call("POST", "/api/v1/device/pair/start", { body: { game_id: "example", device_name: "localhost" } });
+  await t.call("POST", "/api/v1/pair/claim", { cookie, body: { pair_code: s.json.pair_code } });
+  await t.call("POST", "/api/v1/device/pair/poll", { body: { pair_code: s.json.pair_code, pair_secret: s.json.pair_secret } });
+  const id = (await t.call("GET", "/api/v1/devices", { cookie })).json.devices[0].id;
+  assert.equal((await t.call("PATCH", `/api/v1/devices/${id}`, { cookie, body: { name: "  " } })).status, 400);
+  assert.equal((await t.call("PATCH", `/api/v1/devices/${id}`, { body: { name: "x" } })).status, 401);
+  assert.equal((await t.call("PATCH", `/api/v1/devices/nope`, { cookie, body: { name: "x" } })).status, 404);
+  assert.equal((await t.call("PATCH", `/api/v1/devices/${id}`, { cookie, body: { name: " Phone " } })).json.name, "Phone");
+  assert.equal((await t.call("GET", "/api/v1/devices", { cookie })).json.devices[0].name, "Phone");
+  await t.close();
+});
+
 test("unpair from device and from web gives 401 unpaired", async () => {
   const t = mk();
   const cookie = await t.login();

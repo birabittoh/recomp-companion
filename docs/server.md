@@ -116,6 +116,7 @@ bare array the server wraps it in the usual envelope:
   Each shot has `has_ui`, and `ui_url` when true; `bytes` and `user_bytes`
   count the UI layer too. Timeline event shots carry the same two fields.
 * `GET /api/v1/devices` returns `{ok, devices: [...]}`.
+* `PATCH /api/v1/devices/:id` `{name}` renames a device (1 to 64 characters), on its cloud saves too.
 * `GET /api/v1/games/:id` returns `{ok, pack, catalogue, state, summary}`.
   `pack` is `{id, title, short_title, icon, base_url, theme, maps, strings, ...}` or `null`
   when the game has no pack; `strings` is described under Translations. `?spoilers=1` (or the stored preference) returns

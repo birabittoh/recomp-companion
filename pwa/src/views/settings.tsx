@@ -19,6 +19,8 @@ export function SettingsView({
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [renamed, setRenamed] = useState(0);
   const [confirmErase, setConfirmErase] = useState(false);
   const [erased, setErased] = useState(false);
   const [wipe, setWipe] = useState<"idle" | "ask">("idle");
@@ -51,6 +53,20 @@ export function SettingsView({
     if (await guard(gone, t("Could not unpair that device."))) {
       setDevices((d) => d && d.filter((x) => x.id !== id));
       setConfirmId(null);
+    }
+  };
+
+  const rename = async (e: Event) => {
+    e.preventDefault();
+    if (!editing) return;
+    const { id, name } = editing;
+    if (!name.trim()) return;
+    let saved = name;
+    if (await guard(async () => void (saved = (await api.renameDevice(id, name)).name), t("Could not rename that device."))) {
+      setDevices((d) => d && d.map((x) => (x.id === id ? { ...x, name: saved } : x)));
+      setEditing(null);
+      // The cloud saves below name the devices too.
+      setRenamed((n) => n + 1);
     }
   };
 
@@ -100,7 +116,15 @@ export function SettingsView({
           {devices.map((d) => (
             <div class="item" key={d.id}>
               <div class="body">
-                <div class="title">{d.name}</div>
+                {editing?.id === d.id ? (
+                  <form class="row" onSubmit={rename}>
+                    <input class="text plain grow" aria-label={t("Device name")} value={editing.name} maxLength={64} autoFocus autocomplete="off" onInput={(e) => setEditing({ id: d.id, name: (e.target as HTMLInputElement).value })} />
+                    <button type="submit" class="btn sm primary" disabled={!editing.name.trim()}>{t("Save")}</button>
+                    <button type="button" class="btn sm" onClick={() => setEditing(null)}>{t("Cancel")}</button>
+                  </form>
+                ) : (
+                  <div class="title">{d.name}</div>
+                )}
                 <div class="muted small">
                   {[d.game_title ?? d.game_id, d.platform, d.last_seen ? t("seen {when}", { when: formatDate(d.last_seen) }) : ""].filter(Boolean).join(" · ")}
                 </div>
@@ -110,8 +134,11 @@ export function SettingsView({
                   <button class="btn sm danger solid" onClick={() => unpair(d.id)}>{t("Unpair")}</button>
                   <button class="btn sm" onClick={() => setConfirmId(null)}>{t("Keep")}</button>
                 </div>
-              ) : (
-                <button class="btn sm danger" aria-label={t("Unpair {name}", { name: d.name })} onClick={() => setConfirmId(d.id)}>{t("Unpair")}</button>
+              ) : editing?.id === d.id ? null : (
+                <div class="row">
+                  <button class="btn sm" aria-label={t("Edit {name}", { name: d.name })} onClick={() => setEditing({ id: d.id, name: d.name })}>{t("Edit")}</button>
+                  <button class="btn sm danger" aria-label={t("Unpair {name}", { name: d.name })} onClick={() => setConfirmId(d.id)}>{t("Unpair")}</button>
+                </div>
               )}
             </div>
           ))}
@@ -119,7 +146,7 @@ export function SettingsView({
       )}
       <div class="row" style={{ marginTop: "12px" }}><a class="btn" href="/pair">{t("Pair another device")}</a></div>
 
-      <CloudSavesSection onLoggedOut={onLoggedOut} />
+      <CloudSavesSection key={renamed} onLoggedOut={onLoggedOut} />
 
       <h2 class="section-title">{t("Danger zone")}</h2>
       <div class="card">

@@ -525,6 +525,20 @@ export function registerWeb(app: Hono, c: Ctx): void {
     return h.json({ ok: true, devices: rows.map((d) => ({ ...d, game_title: gameTitle(d.game_id) })) });
   });
 
+  // The player's own name for a device; cloud saves show it too.
+  app.patch("/api/v1/devices/:id", async (h) => {
+    const u = await user(h);
+    const b = await readJson(h);
+    const name = typeof b.name === "string" ? b.name.trim().slice(0, 64) : "";
+    if (!name) throw new HttpError(400, "bad_name");
+    const id = h.req.param("id");
+    const r = await c.db.prepare("UPDATE devices SET name = ? WHERE id = ? AND user_id = ? AND token_hash IS NOT NULL").run(name, id, u.id);
+    if (!r.changes) throw new HttpError(404, "not_found");
+    await c.db.prepare("UPDATE saves SET device_name = ? WHERE device_id = ? AND user_id = ?").run(name, id, u.id);
+    await c.db.prepare("UPDATE save_heads SET holder_name = ? WHERE holder = ? AND user_id = ?").run(name, id, u.id);
+    return h.json({ ok: true, name });
+  });
+
   app.delete("/api/v1/devices/:id", async (h) => {
     const u = await user(h);
     const d = await c.db.prepare("SELECT * FROM devices WHERE id = ? AND user_id = ?").get(h.req.param("id"), u.id) as DeviceRow | undefined;

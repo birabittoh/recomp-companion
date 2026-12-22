@@ -6,6 +6,11 @@
 #include "internal.h"
 #include "platform.h"
 
+#ifdef __ANDROID__
+#include <strings.h>
+#include <sys/system_properties.h>
+#endif
+
 #ifdef _WIN32
 #include <bcrypt.h>
 #ifdef _MSC_VER
@@ -259,6 +264,17 @@ int rc_random(void* buf, size_t n) {
 
 void rc_hostname(char* out, size_t n) {
   out[0] = 0;
+#ifdef __ANDROID__
+  /* gethostname is "localhost" on every phone: the name is the maker and model. */
+  char maker[PROP_VALUE_MAX] = "", model[PROP_VALUE_MAX] = "";
+  __system_property_get("ro.product.manufacturer", maker);
+  __system_property_get("ro.product.model", model);
+  if (model[0]) {
+    if (!maker[0] || strncasecmp(model, maker, strlen(maker)) == 0) snprintf(out, n, "%s", model);
+    else snprintf(out, n, "%s %s", maker, model);
+    return;
+  }
+#endif
   if (gethostname(out, n) != 0) out[0] = 0;
   out[n - 1] = 0;
 }

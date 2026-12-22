@@ -259,7 +259,7 @@ per device (429). The key does not have to be in the synced album yet.
   new URL. The pictures are always proxied, whatever `RCOMP_S3_PROXY` says. The
   games reply also carries the pack's pages for the effective variant as
   `pack.pages` (4.3).
-* `GET  /api/v1/devices`, `DELETE /api/v1/devices/:id`
+* `GET  /api/v1/devices`, `PATCH /api/v1/devices/:id` `{name}`, `DELETE /api/v1/devices/:id`
 * Guest browsing, no session: `GET /api/v1/browse` → `{ ok, games: [{ game_id,
   title, icon, default_variant, variants }] }` lists every pack, and
   `GET /api/v1/browse/:game_id?variant=<id>&spoilers=1` answers like the games
