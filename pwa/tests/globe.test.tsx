@@ -115,6 +115,18 @@ describe("floors of a model", () => {
     index: Uint32Array.from(heights.flatMap((h, i) => (h < 0 ? [2, 1, 0, 3, 2, 0] : [0, 1, 2, 0, 2, 3]).map((k) => k + i * 4))),
     uv: new Float32Array(), look: new Uint8Array(), tint: new Uint8Array(), solid: heights.length * 6,
   });
+  it("reads the billboards after the triangles", () => {
+    const d = new DataView(new ArrayBuffer(4 * 16 + 6 + 14));
+    [0, 1, 2].forEach((n, i) => d.setUint16(64 + i * 2, n + 1, true));
+    [1, 3, 250, -100, 40].forEach((n, i) => d.setInt16(70 + i * 2, n, true));
+    d.setInt8(81, 127);
+    const m = readMesh(d.buffer, [4, 3, 0, 1])!;
+    expect([...m.pivot!].map((v) => Math.round(v * 100))).toEqual([0, 0, 0, 250, -100, 40, 250, -100, 40, 250, -100, 40]);
+    expect([...m.axis!]).toEqual([0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]);
+    expect(readMesh(d.buffer, [4, 3, 0])).toBeNull();
+    d.setUint16(72, 9, true);
+    expect(readMesh(d.buffer, [4, 3, 0, 1])).toBeNull();
+  });
   it("puts what has a height on the ground under it, not on the roof", () => {
     const m = floors(1, 4, 9);
     expect(heightAt(m, 3, 5)).toBe(9);

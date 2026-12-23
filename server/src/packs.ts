@@ -230,7 +230,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
   if (m.model !== undefined) {
     const d = m.model;
     const nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
-    if (!isObj(d) || !safeRel(d.src) || !safeRel(d.tiles) || !nums([d.tile, d.layers], 2) || !nums(d.count, 3) || !nums(d.box, 4)) errors.push(`${at}: model needs src, tiles, tile, layers, count, box`);
+    if (!isObj(d) || !safeRel(d.src) || !safeRel(d.tiles) || !nums([d.tile, d.layers], 2) || !(nums(d.count, 3) || nums(d.count, 4)) || !nums(d.box, 4)) errors.push(`${at}: model needs src, tiles, tile, layers, count, box`);
     else if (m.transform === undefined) errors.push(`${at}: model needs transform`);
     else if ((d.front !== undefined && typeof d.front !== "boolean") || (d.tilt !== undefined && !nums([d.tilt], 1))) errors.push(`${at}: model has a bad front or tilt`);
   }

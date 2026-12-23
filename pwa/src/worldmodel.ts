@@ -15,14 +15,20 @@ export interface WorldMesh {
   /** Triangles: the opaque ones first. */
   index: Uint32Array;
   solid: number;
+  /** Billboards, if there are any. Of each vertex: what it turns around, and the axis it keeps to (all 0: none, it turns
+   * every way), then 1 if it is part of one. `at` is then as seen from the front: x to the right, y along the axis. */
+  pivot?: Float32Array;
+  axis?: Float32Array;
 }
 
 const STEP = 16;
 const XYZ = 100;
 const UV = 512;
+const BOARD = 14;
 
-export function readMesh(b: ArrayBuffer, [vertices, solid, glass]: [number, number, number]): WorldMesh | null {
-  if (b.byteLength !== vertices * STEP + (solid + glass) * 2) return null;
+export function readMesh(b: ArrayBuffer, [vertices, solid, glass, boards = 0]: [number, number, number, number?]): WorldMesh | null {
+  const end = vertices * STEP + (solid + glass) * 2;
+  if (b.byteLength !== end + boards * BOARD) return null;
   const d = new DataView(b);
   const m: WorldMesh = { at: new Float32Array(vertices * 3), uv: new Float32Array(vertices * 2), look: new Uint8Array(vertices * 2), tint: new Uint8Array(vertices * 3), index: new Uint32Array(solid + glass), solid };
   for (let i = 0; i < vertices; i++) {
@@ -32,10 +38,24 @@ export function readMesh(b: ArrayBuffer, [vertices, solid, glass]: [number, numb
     for (let k = 0; k < 3; k++) m.tint[i * 3 + k] = d.getUint8(i * STEP + 12 + k);
   }
   for (let i = 0; i < m.index.length; i++) if ((m.index[i] = d.getUint16(vertices * STEP + i * 2, true)) >= vertices) return null;
+  if (boards) {
+    const pivot = (m.pivot = new Float32Array(vertices * 3));
+    const axis = (m.axis = new Float32Array(vertices * 4));
+    for (let o = end; o < b.byteLength; o += BOARD) {
+      const first = d.getUint16(o, true);
+      const last = first + d.getUint16(o + 2, true);
+      if (last > vertices) return null;
+      for (let i = first; i < last; i++) {
+        for (let k = 0; k < 3; k++) pivot[i * 3 + k] = d.getInt16(o + 4 + k * 2, true) / XYZ;
+        for (let k = 0; k < 3; k++) axis[i * 4 + k] = d.getInt8(o + 10 + k) / 127;
+        axis[i * 4 + 3] = 1;
+      }
+    }
+  }
   return m;
 }
 
-/** The same surface with no edge longer than `longest` on the ground, so that it can bend. Triangles that share an
+/** The same surface (but for billboards, which stay as they are seen from the front) with no edge longer than `longest` on the ground, so that it can bend. Triangles that share an
  * edge cut it at the same point: no gaps. */
 export function split(m: WorldMesh, longest: number): WorldMesh {
   const at = [...m.at];
@@ -131,6 +151,9 @@ layout(location = 0) in vec3 at;
 layout(location = 1) in vec2 uv;
 layout(location = 2) in vec2 look;
 layout(location = 3) in vec3 tint;
+layout(location = 4) in vec3 pivot;
+layout(location = 5) in vec4 axis;     // w: part of a billboard
+uniform mat3 facing;    // the camera's right, up and back
 out vec3 tile;
 out vec3 shade;
 out float alpha;
@@ -139,7 +162,18 @@ void main() {
   tile = vec3(uv, look.x);
   alpha = look.y / 255.0;
   shade = tint;
-  put(at);
+  vec3 p = at;
+  if (axis.w > 0.0) {
+    mat3 turn = facing;
+    if (axis.xyz != vec3(0.0)) {
+      // Upright: it only turns about its axis, as far as it can to the camera.
+      vec3 up = normalize(axis.xyz), across = cross(up, facing[2]);
+      across = normalize(dot(across, across) > 1e-4 ? across : facing[0]);
+      turn = mat3(across, up, cross(across, up));
+    }
+    p = pivot + turn * (at - pivot);
+  }
+  put(p);
 }`;
 
 /** Quads of the sea across and down. It reaches the poles, and on the plane well past the world's sides. */
@@ -234,6 +268,10 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
   buffer(1, fine.uv as BufferSource, 2, gl.FLOAT);
   buffer(2, fine.look as BufferSource, 2, gl.UNSIGNED_BYTE);
   buffer(3, fine.tint as BufferSource, 3, gl.UNSIGNED_BYTE, true);
+  if (fine.pivot && fine.axis) {
+    buffer(4, fine.pivot as BufferSource, 3, gl.FLOAT);
+    buffer(5, fine.axis as BufferSource, 4, gl.FLOAT);
+  } else gl.vertexAttrib4f(5, 0, 0, 0, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, fine.index as BufferSource, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
@@ -285,6 +323,7 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
         gl.uniform4fv(u("rect"), g);
         gl.uniform3fv(u("fit"), model.at);
         gl.uniform3fv(u("eye"), c.eye);
+        gl.uniformMatrix3fv(u("facing"), false, [...c.right, ...c.up, ...c.back]);
         gl.uniform1i(u("globe"), shape === "globe" ? 1 : 0);
         gl.uniform1i(u("lone"), model.sea.length ? 0 : 1);
         gl.uniform1i(u("tiles"), 1);

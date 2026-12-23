@@ -251,8 +251,8 @@ interface ModelFiles {
   v?: string;
   tile: number;
   layers: number;
-  /** Vertices, corners of opaque triangles, corners of see-through ones. */
-  count: [number, number, number];
+  /** Vertices, corners of opaque triangles, corners of see-through ones, billboards. */
+  count: [number, number, number, number?];
   /** Triangles show from their front only: a room is seen into through its near walls. */
   front?: boolean;
 }

@@ -481,7 +481,11 @@ shows triangles from their front only (corners counterclockwise), so that a room
 both sides is in the file twice. `tilt` (optional, radians) is for a map that is a side view: how far off straight on it is first
 seen, 0 for not at all; such a map tilts both ways. A marker's `height` (optional, the model's units) puts it on the highest ground
 that is not above it, where a place has several floors; without one, markers and the player go by the nearest marker that has it.
-Its `beyond: [x, y]` (optional, map pixels) is its place in 3D when that is past the picture, and `x`, `y` are on the edge.
+A fourth number in `count` (optional) is how many billboards the map has, parts that always face the camera. They are listed after the
+triangles: u16 first vertex, u16 how many, i16 x, y, z (1/100 of a unit) of the point it turns around, i8 x, y, z (1/127) of the axis
+it stays upright on (0, 0, 0: it turns every way), u8 unused. Their vertices are as seen from the front: around that point, x to the right, y up
+the axis, z to the viewer.
+A marker's `beyond: [x, y]` (optional, map pixels) is its place in 3D when that is past the picture, and `x`, `y` are on the edge.
 Ids missing from the variant's `maps` are skipped, titles and
 region labels (the `group`s) come from `maps`.
 Members of one `alt` group may share a rectangle (each with its own `k`, `ox`, `oy`);
