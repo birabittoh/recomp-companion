@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { milestoneViews } from "../src/catalogue";
 import { GOALS, hasNew, level, placesOf, resetSeen, seenWho, syncSeen, useEntriesSeen, useSeenOwner, useTour } from "../src/seen";
+import { extension } from "../src/ext";
 import type { MilestoneView } from "../src/catalogue";
 import type { GameData, GameState } from "../src/types";
 import { GameHome } from "../src/views/gamehome";
@@ -114,6 +115,16 @@ describe("seen", () => {
 
     const again = render(<Player who="u2" state={later} show={() => <GameHome gameId="g" data={data(later)} showBack={false} />} />);
     await waitFor(() => expect(dots(again.container)).toEqual([false, true, true]));
+  });
+
+  it("puts a dot on the tiles the extension names", async () => {
+    extension.useNewViews = () => ["quests"];
+    try {
+      const home = render(<Player who="u11" state={{}} show={() => <GameHome gameId="g" data={data({})} showBack={false} />} />);
+      expect(dots(home.container)).toEqual([false, false, true]);
+    } finally {
+      delete extension.useNewViews;
+    }
   });
 
   it("lowers what was seen when the level goes down", async () => {

@@ -115,8 +115,8 @@ describe("replies asked for ahead", () => {
 describe("pushed blobs", () => {
   const info = (hash: string) => ({ hash, size: 1, updated_at: 1 });
   it("win over a reply asked for before them only", () => {
-    const pushed = new Map([["battle", { at: 10, info: info("new") }], ["gone", { at: 10, info: null }]]);
-    expect(withPushed({ battle: info("old"), gone: info("g"), save: info("s") }, pushed, 5)).toEqual({ battle: info("new"), save: info("s") });
-    expect(withPushed({ battle: info("later") }, pushed, 11)).toEqual({ battle: info("later") });
+    const pushed = new Map([["live", { at: 10, info: info("new") }], ["gone", { at: 10, info: null }]]);
+    expect(withPushed({ live: info("old"), gone: info("g"), save: info("s") }, pushed, 5)).toEqual({ live: info("new"), save: info("s") });
+    expect(withPushed({ live: info("later") }, pushed, 11)).toEqual({ live: info("later") });
   });
 });

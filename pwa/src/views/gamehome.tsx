@@ -78,6 +78,8 @@ export function GameHome(props: {
   const logo = home?.logos?.[currentLang()] ?? home?.logo;
   const tiles = resolveTiles(gameId, home, data);
   const goals = milestoneViews(data.catalogue, data.state);
+  // The extension is built in: the hook is there on every render or on none.
+  const own = extension.useNewViews?.({ data, gameId }) ?? [];
   const pres = data.presence;
   const bg = home?.background ? packUrl(gameId, home.background) : null;
 
@@ -128,7 +130,7 @@ export function GameHome(props: {
 
       <nav class="tiles" aria-label={t("Sections")}>
         {tiles.map((t, i) => (
-          <TileLink key={`${t.view}${i}`} tile={t} gameId={gameId} frames={home?.tile_frame} type={pageById(data, t.view)?.type} fresh={tileNew(t, goals)} />
+          <TileLink key={`${t.view}${i}`} tile={t} gameId={gameId} frames={home?.tile_frame} type={pageById(data, t.view)?.type} fresh={tileNew(t, goals) || own.includes(t.view)} />
         ))}
       </nav>
       {extension.home && <extension.home data={data} gameId={gameId} spoilers={!!props.spoilers} />}

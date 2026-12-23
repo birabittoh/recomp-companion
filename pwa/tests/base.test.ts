@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { inBase, withBase } from "../src/base";
 import { parseRoute } from "../src/router";
 
-const base = "/games/dq9";
+const base = "/games/mygame";
 
 describe("a scoped app", () => {
   it("mounts its own addresses once", () => {
@@ -12,11 +12,11 @@ describe("a scoped app", () => {
     expect(withBase("/api/v1/me", base)).toBe(`${base}/api/v1/me`);
     expect(withBase("https://example.com/a", base)).toBe("https://example.com/a");
     expect(withBase("/settings", "")).toBe("/settings");
-    expect(inBase("/games/dq9x", base)).toBe(false);
+    expect(inBase("/games/mygamex", base)).toBe(false);
   });
 
   it("reads its own pages under the base and its views as before", () => {
-    expect(parseRoute(base, "", base)).toMatchObject({ name: "game", gameId: "dq9" });
+    expect(parseRoute(base, "", base)).toMatchObject({ name: "game", gameId: "mygame" });
     expect(parseRoute(`${base}/map`, "", base)).toMatchObject({ name: "game", tab: "map" });
     expect(parseRoute(`${base}/settings`, "", base).name).toBe("settings");
     expect(parseRoute(`${base}/pair`, "?code=A", base).name).toBe("pair");

@@ -28,7 +28,7 @@ docs/       this spec, protocol.md, integration guides
 
 ## 1. Concepts
 
-* **game_id**: stable lowercase slug (`mygame`, `dq9`, `nocturne`).
+* **game_id**: stable lowercase slug (`mygame`).
 * **Game pack**: static `pack.json` + assets served by the server under
   `/packs/<game_id>/`. Holds the full catalogue (so the PWA can show what is
   *left*), the theme, and maps. Optional: a game can run with no pack, using
@@ -305,7 +305,7 @@ Item shape (every route that returns entries):
 ```json
 { "id": "cr_…", "kind": "look", "data": { "v": 1, "look": { } }, "tags": ["room"],
   "created_at": 1765900000, "updated_at": 1765900000, "published_at": 1765900500,
-  "image": { "url": "/api/v1/games/dq9/showcase/cr_…/image?v=3f2a…", "width": 512, "height": 512 },
+  "image": { "url": "/api/v1/games/mygame/showcase/cr_…/image?v=3f2a…", "width": 512, "height": 512 },
   "ui_url": "…&layer=ui&v=…",
   "up": 3, "down": 1, "score": 3, "author": { "name": "…", "avatar_url": "…" },
   "mine": true, "my_vote": 0 }
@@ -533,7 +533,7 @@ first state holding any goal, with nothing new; a level that goes down (another
 save) lowers what was seen.
 
 Everything except `schema`, `id`,
-`title` is optional. Maps can be extracted from a game (DQ9) or drawn by the
+`title` is optional. Maps can be extracted from a game or drawn by the
 developer. Translations live in `strings/` (section 4.2).
 
 ### 4.0 Showcase (`showcase`)

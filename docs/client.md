@@ -428,7 +428,7 @@ from a per-frame watcher (the title already registers pollers with the drawer in
 API from existing hooks, for example `rcomp_set_milestone` in a chapter hook and
 `rcomp_set_stat_i64` from a periodic timer reading guest memory.
 
-**(b) An NDS recompilation (DQ9Recompiled).** Not ReXGlue: it has its own runner and
+**(b) An NDS recompilation.** Not ReXGlue: it has its own runner and
 frame presentation, so use `client/` directly.
 1. Link `rcomp::rcomp`; call `rcomp_init` at startup with `data_dir` next to the
    settings file, `platform` from the build target, and on Android a transport

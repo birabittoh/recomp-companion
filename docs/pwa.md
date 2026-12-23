@@ -476,6 +476,8 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
   waits for it (8 s at most) under the loading bar. What it loads must be kept where the page looks
   (`prime` in `rcomp/api` for a reply of `api`). `track` (`rcomp/progress`) runs the bar for any other
   loading, as `Spinner` does while it is up.
+* `useNewViews`, a hook called on the game's home, names pages with something new that no goal tells: their
+  tiles get the dot. `seenEntries` and `useKeepEntries` (`rcomp/seen`) keep what a page has shown.
 * `subTitle` names a detail screen in the top bar; `home` is drawn under the tiles, `mapInfo` under
   the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels; in the
   overview's units for a `world` map, whose overview is what they are drawn on) and

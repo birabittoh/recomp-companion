@@ -68,17 +68,17 @@ test("live POST updates the location, reports watching, and fans out to sockets"
     // A small blob goes to the sockets as it changes, and speeds the device up for a minute.
     const sync = (blobs: Record<string, string | null>) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "example", state: { blobs } } });
     const data = Buffer.from([1, 2, 3]).toString("base64");
-    assert.equal((await sync({ battle: data })).json.next_ping_in, 1);
+    assert.equal((await sync({ live: data })).json.next_ping_in, 1);
     const b = await a.next();
     assert.equal(b.type, "blobs");
-    assert.equal(b.blobs.battle.data, data);
-    const seen = (await t.call("GET", "/api/v1/games/example", { cookie })).json.state.blobs.battle;
-    assert.deepEqual({ ...seen, data }, b.blobs.battle);
+    assert.equal(b.blobs.live.data, data);
+    const seen = (await t.call("GET", "/api/v1/games/example", { cookie })).json.state.blobs.live;
+    assert.deepEqual({ ...seen, data }, b.blobs.live);
     // Unchanged, or large: nothing is sent; the next message is the removal.
-    await sync({ battle: data });
+    await sync({ live: data });
     await sync({ save: Buffer.alloc(5000).toString("base64") });
-    await sync({ battle: null });
-    assert.deepEqual(await a.next(), { type: "blobs", blobs: { battle: null } });
+    await sync({ live: null });
+    assert.deepEqual(await a.next(), { type: "blobs", blobs: { live: null } });
     t.clock.t += 61_000;
     await t.call("GET", "/api/v1/games/example", { cookie });
     assert.equal((await sync({})).json.next_ping_in, 3);
