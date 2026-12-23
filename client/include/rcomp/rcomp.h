@@ -75,8 +75,8 @@ typedef struct rcomp_config {
   const rcomp_transport* transport; /* NULL: built-in (WinHTTP / libcurl) */
   void (*log)(void* user, int level, const char* msg); /* any thread; do not call rcomp from it */
   void* log_user;
-  int shot_max_dim;          /* 0: 960 */
-  int shot_max_bytes;        /* 0: 120 KiB */
+  int shot_max_dim;          /* 0: 1280 */
+  int shot_max_bytes;        /* 0: 200 KiB */
   /* ABI minor 4, read only when struct_size covers them. The live location stream
      runs on its own thread and prefers these: post_json_timed gives it a short
      per call timeout (called from the live thread only), abort_live cancels a

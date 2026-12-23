@@ -20,7 +20,7 @@
 #define RC_MAX_ACH 500
 #define RC_SYNC_DEFAULT_MS 15000
 #define RC_SHOT_GAP_MS 10000 /* server allows 6 uploads per minute */
-#define RC_SHOT_UI_BYTES (200 * 1024) /* default UI layer PNG budget */
+#define RC_SHOT_UI_BYTES (400 * 1024) /* default UI layer PNG budget */
 #define RC_FINAL_FLUSH_MS 2000
 #define RC_PING_DEFAULT_S 30
 #define RC_MAX_RESP 32
@@ -2748,8 +2748,8 @@ int rcomp_init(const rcomp_config* cfg) {
   if (c.device_name && *c.device_name) cpy(G.device_name, sizeof(G.device_name), c.device_name);
   else rc_hostname(G.device_name, sizeof(G.device_name));
   if (!G.device_name[0]) cpy(G.device_name, sizeof(G.device_name), "unknown");
-  G.cfg_max_dim = G.max_dim = c.shot_max_dim > 0 ? c.shot_max_dim : 960;
-  G.cfg_max_bytes = G.max_bytes = c.shot_max_bytes > 0 ? c.shot_max_bytes : 120 * 1024;
+  G.cfg_max_dim = G.max_dim = c.shot_max_dim > 0 ? c.shot_max_dim : 1280;
+  G.cfg_max_bytes = G.max_bytes = c.shot_max_bytes > 0 ? c.shot_max_bytes : 200 * 1024;
   G.max_ui_bytes = RC_SHOT_UI_BYTES;
   G.next_sync_ms = RC_SYNC_DEFAULT_MS;
   G.auto_left = G.manual_left = -1;

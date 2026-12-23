@@ -192,7 +192,7 @@ int rc_jpeg_fit(const uint8_t* rgb, int w, int h, int max_bytes, uint8_t** jpg, 
   int cw = w, ch = h, rc = RCOMP_ERR_LIMIT;
   if (!rgb || w <= 0 || h <= 0 || max_bytes <= 0) return RCOMP_ERR_ARG;
   for (int pass = 0; pass < 4; pass++) {
-    for (int q = 72; q >= 40; q -= 8) {
+    for (int q = 82; q >= 40; q -= 8) {
       rc_buf b;
       rc_buf_init(&b);
       if (!stbi_write_jpg_to_func(jpg_sink, &b, cw, ch, 3, img, q) || b.oom) {

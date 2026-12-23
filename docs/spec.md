@@ -910,12 +910,12 @@ save, and takes `cloud_save.lock` so a second process on the same data directory
 
 Client side (defaults, overridable, and the server's `/sync` reply may lower
 them):
-* Downscale so the long edge is ≤ **960 px** (box filter, sRGB, alpha dropped).
-* JPEG, start at quality 72, drop by 8 down to 40 until ≤ **120 KiB**; if still
+* Downscale so the long edge is ≤ **1280 px** (box filter, sRGB, alpha dropped).
+* JPEG, start at quality 82, drop by 8 down to 42 until ≤ **200 KiB**; if still
   too large, halve the dimensions once more. 4:2:0 chroma.
 * An optional UI layer is downscaled to the same size (coverage weighted, so
   transparent pixels do not darken edges) and follows the JPEG if that is
-  halved; PNG, alpha kept, ≤ **200 KiB** or the layer is dropped.
+  halved; PNG, alpha kept, ≤ **400 KiB** or the layer is dropped.
 * Queue ≤ 4 pending in memory, mirrored to `<data_dir>/spool/` (≤ 4 files) so
   shots taken offline upload later. A spool file is one JSON header line, the
   JPEG and, when the header has `"ui": <length>`, the PNG after it; both
@@ -925,10 +925,10 @@ them):
 Server side (env-configurable):
 * Reject unless JPEG (or WebP) magic matches `mime`, decoded header
   dimensions ≤ 1280 px each side and match the declared ones, size ≤
-  `RCOMP_SHOT_MAX_BYTES` (default 160 KiB).
+  `RCOMP_SHOT_MAX_BYTES` (default 240 KiB).
 * An optional UI layer must be a PNG (`ui_mime` `image/png`, magic and IHDR
   checked) of the same dimensions, size ≤ `RCOMP_SHOT_MAX_UI_BYTES` (default
-  200 KiB; mostly transparent, so it compresses well). The client drops a
+  400 KiB; mostly transparent, so it compresses well). The client drops a
   layer over its budget and uploads the base alone. Stored as
   `<random>.ui.png` next to the base's `<random>.jpg`; deleting, evicting or
   sweeping a shot removes both, and a layer whose blob is missing is dropped
@@ -937,7 +937,7 @@ Server side (env-configurable):
   `RCOMP_SHOT_MAX_MANUAL` (default 12) manual. Inserting past the cap deletes
   the oldest of the same kind from the blob store in the same request. A shot
   with a UI layer counts once.
-* Per user across all games: hard cap `RCOMP_SHOT_USER_BYTES` (default 8 MiB),
+* Per user across all games: hard cap `RCOMP_SHOT_USER_BYTES` (default 16 MiB),
   counting both blobs of a shot; over it, evict oldest auto, then oldest manual.
 * Rate: ≤ 6 uploads/min per device.
 * Objects keyed `shots/<user_id>/<game_id>/<random>.jpg`, uploaded with
@@ -950,7 +950,7 @@ Album pictures (3.4a) are separate from the shot budget: small JPEGs stored as
 `RCOMP_ALBUM_MAX_IMAGES` (default 64, the length of the longest album) per user
 per game and not counted in `RCOMP_SHOT_USER_BYTES`. Over the cap, pictures whose
 key is not in the current album are evicted first, then the oldest. The client
-downscales to the screenshot size limit (960 px) and keeps smaller images at
+downscales to the screenshot size limit (1280 px) and keeps smaller images at
 their size. The startup sweeper covers the `album/` prefix and deleting the
 account deletes the pictures.
 
@@ -981,8 +981,8 @@ typedef struct rcomp_config {
   const rcomp_transport* transport; /* NULL: built-in (WinHTTP / libcurl) */
   void (*log)(void* user, int level, const char* msg);
   void* log_user;
-  int shot_max_dim;          /* 0: 960 */
-  int shot_max_bytes;        /* 0: 120 KiB */
+  int shot_max_dim;          /* 0: 1280 */
+  int shot_max_bytes;        /* 0: 200 KiB */
 } rcomp_config;
 
 int  rcomp_init(const rcomp_config* cfg);

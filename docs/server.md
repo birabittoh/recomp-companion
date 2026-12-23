@@ -42,18 +42,18 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | `RCOMP_SESSION_SECRET` | generated | HMAC key for cookies. If empty, generated once into `<data dir>/session_secret`. |
 | `RCOMP_DEV_LOGIN` | `0` | `1` enables `/auth/dev/login`. |
 | `RCOMP_TRUST_PROXY` | `0` | `1` reads the client IP from the last `X-Forwarded-For` hop for the rate limiters. Only enable behind a proxy that sets it. |
-| `RCOMP_SHOT_MAX_BYTES` | `163840` | Largest accepted screenshot (decoded). |
-| `RCOMP_SHOT_MAX_UI_BYTES` | `204800` | Largest accepted UI layer PNG (decoded); also sent to clients as `max_ui_bytes`. |
+| `RCOMP_SHOT_MAX_BYTES` | `245760` | Largest accepted screenshot (decoded). |
+| `RCOMP_SHOT_MAX_UI_BYTES` | `409600` | Largest accepted UI layer PNG (decoded); also sent to clients as `max_ui_bytes`. |
 | `RCOMP_SHOT_MAX_DIM` | `1280` | Largest accepted width or height. |
 | `RCOMP_SHOT_MAX_AUTO` / `_MANUAL` | `12` / `12` | Kept per user per game and kind; oldest evicted. |
-| `RCOMP_SHOT_USER_BYTES` | `8388608` | Per user cap across games; evicts oldest auto, then manual. |
+| `RCOMP_SHOT_USER_BYTES` | `16777216` | Per user cap across games; evicts oldest auto, then manual. |
 | `RCOMP_ALBUM_MAX_IMAGES` | `64` | Album pictures kept per user per game; ones whose key left the album go first, then the oldest. Not part of `RCOMP_SHOT_USER_BYTES`. |
-| `RCOMP_SHOT_CLIENT_DIM` / `_BYTES` | `960` / `122880` | Values suggested to clients in the sync reply. |
+| `RCOMP_SHOT_CLIENT_DIM` / `_BYTES` | `1280` / `204800` | Values suggested to clients in the sync reply. |
 | `RCOMP_SHOWCASE_MAX_PER_USER` | `100` | Creations (all kinds) kept per user and game; the next create gets `too_many`. |
 | `RCOMP_SHOWCASE_DATA_MAX_BYTES` | `32768` | Largest `data` JSON of a creation, serialized. |
 | `RCOMP_SHOWCASE_THUMB_MAX_BYTES` / `_MAX_DIM` | `65536` / `512` | Largest character picture (bytes) and its width and height. |
-| `RCOMP_SHOWCASE_PHOTO_MAX_BYTES` / `_MAX_DIM` | `204800` / `1280` | Largest shared photo (the screenshot's own bytes and size). |
-| `RCOMP_SHOWCASE_UI_MAX_BYTES` | `204800` | Largest UI layer PNG of a shared photo. |
+| `RCOMP_SHOWCASE_PHOTO_MAX_BYTES` / `_MAX_DIM` | `245760` / `1280` | Largest shared photo (the screenshot's own bytes and size). |
+| `RCOMP_SHOWCASE_UI_MAX_BYTES` | `409600` | Largest UI layer PNG of a shared photo. |
 | `RCOMP_SHOWCASE_DELETE_SCORE` | `-10` | A published entry whose score (1 + up - down) falls to this or below is deleted. A value of 0 or more turns the deletion off. |
 | `RCOMP_BLOB_DRIVER` | `s3` if a bucket is set, else `fs` | Blob storage. |
 | `RCOMP_S3_BUCKET`, `_REGION`, `_ENDPOINT` | empty, `auto`, empty | Any S3 compatible store (AWS, R2, MinIO, B2, RustFS). |
@@ -331,9 +331,9 @@ It is deliberately cheap and conservative:
 
 ## Storage budget
 
-Defaults per user: 12 auto + 12 manual screenshots per game, at most 160 KiB
-each, and 8 MiB across all games. A typical 960 px JPEG is 60 to 120 KiB, so a
-user costs 2 to 8 MiB at the very most. A free 10 GB bucket therefore holds
+Defaults per user: 12 auto + 12 manual screenshots per game, at most 240 KiB
+each (400 KiB more for a UI layer), and 16 MiB across all games. A typical 1280 px JPEG is 100 to 200 KiB, so a
+user costs 2 to 16 MiB at the very most. A free 10 GB bucket therefore holds
 well over a thousand heavy users; raise or lower the caps with the
 `RCOMP_SHOT_*` variables. A shot may carry a UI layer, a mostly transparent
 PNG stored as `<random>.ui.png` beside its `<random>.jpg` (columns `ui_key`,

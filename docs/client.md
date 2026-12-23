@@ -58,8 +58,8 @@ void on_frame(void) {
 }
 ```
 
-Downscaling happens in `submit` (box filter, long edge <= 960); JPEG encoding,
-the 120 KiB ladder (q72 down to q40, then halving), the spool and the upload run
+Downscaling happens in `submit` (box filter, long edge <= 1280); JPEG encoding,
+the 200 KiB ladder (q82 down to q42, then halving), the spool and the upload run
 on the worker. Limits: 1 manual shot per 5 s (`RCOMP_ERR_RATE`), none on auto shots,
 4 queued; shots need a paired device (`RCOMP_ERR_STATE` otherwise). The values in
 the sync reply may lower `max_bytes`, `max_dim` and `max_ui_bytes`;
@@ -69,7 +69,7 @@ instead of refusing).
 A host that can render its UI apart submits both with
 `rcomp_submit_screenshot_layers(rgba, stride, ui_rgba, ui_stride, w, h, ...)`
 (ABI minor 7): the game image without the UI, and the UI alone in straight
-alpha. The layer is scaled like the base and sent as a PNG of at most 200 KiB;
+alpha. The layer is scaled like the base and sent as a PNG of at most 400 KiB;
 one over that is dropped and the shot goes up without it. A NULL `ui_rgba` is a
 plain submit.
 

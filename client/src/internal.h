@@ -81,7 +81,7 @@ void rc_fit_dims(int w, int h, int max_dim, int* ow, int* oh);
    The output size comes from rc_fit_dims or any size <= the source. */
 int rc_downscale(const uint8_t* src, int w, int h, int stride, int bpp,
                  int ow, int oh, uint8_t* out_rgb);
-/* Quality ladder 72..40 step 8, then halve the size, until <= max_bytes.
+/* Quality ladder 82..42 step 8, then halve the size, until <= max_bytes.
    *jpg is malloc'd. */
 int rc_jpeg_fit(const uint8_t* rgb, int w, int h, int max_bytes,
                 uint8_t** jpg, size_t* jpg_len, int* ow, int* oh);
