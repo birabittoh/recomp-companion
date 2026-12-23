@@ -1,5 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/preact";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { extension } from "../src/ext";
 import { GoalsView } from "../src/views/goals";
 import type { GameData, Timeline } from "../src/types";
 
@@ -38,6 +39,30 @@ describe("the Goals page's Recent tab", () => {
     expect(await screen.findByText("Chapter 1")).toBeTruthy();
     expect(document.querySelector(".tl-shot img")).toBeTruthy();
     expect(screen.queryByText("Data")).toBeNull();
+  });
+  it("opens a goal's screenshot in the gallery's viewer: share and delete", async () => {
+    const calls: string[] = [];
+    const get = fetch as unknown as (u: string) => Promise<Response>;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (calls.push(`${init?.method ?? "GET"} ${url}`), get(url)));
+    const closed: (() => void)[] = [];
+    extension.photoShare = ({ shot, tags, onClose }) => { closed.push(onClose); return <p>share {shot.id} {tags.join()}</p>; };
+    try {
+      show(game({ id: "g", title: "G", goals_recent: true, showcase: { photos: true, tags: ["a", "b"] } }));
+      const open = async () => fireEvent.click(await screen.findByRole("button", { name: /Open screenshot: Chapter 1/ }));
+      await open();
+      fireEvent.click(screen.getByRole("button", { name: "Share" }));
+      expect(screen.getByText("share s1 a,b")).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      closed[0]!();
+      await waitFor(() => expect(screen.queryByText("share s1 a,b")).toBeNull());
+      await open();
+      fireEvent.click(screen.getByRole("button", { name: "Delete screenshot" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      await waitFor(() => expect(calls).toContain("DELETE /api/v1/screenshots/s1"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    } finally {
+      delete extension.photoShare;
+    }
   });
   it("gives way to the list for a category or a focused goal", () => {
     show(game({ id: "g", title: "G", goals_recent: true }), "category=story");

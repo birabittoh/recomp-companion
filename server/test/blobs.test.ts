@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { readOk, readValue, type Read } from "../src/derive.js";
 import { validatePack } from "../src/packs.js";
+import { fixGoalShots } from "../src/shots.js";
 import { mk, shotBody } from "./helpers.js";
 
 const b = new Uint8Array([0x05, 0x00, 0xff, 0x01, 1, 0, 3, 0, 9, 0]);
@@ -125,6 +126,25 @@ test("event_shots: goals read from a blob ask the device for a picture, attached
     await sync(25, { responses: [{ id: q.id, ok: true, data: { shot_id: shot } }] });
     const evs = (await t.call("GET", "/api/v1/games/auth/timeline", { cookie: ck })).json.events;
     assert.equal(evs.find((e: { id: string }) => e.id === "more").shot.id, shot);
+    const gallery = async () => (await t.call("GET", "/api/v1/games/auth/screenshots", { cookie: ck })).json.screenshots;
+    assert.deepEqual((await gallery()).map((s: { kind: string; trigger: string }) => [s.kind, s.trigger]), [["auto", "milestone:more"]], "a goal's shot is an automatic one");
+    assert.deepEqual(evs.find((e: { id: string }) => e.id === "more").shot, (await gallery())[0], "the timeline gives the shot the gallery does");
+    // One the player asks for stays manual, also while a goal's request is open.
+    pack.milestones.push({ id: "both", title: "Both", total: 30, read: { blob: "save", at: 0 } });
+    await t.call("POST", "/api/v1/games/auth/requests", { cookie: ck, body: { type: "screenshot", params: {} } });
+    const two = asks(await sync(35)) as unknown as { id: string; params: { for?: string } }[];
+    assert.equal(two.length, 2);
+    const ids: Record<string, string> = {};
+    for (const r of two) ids[r.params.for ?? "own"] = (await t.call("POST", "/api/v1/device/screenshot", { body: shotBody(token, { kind: "manual", trigger: "remote" }) })).json.id;
+    await sync(35, { responses: two.map((r) => ({ id: r.id, ok: true, data: { shot_id: ids[r.params.for ?? "own"] } })) });
+    const kindOf = async (id: string) => (await gallery()).find((s: { id: string }) => s.id === id).kind;
+    assert.equal(await kindOf(ids["milestone:both"]!), "auto");
+    assert.equal(await kindOf(ids.own!), "manual");
+    // Stored by an older server: put right at startup.
+    await t.ctx.db.prepare("UPDATE screenshots SET kind = 'manual', trig = 'remote'").run();
+    assert.equal(await fixGoalShots(t.ctx), 2);
+    assert.equal(await kindOf(shot), "auto");
+    assert.equal(await kindOf(ids.own!), "manual");
     assert.equal(evs.find((e: { id: string }) => e.id === "kills").shot, undefined);
     assert.ok(validatePack({ schema: 1, id: "p", title: "P", event_shots: 1 }, "p").errors.includes("event_shots must be a boolean"));
   } finally {

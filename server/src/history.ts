@@ -1,5 +1,6 @@
 import type { Context, Hono } from "hono";
 import { type Ctx, type DeviceRow, defsFor, heavy, mergedState, nowS, requireUser } from "./ctx.js";
+import { shotJson, type ShotInfo } from "./shots.js";
 import { GAME_RE, HttpError } from "./util.js";
 import { mergeCatalogue, redact, splitKey, type StateDoc } from "./state.js";
 import { settingsFor } from "./aggregate.js";
@@ -280,22 +281,18 @@ export function registerHistory(app: Hono, c: Ctx): void {
 
     const evs = await c.db
       .prepare(
-        `SELECT e.kind, e.id, e.at, s.id AS sid, s.blob_key, s.ui_key, s.width, s.height, s.variant
+        `SELECT e.kind, e.id, e.at, s.id AS sid, s.kind AS shot_kind, s.caption, s.trig, s.taken_at, s.bytes, s.ui_bytes, s.blob_key, s.ui_key, s.width, s.height, s.variant
          FROM events e LEFT JOIN screenshots s ON s.id = e.shot_id
          WHERE e.user_id = ? AND e.game_id = ? AND e.day = ? ORDER BY e.at, e.kind, e.id`,
       )
-      .all(u.id, gid, date) as { kind: string; id: string; at: number; sid: string | null; blob_key: string | null; ui_key: string | null; width: number; height: number; variant: string }[];
+      .all(u.id, gid, date) as unknown as (ShotInfo & { at: number; sid: string | null; shot_kind: string })[];
     const events = [];
     for (const e of evs) {
       const def = e.kind === "milestone" ? stepDef(ms, e.id) : e.kind === "achievement" ? ach.get(e.id) : pageEventText(pack, e.kind, e.id, (id) => ms.get(id)?.title);
       // Milestones dropped from the pack or its variant would show as raw ids.
       if (!def && (e.kind === "milestone" || e.kind === "achievement")) continue;
       const out: Record<string, unknown> = { at: e.at, kind: e.kind, id: e.id, title: def?.title ?? e.id, description: def?.description ?? "", ...(def && "label" in def ? { label: def.label } : {}) };
-      if (e.sid && e.blob_key) {
-        const url = (await c.blobs.signedGetUrl(e.blob_key)) ?? `/api/v1/screenshots/${e.sid}/raw`;
-        const uiUrl = e.ui_key ? ((await c.blobs.signedGetUrl(e.ui_key)) ?? `/api/v1/screenshots/${e.sid}/raw?layer=ui`) : undefined;
-        out.shot = { id: e.sid, url, width: e.width, height: e.height, variant: e.variant, has_ui: !!e.ui_key, ...(uiUrl && { ui_url: uiUrl }) };
-      }
+      if (e.sid && e.blob_key) out.shot = await shotJson(c, { ...e, id: e.sid, kind: e.shot_kind });
       events.push(out);
     }
 

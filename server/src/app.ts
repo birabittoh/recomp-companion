@@ -21,7 +21,7 @@ import { registerWeb } from "./web.js";
 import { registerLive } from "./live.js";
 import { registerCloudSave } from "./cloudsave.js";
 import { registerHistory } from "./history.js";
-import { sweepOrphans } from "./shots.js";
+import { fixGoalShots, sweepOrphans } from "./shots.js";
 import { sweepAlbumOrphans } from "./album.js";
 import { registerCreations, sweepShowcaseOrphans } from "./creations.js";
 
@@ -233,6 +233,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
 /** Startup sweep of blobs without rows and rows without blobs. */
 export async function startupSweep(ctx: Ctx): Promise<void> {
   try {
+    await fixGoalShots(ctx);
     await ctx.blobs.init?.();
     const r = await sweepOrphans(ctx);
     const a = await sweepAlbumOrphans(ctx);

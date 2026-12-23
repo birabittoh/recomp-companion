@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, api } from "../api";
-import { extension } from "../ext";
 import { ask, askMessage } from "../ask";
-import { formatBytes, formatDate } from "../format";
-import { locale, t } from "../i18n";
+import { formatDate } from "../format";
+import { t } from "../i18n";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import type { Quota, Shot } from "../types";
-import { shotFilename } from "../save";
 import { ErrorBanner, Spinner } from "../ui";
-import { Lightbox } from "./lightbox";
+import { ShotViewer } from "./shotviewer";
 
 export const DEFAULT_MAX = 12;
 
@@ -70,8 +68,6 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, 
     return v ? <em class="badge">{v.label}</em> : null;
   };
   const [open, setOpen] = useState<Shot | null>(null);
-  // The screenshot being shared: the game's dialog for it, over this page.
-  const [sharing, setSharing] = useState<Shot | null>(null);
   const [error, setError] = useState("");
 
   const known = useRef<Set<string> | null>(null);
@@ -128,16 +124,6 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, 
     return { auto: all.filter((s) => s.kind === "auto"), manual: all.filter((s) => s.kind === "manual") };
   }, [shots]);
 
-  const remove = async (s: Shot) => {
-    try {
-      await api.deleteScreenshot(s.id);
-      setShots((l) => l && l.filter((x) => x.id !== s.id));
-      setOpen(null);
-    } catch {
-      setError(t("Could not delete that screenshot."));
-    }
-  };
-
   if (shots === null) return <Spinner />;
   const list = byKind[kind];
   const left = Math.max(0, cap[kind] - list.length);
@@ -185,20 +171,16 @@ export function ShotsTab({ gameId, online = true, variants = [], pollMs = 1000, 
         </div>
       )}
       {open && (
-        <Lightbox
-          url={open.url}
-          uiUrl={open.ui_url}
-          caption={open.caption}
-          meta={`${new Date(open.taken_at * 1000).toLocaleString(locale())} · ${open.width}×${open.height} · ${formatBytes(open.bytes)}`}
-          filename={shotFilename(gameId, open.taken_at, open.kind, open.variant)}
+        <ShotViewer
+          key={open.id}
+          gameId={gameId}
+          shot={open}
           tag={tag(open)}
+          shareTags={shareTags}
           onClose={() => setOpen(null)}
-          onDelete={() => remove(open)}
-          onShare={shareTags && extension.photoShare ? () => { setSharing(open); setOpen(null); } : undefined}
+          onDeleted={(s) => { setShots((l) => l && l.filter((x) => x.id !== s.id)); setOpen(null); }}
+          onError={setError}
         />
-      )}
-      {sharing && extension.photoShare && (
-        <extension.photoShare gameId={gameId} shot={sharing} tags={shareTags ?? []} onClose={() => setSharing(null)} />
       )}
     </div>
   );

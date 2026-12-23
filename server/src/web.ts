@@ -7,7 +7,7 @@ import {
 import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
 import { dropRelay, publicRelay, relayDoc } from "./relay.js";
 import { effectiveVariant, emptyDefs, emptyState, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, overviewForVariant, publicState, redact, summarize, usedLabels, withNow } from "./state.js";
-import { deleteShotRows } from "./shots.js";
+import { deleteShotRows, shotJson, type ShotInfo } from "./shots.js";
 import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
 import { type Pack, packVariants, projectHome } from "./packs.js";
@@ -427,22 +427,9 @@ export function registerWeb(app: Hono, c: Ctx): void {
     heavy(c, u);
     const rows = await c.db
       .prepare("SELECT * FROM screenshots WHERE user_id = ? AND game_id = ? ORDER BY taken_at DESC, seq DESC")
-      .all(u.id, h.req.param("game_id")) as unknown as {
-      id: string; kind: string; caption: string; trig: string; variant: string; taken_at: number; width: number; height: number; bytes: number; blob_key: string;
-      ui_key: string; ui_bytes: number;
-    }[];
-    const screenshots: {
-      id: string; kind: string; caption: string; trigger: string; variant: string; taken_at: number; width: number; height: number; bytes: number; url: string;
-      has_ui: boolean; ui_url?: string;
-    }[] = [];
-    for (const r of rows) {
-      const url = (await c.blobs.signedGetUrl(r.blob_key)) ?? `/api/v1/screenshots/${r.id}/raw`;
-      const uiUrl = r.ui_key ? ((await c.blobs.signedGetUrl(r.ui_key)) ?? `/api/v1/screenshots/${r.id}/raw?layer=ui`) : undefined;
-      screenshots.push({
-        id: r.id, kind: r.kind, caption: r.caption, trigger: r.trig, variant: r.variant, taken_at: r.taken_at, width: r.width, height: r.height,
-        bytes: r.bytes + r.ui_bytes, url, has_ui: !!r.ui_key, ...(uiUrl && { ui_url: uiUrl }),
-      });
-    }
+      .all(u.id, h.req.param("game_id")) as unknown as ShotInfo[];
+    const screenshots: Awaited<ReturnType<typeof shotJson>>[] = [];
+    for (const r of rows) screenshots.push(await shotJson(c, r));
     const n = (kind: string): number => screenshots.filter((s) => s.kind === kind).length;
     const bytes = (await c.db.prepare("SELECT COALESCE(SUM(bytes + ui_bytes), 0) AS n FROM screenshots WHERE user_id = ?").get(u.id) as { n: number }).n;
     return h.json({

@@ -1248,7 +1248,9 @@ The server keeps, per user and game:
   happen) has the server ask for the picture: a sync recording 1 to 10 such
   events with no auto shot queues a `screenshot` request (3.7) whose
   `params.for` is their trigger; the `shot_id` the device answers with is
-  attached to them.
+  attached to them. That shot is an `auto` one with those goals as its
+  `trigger`, although clients upload every requested shot as `manual`,
+  `remote`.
 * **daily snapshots**: for each local day, the stat values first and last
   seen that day; the delta is last minus first (per key for breakdowns).
   Days are in the player's local time, from `tz_offset_min` (minutes east of
@@ -1261,7 +1263,7 @@ Web endpoints:
   the pack's `"play_time_stat"` (if any).
 * `GET /api/v1/games/:id/timeline?date=YYYY-MM-DD` (default: latest day) →
   `{ok, date, updated_at, events: [{at, kind, label?, id, title, description,
-  shot?: {id, url, width, height, variant}}],
+  shot? (as in `screenshots`, §3.6)}],
   stats: [{id, title, unit, value, delta, daily_total?, breakdown?: [{key,
   group, label, delta, value}], tier?: {prev, next, value}}]}`. `kind` is
   `milestone`, `achievement` or a page's event kind, which carries that page's

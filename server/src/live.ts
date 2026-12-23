@@ -4,7 +4,7 @@ import { type Ctx, type DeviceRow, authDevice, nowS, readJson, requireUser } fro
 import { HttpError, ID_RE, randomHex } from "./util.js";
 import type { Loc, StateDoc } from "./state.js";
 import { parseLocation } from "./device.js";
-import { attachShot } from "./history.js";
+import { goalShot } from "./shots.js";
 import { relayStatus } from "./relay.js";
 
 export const REQUEST_TTL_S = 60;
@@ -55,7 +55,7 @@ export const EVENT_SHOT_MAX = 10;
 /**
  * Asks the device for a screenshot of goals the server found done (`event_shots` packs: goals read
  * from blobs, which the game itself does not know about). The request carries the goals in
- * `params.for`; the shot it answers with is attached to their events.
+ * `params.for`; the shot it answers with is an automatic one, attached to their events.
  */
 export async function queueEventShot(c: Ctx, d: DeviceRow, goals: string[]): Promise<void> {
   if (goals.length === 0 || goals.length > EVENT_SHOT_MAX) return;
@@ -86,7 +86,7 @@ export async function storeResponses(c: Ctx, d: DeviceRow, v: unknown): Promise<
     const req = await c.db.prepare("SELECT type, params FROM requests WHERE id = ?").get(r.id) as { type: string; params: string };
     const goals = req.type === "screenshot" ? (JSON.parse(req.params) as { for?: unknown }).for : undefined;
     const own = await c.db.prepare("SELECT 1 FROM screenshots WHERE id = ? AND user_id = ? AND game_id = ?").get(shot, d.user_id, d.game_id);
-    if (typeof goals === "string" && own) await attachShot(c, d, shot, goals);
+    if (typeof goals === "string" && own) await goalShot(c, d, shot, goals);
   }
 }
 

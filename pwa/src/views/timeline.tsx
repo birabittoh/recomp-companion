@@ -14,7 +14,8 @@ import { navigate } from "../router";
 import { shotFilename } from "../save";
 import type { Day, GameData, Timeline, TimelineEvent } from "../types";
 import { ErrorBanner, Spinner, StaleBanner } from "../ui";
-import { Lightbox, SaveButton } from "./lightbox";
+import { SaveButton } from "./lightbox";
+import { ShotViewer, shareTagsOf } from "./shotviewer";
 
 type Tab = "timeline" | "data";
 
@@ -218,13 +219,15 @@ export function TimelineView({ gameId, data, params, online = true, base: at0, k
       )}
 
       {open?.shot && (
-        <Lightbox
-          url={open.shot.url}
-          uiUrl={open.shot.ui_url}
+        <ShotViewer
+          key={open.shot.id}
+          gameId={gameId}
+          shot={{ kind: "auto", taken_at: open.at, bytes: 0, ...open.shot }}
           caption={eventText(open, "title") ?? open.title}
-          meta={`${formatDateTime(open.at)}`}
-          filename={shotFilename(gameId, open.at, "auto", open.shot.variant)}
+          shareTags={shareTagsOf(data)}
           onClose={() => setOpen(null)}
+          onDeleted={() => { setOpen(null); void load(true); }}
+          onError={setError}
         />
       )}
     </div>

@@ -782,7 +782,8 @@ export interface TimelineEvent {
   id: string;
   title: string;
   description?: string;
-  shot?: { id: string; url: string; width: number; height: number; variant?: string; has_ui?: boolean; ui_url?: string };
+  /** The gallery's own entry; a server or a stored copy older than that has only the picture and its size. */
+  shot?: Pick<Shot, "id" | "url" | "width" | "height"> & Partial<Shot>;
 }
 
 export interface TimelineStat {

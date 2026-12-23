@@ -3,6 +3,22 @@ import { type Ctx, type DeviceRow, nowS } from "./ctx.js";
 import { HttpError, randomB64u, randomHex } from "./util.js";
 import { sniffImage } from "./imageinfo.js";
 import { attachShot } from "./history.js";
+import { REQUEST_TTL_S } from "./live.js";
+
+/** A screenshot's row as the web app gets it (gallery and timeline alike). */
+export interface ShotInfo {
+  id: string; kind: string; caption: string; trig: string; variant: string; taken_at: number; width: number; height: number;
+  bytes: number; ui_bytes: number; blob_key: string; ui_key: string;
+}
+
+export async function shotJson(c: Ctx, r: ShotInfo) {
+  const url = (await c.blobs.signedGetUrl(r.blob_key)) ?? `/api/v1/screenshots/${r.id}/raw`;
+  const uiUrl = r.ui_key ? ((await c.blobs.signedGetUrl(r.ui_key)) ?? `/api/v1/screenshots/${r.id}/raw?layer=ui`) : undefined;
+  return {
+    id: r.id, kind: r.kind, caption: r.caption, trigger: r.trig, variant: r.variant, taken_at: r.taken_at, width: r.width, height: r.height,
+    bytes: r.bytes + r.ui_bytes, url, has_ui: !!r.ui_key, ...(uiUrl && { ui_url: uiUrl }),
+  };
+}
 
 interface ShotRow {
   id: string;
@@ -44,6 +60,40 @@ export async function deleteShotRows(c: Ctx, rows: { id: string; blob_key: strin
   }
 }
 
+/**
+ * Clients send every requested shot as a manual one, "remote". When all the requests this device is
+ * answering ask for goals (`params.for`), the shot is an automatic one from the start, so it never
+ * pushes a manual one out. A mix is told apart by the answer (`goalShot`).
+ */
+async function answersGoals(c: Ctx, d: DeviceRow): Promise<boolean> {
+  const rows = await c.db
+    .prepare("SELECT params FROM requests WHERE user_id = ? AND game_id = ? AND device_id = ? AND type = 'screenshot' AND status = 'sent' AND created_at > ?")
+    .all(d.user_id, d.game_id, d.id, nowS(c) - REQUEST_TTL_S) as { params: string }[];
+  return rows.length > 0 && rows.every((r) => typeof (JSON.parse(r.params) as { for?: unknown }).for === "string");
+}
+
+/** The answer to a request for goals: an automatic shot named after them, attached to their events. */
+export async function goalShot(c: Ctx, d: DeviceRow, id: string, goals: string): Promise<void> {
+  const over = await tx(c.db, async () => {
+    await c.db.prepare("UPDATE screenshots SET kind = 'auto', trig = ? WHERE id = ?").run(goals, id);
+    await attachShot(c, d, id, goals);
+    const autos = await c.db
+      .prepare("SELECT id, blob_key, ui_key FROM screenshots WHERE user_id = ? AND game_id = ? AND kind = 'auto' ORDER BY seq ASC")
+      .all(d.user_id, d.game_id) as { id: string; blob_key: string; ui_key: string }[];
+    return autos.slice(0, Math.max(0, autos.length - c.cfg.shotMaxAuto));
+  });
+  await deleteShotRows(c, over);
+}
+
+/** Goal shots stored as manual by servers before `goalShot`: only an answer to one puts a "remote" shot on an event. */
+export async function fixGoalShots(c: Ctx): Promise<number> {
+  return (
+    await c.db
+      .prepare("UPDATE screenshots SET kind = 'auto' WHERE kind = 'manual' AND trig = 'remote' AND id IN (SELECT shot_id FROM events WHERE shot_id IS NOT NULL)")
+      .run()
+  ).changes;
+}
+
 /** The optional UI layer: a PNG the size of the base image, or null when absent. */
 function uiLayer(c: Ctx, b: Record<string, unknown>, w: number, h: number): Buffer | null {
   if (b.ui_data === undefined || b.ui_data === null || b.ui_data === "") return null;
@@ -57,8 +107,7 @@ function uiLayer(c: Ctx, b: Record<string, unknown>, w: number, h: number): Buff
 
 export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>) {
   c.limiter.check(`shot:${d.id}`, c.cfg.shotRatePerMin);
-  const kind = b.kind;
-  if (kind !== "auto" && kind !== "manual") throw new HttpError(400, "bad_kind");
+  if (b.kind !== "auto" && b.kind !== "manual") throw new HttpError(400, "bad_kind");
   if (typeof b.data !== "string" || !b.data) throw new HttpError(400, "bad_request");
   const mime = b.mime;
   if (mime !== "image/jpeg" && mime !== "image/webp") throw new HttpError(400, "bad_mime");
@@ -74,6 +123,7 @@ export async function storeShot(c: Ctx, d: DeviceRow, b: Record<string, unknown>
   const ui = uiLayer(c, b, w, h);
 
   const trig = typeof b.trigger === "string" ? b.trigger.slice(0, 255) : "";
+  const kind = b.kind === "manual" && trig === "remote" && (await answersGoals(c, d)) ? "auto" : b.kind;
   // What was captured, e.g. "full" or "no_ui" (a renderer can skip UI layers).
   const variant = typeof b.variant === "string" && /^[a-z0-9_.-]{1,32}$/.test(b.variant) ? b.variant : "";
   const caption = typeof b.caption === "string" ? b.caption.slice(0, 256) : "";
