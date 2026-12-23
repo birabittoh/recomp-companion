@@ -254,12 +254,20 @@ export function useEntriesSeen(place: string, levels: Levels | null, first: stri
     const was = store.entries?.[place];
     snap.current = { place, fresh: new Set(Object.keys(levels).filter((id) => (was ? levels[id] > (was[id] ?? 0) : levels[id] > 0 && first.includes(id)))) };
   }
-  const ready = !!snap.current;
+  useKeepEntries(place, snap.current ? levels : null);
+  return snap.current?.fresh ?? null;
+}
+
+/** The entries' levels a page was last shown with; null when it never was, undefined until the record has loaded. */
+export const seenEntries = (place: string): Levels | null | undefined => (started(store) ? (store.entries?.[place] ?? null) : undefined);
+
+/** Keeps these as the levels a page's entries were last shown with, while it is visible; null keeps nothing. */
+export function useKeepEntries(place: string, levels: Levels | null): void {
   const kept: Levels = {};
   for (const [id, v] of Object.entries(levels ?? {})) if (v > 0) kept[id] = v;
   const sig = JSON.stringify(kept);
   useEffect(() => {
-    if (!ready || !store || !levels) return;
+    if (!store || !levels) return;
     const save = () => {
       if (document.visibilityState !== "visible" || !store) return;
       if (JSON.stringify(store.entries?.[place] ?? null) !== sig) send({ entries: { [place]: kept } });
@@ -267,8 +275,7 @@ export function useEntriesSeen(place: string, levels: Levels | null, first: stri
     save();
     document.addEventListener("visibilitychange", save);
     return () => document.removeEventListener("visibilitychange", save);
-  }, [place, sig, ready, !levels, owner]);
-  return snap.current?.fresh ?? null;
+  }, [place, sig, !levels, owner]);
 }
 
 /** How long a toured entry glows. */
