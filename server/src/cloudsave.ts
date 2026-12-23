@@ -52,12 +52,15 @@ export function saveLimit(c: Ctx, gameId: string): number {
 const ROW = "rev, hash, size, saved_at, created_at, device_id, device_name, kind, parent";
 
 async function headOf(c: Ctx, user: string, game: string): Promise<{ head: SaveRow | null; h: HeadRow | null }> {
-  const h = await c.db.prepare("SELECT rev, holder, holder_name, held_at FROM save_heads WHERE user_id = ? AND game_id = ?").get(user, game) as HeadRow | undefined;
+  const h = await c.db.prepare(`SELECT rev, ${HOLDER}, holder_name, held_at FROM save_heads WHERE user_id = ? AND game_id = ?`).get(user, game) as HeadRow | undefined;
   const head = h && h.rev
     ? (await c.db.prepare(`SELECT ${ROW} FROM saves WHERE user_id = ? AND game_id = ? AND rev = ?`).get(user, game, h.rev) as SaveRow | undefined) ?? null
     : null;
   return { head, h: h ?? null };
 }
+
+/** The holder counts while it is paired: an unpaired device cannot give the save up any more. */
+const HOLDER = "CASE WHEN EXISTS (SELECT 1 FROM devices WHERE id = save_heads.holder AND token_hash IS NOT NULL) THEN holder ELSE '' END AS holder";
 
 /** What a device is told: the head and whether it holds it. */
 async function headOut(c: Ctx, d: DeviceRow) {

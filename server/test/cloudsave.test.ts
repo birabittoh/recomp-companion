@@ -16,6 +16,33 @@ test("saveHash is the client's blob_hash (core.c), on a whole save too", () => {
   assert.equal(saveHash(b), "fb0fc5680223d937");
 });
 
+test("cloud saves: an unpaired device no longer holds the save", async () => {
+  const t = mk();
+  try {
+    t.ctx.packs.get("auth")!.cloud_save = true;
+    const ck = await t.login();
+    const call = (tok: string, op: string, body: object = {}) => t.call("POST", `/api/v1/device/save/${op}`, { body: { device_token: tok, ...body } });
+    const data = (x: number) => Buffer.from([x]).toString("base64");
+    const pc = (await t.pair(ck, "auth")).token;
+    const phone = (await t.pair(ck, "auth")).token;
+    assert.equal((await call(pc, "put", { base_rev: 0, data: data(1) })).json.holder.mine, true);
+    assert.equal((await call(phone, "put", { base_rev: 1, data: data(2) })).status, 409);
+
+    // Paired again, the PC is another device: its old self is not in its way, nor in the app's list.
+    assert.equal((await t.call("POST", "/api/v1/device/unpair", { body: { device_token: pc } })).status, 200);
+    const again = (await t.pair(ck, "auth")).token;
+    assert.equal((await call(again, "head")).json.holder, null);
+    assert.equal((await t.call("GET", "/api/v1/saves", { cookie: ck })).json.games[0].holder, null);
+    const r = await call(again, "put", { base_rev: 1, data: data(3) });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.holder.mine, true);
+    // It holds the save as any device does.
+    assert.equal((await call(phone, "put", { base_rev: r.json.rev, data: data(4) })).status, 409);
+  } finally {
+    await t.close();
+  }
+});
+
 test("cloud saves: head, holder, conflicts, backups, restore", async () => {
   const t = mk();
   try {

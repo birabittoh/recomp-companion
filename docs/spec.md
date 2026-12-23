@@ -866,7 +866,8 @@ without `timeline_only` shows.
 A pack with `"cloud_save": true` (or `{"max_bytes": n}`, default 1 MiB, at most 4 MiB) lets its
 devices keep the game's save file on the server, so another device starts from it. The server
 keeps per user and game a **head** (the save devices load), the revisions before it (the newest
-30, never dropping the head) and a **holder**: the device that plays the save now.
+30, never dropping the head) and a **holder**: the device that plays the save now, while it is
+paired.
 
 Device routes (`device_token` in the body; 404 `no_cloud_save` when the pack has none):
 
@@ -1141,10 +1142,12 @@ and, comparing the file, its base revision and the head:
 | otherwise | keep the file as a backup, download the head |
 
 The device's own file is one written while it held the save (after a claim,
-until another device took it). A file never synced loses to an existing head: the
-first device to upload sets the save the others start from. The host installs a
-downloaded save with `rcomp_save_take` and reports it like any write. Status
-states: `OFF`, `CHECKING`, `SYNCED`, `UPLOADING`, `NEWER`, `ELSEWHERE` (another
+until another device took it). A head with the base's number but another hash
+is another account's: the device then has no base. A device paired again while
+it plays the save claims it again. A file never synced loses to an existing
+head: the first device to upload sets the save the others start from. The host
+installs a downloaded save with `rcomp_save_take` and reports it like any
+write. Status states: `OFF`, `CHECKING`, `SYNCED`, `UPLOADING`, `NEWER`, `ELSEWHERE` (another
 device took the save: what this one saves goes to backups), `LOCKED` (another
 process holds `cloud_save.lock`), `UNAVAILABLE` (no cloud saves for the game).
 A save waiting to upload goes in the final flush too.

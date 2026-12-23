@@ -15,7 +15,8 @@ static struct {
   size_t n;
   int64_t saved_at;
   char holder[8];        /* "", "me", "other" */
-  int backups, puts, forced, offline;
+  int backups, puts, forced, offline, unpaired;
+  int keeps_holder; /* a server that leaves the save to the unpaired device */
 } S;
 
 static uint64_t fnv(const uint8_t* p, size_t n) {
@@ -88,6 +89,14 @@ static int fake_post(void* user, const char* url, const char* body, size_t len, 
       rc_buf_printf(&b, "{\"ok\":true,\"rev\":%d", S.rev);
     }
     head_json(&b);
+  } else if (strcmp(p, "/api/v1/device/unpair") == 0) {
+    if (strcmp(S.holder, "me") == 0) strcpy(S.holder, S.keeps_holder ? "other" : "");
+    S.unpaired++;
+    rc_buf_puts(&b, "{\"ok\":true");
+  } else if (strcmp(p, "/api/v1/device/pair/start") == 0) {
+    rc_buf_puts(&b, "{\"pair_code\":\"ABCD2345\",\"pair_secret\":\"s\",\"poll_interval\":1");
+  } else if (strcmp(p, "/api/v1/device/pair/poll") == 0) {
+    rc_buf_puts(&b, "{\"status\":\"claimed\",\"device_token\":\"T2\",\"user\":{\"name\":\"M\"}");
   } else {
     rc_buf_puts(&b, "{\"ok\":true,\"next_sync_in\":300,\"next_ping_in\":300");
   }
@@ -135,6 +144,27 @@ static int head_is(uint8_t v, int ms) {
     rc_sleep_ms(10);
   }
   return 0;
+}
+
+static int holder_is(const char* who, int ms) {
+  for (int i = 0; i < ms / 10; i++) {
+    pthread_mutex_lock(&mu);
+    int ok = strcmp(S.holder, who) == 0;
+    pthread_mutex_unlock(&mu);
+    if (ok) return 1;
+    rc_sleep_ms(10);
+  }
+  return 0;
+}
+
+static void pair_again(void) {
+  int before = S.unpaired;
+  CHECK(rcomp_unpair() == RCOMP_OK);
+  for (int i = 0; i < 200 && S.unpaired == before; i++) rc_sleep_ms(10);
+  CHECK(S.unpaired == before + 1);
+  CHECK(rcomp_pair_begin() == RCOMP_OK);
+  for (int i = 0; i < 400 && !rcomp_is_paired(); i++) rc_sleep_ms(10);
+  CHECK(rcomp_is_paired());
 }
 
 static void start(const char* dir) {
@@ -224,6 +254,44 @@ int main(void) {
   CHECK(head_is(6, 4000));
   CHECK(S.forced == 1);
   CHECK(state_is(RCOMP_SAVE_SYNCED, 2000));
+
+  /* Unpaired and paired again while the save is played: it is this device's again, whether the
+     server let go of the old pairing or not, and what it saves goes up. */
+  rcomp_save_claim();
+  CHECK(holder_is("me", 2000));
+  for (S.keeps_holder = 0; S.keeps_holder < 2; S.keeps_holder++) {
+    int backups = S.backups;
+    pair_again();
+    CHECK(holder_is("me", 3000));
+    v = (uint8_t)(20 + S.keeps_holder);
+    rcomp_save_set_local(&v, 1, 162 + S.keeps_holder);
+    CHECK(head_is(v, 3000));
+    CHECK(state_is(RCOMP_SAVE_SYNCED, 2000));
+    CHECK(S.backups == backups);
+  }
+  /* Changed while the game was closed, right after pairing again. */
+  S.keeps_holder = 0;
+  pair_again();
+  CHECK(holder_is("me", 3000));
+  rcomp_shutdown();
+  strcpy(S.holder, "");
+  start(dir);
+  v = 22;
+  rcomp_save_set_local(&v, 1, 164);
+  CHECK(head_is(22, 4000));
+  /* Another account's save with the same number is not the one this device started from. */
+  rcomp_shutdown();
+  S.data[0] = 23;
+  strcpy(S.holder, "");
+  start(dir);
+  {
+    int backups = S.backups;
+    v = 24;
+    rcomp_save_set_local(&v, 1, 165);
+    CHECK(state_is(RCOMP_SAVE_NEWER, 4000));
+    CHECK(S.backups == backups + 1);
+    CHECK(head_is(23, 10));
+  }
 
   /* A save that is not this device's own (never played here) loses to a newer head, and is kept. */
   rcomp_shutdown();

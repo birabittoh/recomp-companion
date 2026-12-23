@@ -1641,6 +1641,8 @@ static void do_pair_start(void) {
   reply_free(&r);
 }
 
+static void cs_paired(void);
+
 static void do_pair_poll(void) {
   rc_buf b;
   reply r;
@@ -1678,6 +1680,7 @@ static void do_pair_poll(void) {
       G.fail = G.pfail = 0;
       G.next_sync_at = 0;
       G.persist_req = 1;
+      cs_paired();
       logmsg(RCOMP_LOG_INFO, "paired as %s", G.user_name);
     } else if (strcmp(st, "expired") == 0) {
       G.pair_state = RCOMP_PAIR_EXPIRED;
@@ -2385,6 +2388,19 @@ static void cs_persist(void) {
   rc_lock(&MU);
 }
 
+/* The server knows this device by a new name: what it said about the old one is void, and a save
+   being played is claimed again. */
+static void cs_paired(void) {
+  free(CS.take);
+  CS.take = NULL;
+  CS.take_n = 0;
+  CS.take_rev = CS.taken_rev = 0;
+  CS.backed_h = 0;
+  CS.holding = CS.elsewhere = CS.resolved = CS.unavailable = 0;
+  CS.claim_req = CS.intent;
+  CS.next_at = 0;
+}
+
 /* A local save not seen by the server that may still win over a newer head: written by this
    device while it played the save. A save never synced loses to the head there is (and is kept
    as a backup): the first device to upload sets the save the others start from. */
@@ -2427,6 +2443,12 @@ static void cs_apply_head(const rj* json) {
     CS.head_h = hex64(rj_str(h, "hash", ""));
     CS.head_at = rj_int(h, "saved_at", 0);
     cpy(CS.head_name, sizeof(CS.head_name), rj_str(h, "device_name", ""));
+  }
+  if (!CS.head_none && CS.head_rev == CS.base_rev && CS.head_h != CS.base_h) {
+    /* The same number, another save: the base is of another account. */
+    CS.base_rev = 0;
+    CS.base_h = CS.owned_h = 0;
+    CS.persist_req = 1;
   }
   mine = o && o->t == RJ_OBJ && rj_bool(o, "mine", 0);
   CS.holder_other = o && o->t == RJ_OBJ && !mine;
