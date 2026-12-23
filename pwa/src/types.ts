@@ -66,6 +66,8 @@ export interface Marker {
   during?: [number, number][];
   /** Shown only while the viewer scrubs the timeline: another place it stands for part of the game. */
   timeline_only?: boolean;
+  /** On the map only while each of these gives at least 1: something the save moves around (a ship). */
+  shown?: Read[];
 }
 
 /** The game's progress as a value the map's timeline slider steps through (spec 4). */
@@ -219,6 +221,8 @@ export interface OverviewMarker {
   /** Game flag: set means opened, as on the map. */
   flag?: number;
   dest?: string;
+  /** As a map marker's. */
+  shown?: Read[];
 }
 
 export interface OverviewLink {

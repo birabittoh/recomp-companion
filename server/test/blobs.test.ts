@@ -38,6 +38,8 @@ test("packs: custom pages, marker kinds and reads are validated", () => {
   const errs = (x: object) => validatePack({ ...base, ...x }, "g").errors;
   assert.deepEqual(errs({ pages: [{ id: "a", type: "custom", component: "x", data: { any: 1 } }], marker_kinds: [{ id: "tree", label: "Trees", color: "#0f0", spoiler: "plain" }], flags_read: { blob: "s", at: 0, bytes: 4, first: 0 } }), []);
   assert.equal(errs({ pages: [{ id: "a", type: "custom" }] }).length, 1);
+  const spot = (shown: unknown) => errs({ maps: [{ id: "a", image: "a.png", width: 1, height: 1, markers: [{ x: 0, y: 0, shown }] }] }).filter((e) => e.includes("bad shown")).length;
+  assert.deepEqual([spot([{ blob: "s", at: 0, max: 0 }]), spot([]), spot([{ at: 0 }]), spot("x")], [0, 1, 1, 1]);
   assert.equal(errs({ marker_kinds: [{ id: "T", label: "x" }] }).length, 1);
   assert.equal(errs({ milestones: [{ id: "m", title: "m", read: { blob: "s" } }] }).length, 1);
   assert.deepEqual(errs({ milestones: [{ id: "m", title: "m", start: 1, link: { page: "monsters", id: "1" } }] }), []);

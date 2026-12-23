@@ -861,6 +861,9 @@ PWA opens the first overview instead, leaves it out of the picker, and draws a p
 at `(ox + k*px, oy + k*py)`. It is ignored in a pack with no overview.
 A marker's `read` and `total` work as a milestone's (§4.4), evaluated in the PWA: it is
 done once they, or its flags, say so.
+A marker with `shown: [read, ...]` (1 to 8 reads, also on an overview file's markers) is on the map only
+while each of them gives at least 1: one marker per place for something the save moves around, such as a
+ship. Without the blob, or with the timeline away from the save's own stop, it is left out.
 
 Timeline (pack level, optional): `timeline: { "read": {...}, "stops": [{ "value", "label", "detail"? }] }`,
 stops ascending, labels are pack strings. A map where something changes along it (a marker's

@@ -75,11 +75,15 @@ const kindClass = (k: string) => (KIND_IDS.includes(k) ? k : "other");
 // Kinds the pack starts hidden are stored as the viewer's choice once they touch any chip.
 const HIDDEN_KEY = "rcomp.map.hidden-kinds";
 const hiddenKey = (pack: GameData["pack"]) => (pack?.marker_kinds ? `${HIDDEN_KEY}:${pack.id}` : HIDDEN_KEY);
+// The kinds there were at that choice: one the pack added since, or that nothing tells of, starts as the pack says.
+const knownKey = (pack: GameData["pack"]) => `rcomp.map.known-kinds:${pack?.id ?? ""}`;
 const loadHidden = (pack: GameData["pack"]): string[] => {
   const initial = (pack?.marker_kinds ?? []).filter((k) => k.hidden).map((k) => k.id);
   try {
     const v = JSON.parse(localStorage.getItem(hiddenKey(pack)) ?? "null");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : initial;
+    if (!Array.isArray(v)) return initial;
+    const known = JSON.parse(localStorage.getItem(knownKey(pack)) ?? "[]");
+    return [...new Set([...v.filter((x) => typeof x === "string"), ...initial.filter((k) => !Array.isArray(known) || !known.includes(k))])];
   } catch {
     return initial;
   }
@@ -161,6 +165,7 @@ function TimelineBar(props: { stops: Stop[]; idx: number; max: number; now?: num
 const saveHidden = (v: string[], pack: GameData["pack"]) => {
   try {
     localStorage.setItem(hiddenKey(pack), JSON.stringify(v));
+    if (pack?.marker_kinds) localStorage.setItem(knownKey(pack), JSON.stringify(pack.marker_kinds.map((k) => k.id)));
   } catch {
     // storage can be blocked; the choice then lasts for the session only
   }
@@ -224,6 +229,10 @@ function onTimeline(m: Marker, at?: StoryAt): boolean {
   return !m.during?.length || m.during.some(([a, b]) => at.value >= a && at.value <= b);
 }
 
+// Whether the save has it here now; without a save, or at another point of the timeline, nobody knows.
+const isShown = (m: { shown?: Read[] }, blobs: Blobs, at?: StoryAt): boolean =>
+  !m.shown || (!at?.away && m.shown.every((r) => (readValue(blobs, r) ?? 0) >= 1));
+
 // Any of flag, flags and read may say a marker is done; undefined when none is known.
 // The save's flags hold at any point of the timeline (what was opened stays opened); away from the
 // save's own point its other reads say nothing, only the timeline's value does.
@@ -241,7 +250,7 @@ function markerDone(m: Marker, flag: (n: number) => boolean | undefined, blobs: 
 function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolean | undefined = () => undefined, blobs: Blobs = {}, at?: StoryAt): Pt[] {
   return [...(map.markers ?? []), ...fetched]
     .map((m, i) => [m, i] as const)
-    .filter(([m]) => (!m.map_id || m.map_id === map.id) && onTimeline(m, at))
+    .filter(([m]) => (!m.map_id || m.map_id === map.id) && onTimeline(m, at) && isShown(m, blobs, at))
     .map(([m, i]) => ({
       key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: pt(m.title) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
       ...(typeof m.flag === "number" ? { flag: m.flag } : {}),
@@ -744,8 +753,10 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   const tl = data.pack?.timeline?.stops?.length ? data.pack.timeline : undefined;
   const readBlobs = (r: Read) => [r.blob, ...(r.plus ?? []).map((p) => p.blob)];
   const blobNames = useMemo(
-    () => [...new Set([...(map?.markers ?? []), ...(fetched.id === map?.id ? fetched.list : [])].flatMap((m) => (m.read ? readBlobs(m.read) : [])).concat(tl ? readBlobs(tl.read) : []))],
-    [map, fetched, tl],
+    () => [...new Set([...(map?.markers ?? []), ...(fetched.id === map?.id ? fetched.list : [])].flatMap((m) => [...(m.read ? [m.read] : []), ...(m.shown ?? [])])
+      .concat((ovOpen?.ov.markers ?? []).flatMap((m) => m.shown ?? []), tl ? [tl.read] : [])
+      .flatMap(readBlobs))],
+    [map, fetched, tl, ovOpen],
   );
   const blobs = useBlobs(data, gameId, blobNames);
 
@@ -829,10 +840,14 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
     for (const a of actors) at(a.kind).n++;
     return [...n.entries()];
   }, [all, actors]);
+  const ov = useMemo(() => {
+    const o = ovOpen?.ov;
+    return o?.markers?.some((k) => k.shown) ? { ...o, markers: o.markers.filter((k) => isShown(k, blobs)) } : o;
+  }, [ovOpen, blobs]);
   // The overview counts its own markers; the hidden kinds are shared with the map.
   const ovKinds = useMemo(() => {
     const n = new Map<string, { n: number; flagged: number; opened: number }>();
-    for (const k of ovOpen?.ov.markers ?? []) {
+    for (const k of ov?.markers ?? []) {
       const e = n.get(k.kind) ?? (n.set(k.kind, { n: 0, flagged: 0, opened: 0 }), n.get(k.kind)!);
       e.n++;
       if (typeof k.flag === "number") {
@@ -841,7 +856,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
       }
     }
     return [...n.entries()];
-  }, [ovOpen, flag]);
+  }, [ov, flag]);
   const chipKinds = ovOpen ? ovKinds : kinds;
   const points = useMemo(() => all.filter((p) => !p.kind || !hidden.includes(p.kind)), [all, hidden]);
   const shownActors = useMemo(() => actors.filter((a) => !hidden.includes(a.kind)), [actors, hidden]);
@@ -973,7 +988,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           gameId={gameId}
           flag={flag}
           hidden={hidden}
-          ov={ovOpen.ov}
+          ov={ov ?? ovOpen.ov}
           maps={maps}
           currentId={map.id}
           world={ovOpen.ov === ovOpen.all[0] ? world : undefined}

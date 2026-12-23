@@ -253,6 +253,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
       if (k.variants !== undefined && badVariants(k.variants)) errors.push(`${at}.markers[${j}]: bad variants`);
       if (k.during !== undefined && !duringOk(k.during)) errors.push(`${at}.markers[${j}]: bad during`);
       if (k.timeline_only !== undefined && typeof k.timeline_only !== "boolean") errors.push(`${at}.markers[${j}]: bad timeline_only`);
+      if (k.shown !== undefined && (!Array.isArray(k.shown) || !k.shown.length || k.shown.length > 8 || !k.shown.every((r) => readOk(r)))) errors.push(`${at}.markers[${j}]: bad shown`);
     });
   }
 }
