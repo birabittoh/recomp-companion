@@ -17,7 +17,7 @@ export interface PageProps {
   user: User;
 }
 
-/** A part of a map to colour in: an SVG path in the map's pixels. */
+/** A part of a map to colour in: an SVG path in the map's pixels, or the overview's units for a `world` map. */
 export interface MapArea { path: string; color: string; /** Less of a match than the others. */ faint?: boolean }
 
 /** What the component under the open map gets. */

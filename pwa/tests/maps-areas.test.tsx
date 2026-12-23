@@ -36,3 +36,26 @@ it("colours the areas an extension gives for the open map only", async () => {
   await waitFor(() => expect(seen).toEqual([["a", "7"], ["b", null]]));
   expect(container.querySelector(".map-areas")).toBeNull();
 });
+
+it("colours the world overview for the map that stands for it", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+    width: 100, height: 80, links: [], maps: [{ id: "a", thumb: "t.png", x: 0, y: 0, w: 50, h: 50, k: 0.1, ox: 0, oy: 0 }],
+  }))));
+  const seen: [string, string | null][] = [];
+  extension.mapInfo = ({ map: m, focus, shade }: MapInfoProps) => {
+    useEffect(() => {
+      seen.push([m.id, focus]);
+      if (m.id === "sea") shade([{ path: "M0 0h9v9z", color: "#123456" }]);
+    }, [shade]);
+    return null;
+  };
+  const sea = { ...map("sea", "a"), world: { k: 0.5, ox: 3, oy: 4 } };
+  const data = { pack: { id: "g", title: "G", overview: ["world.json"], maps: [sea, map("a", "b")] }, catalogue: { categories: [], milestones: [], stats: [], achievements: [] }, state: {} };
+  const { container } = render(<MapsTab data={data} gameId="g" params={new URLSearchParams("map=sea&focus=7")} spoilers online />);
+  await waitFor(() => expect(container.querySelector(".overview .map-areas path")?.getAttribute("fill")).toBe("#123456"));
+  expect(container.querySelector(".map-areas")!.getAttribute("viewBox")).toBe("0 0 100 80");
+  expect(seen.at(-1)).toEqual(["sea", "7"]);
+  fireEvent.click(screen.getByRole("button", { name: "a" }));
+  await waitFor(() => expect(seen.at(-1)).toEqual(["a", null]));
+  expect(container.querySelector(".map-areas")).toBeNull();
+});

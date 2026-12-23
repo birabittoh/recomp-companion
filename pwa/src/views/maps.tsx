@@ -976,6 +976,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           maps={maps}
           currentId={map.id}
           world={ovOpen.ov === ovOpen.all[0] ? world : undefined}
+          areas={world && ovOpen.ov === ovOpen.all[0] && shaded?.id === world.id ? shaded.areas : []}
           loc={loc}
           key={ovOpen.all.indexOf(ovOpen.ov)}
           from={ovOpen.from}
@@ -1018,7 +1019,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         <span data-progress><i class="ok" />{t("Done")}</span>
         <span data-progress><i />{t("To do")}</span>
       </div>
-      {extension.mapInfo && info && <extension.mapInfo key={info.id} data={data} gameId={gameId} map={info} spoilers={spoilers} focus={info.id === requested ? params.get("focus") : null} shade={shade} />}
+      {extension.mapInfo && info && <extension.mapInfo key={info.id} data={data} gameId={gameId} map={info} spoilers={spoilers} focus={(info === world ? askedWorld : info.id === requested) ? params.get("focus") : null} shade={shade} />}
     </div>
   );
 }

@@ -473,7 +473,8 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
   query, the spoiler setting, and `user` (the signed-in player, or the guest user when browsing: `isGuest` from
   `src/guest.ts` tells). Use `lazy` imports for heavy ones.
 * `subTitle` names a detail screen in the top bar; `home` is drawn under the tiles, `mapInfo` under
-  the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels) and
+  the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels; in the
+  overview's units for a `world` map, whose overview is what they are drawn on) and
   gets the id a link asked for (`focus`).
 * `rcomp/<file>` is this module's `src/<file>`: `useBlob` (`rcomp/blobs`) reads a
   document the game reported, `useRelay` (`rcomp/relay`) one the server only passes on
