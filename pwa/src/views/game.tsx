@@ -157,7 +157,8 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
     if (data) syncSeen(goals, Object.keys(data.state.milestones ?? {}).length > 0);
   }, [goals, seenVersion]);
   // A page counts as seen for the goals it shows.
-  useSeen(page ? page.id : null, goals);
+  const seenHere = useSeen(page ? page.id : null, goals);
+  const isNew = (id: string) => goals.some((m) => m.id === id && seenHere.fresh(m));
   const base = `/games/${encodeURIComponent(gameId)}`;
   const character = page?.type === "roster" && sub ? page.characters.find((c) => c.id === sub) : undefined;
   const custom = page?.type === "custom" ? page : undefined;
@@ -236,7 +237,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
           {page?.type === "roster" &&
             (sub ? <RosterDetail data={data} gameId={gameId} page={page} id={sub} spoilers={spoilers} /> : <RosterView data={data} gameId={gameId} page={page} spoilers={spoilers} />)}
           {page?.type === "checklist" && <ChecklistView data={data} gameId={gameId} page={page} spoilers={spoilers} focus={params.get("focus")} />}
-          {custom && Custom && <Custom key={`${custom.id}/${sub ?? ""}`} data={data} gameId={gameId} page={custom} sub={sub} params={params} spoilers={spoilers} online={onlineRef.current} user={user} />}
+          {custom && Custom && <Custom key={`${custom.id}/${sub ?? ""}`} data={data} gameId={gameId} page={custom} sub={sub} params={params} spoilers={spoilers} online={onlineRef.current} user={user} isNew={isNew} />}
           {page?.type === "album" && <AlbumView data={data} gameId={gameId} page={page} />}
           {page?.type === "items" && <ItemsView data={data} gameId={gameId} page={page} spoilers={spoilers} focus={params.get("focus")} ownerParam={params.get("owner")} />}
         </>

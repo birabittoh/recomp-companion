@@ -6,6 +6,8 @@ export interface MilestoneView extends Milestone {
   progress: number;
   hidden: boolean;
   at?: number;
+  /** What the newest blob says, where it differs: the pages show that one. */
+  now?: { done: boolean; progress: number };
 }
 
 export interface Group<T> {
@@ -45,7 +47,7 @@ export function milestoneViews(cat: Catalogue, state: GameState): MilestoneView[
   return [...cat.milestones].sort(byOrder).map((m) => {
     const s = state.milestones?.[m.id];
     const done = !!s?.done;
-    return { ...m, done, progress: s?.progress ?? 0, at: s?.at, hidden: !!m.secret && !done && redacted(m) };
+    return { ...m, done, progress: s?.progress ?? 0, at: s?.at, now: s?.now, hidden: !!m.secret && !done && redacted(m) };
   });
 }
 

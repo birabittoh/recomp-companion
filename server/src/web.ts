@@ -6,7 +6,7 @@ import {
 } from "./ctx.js";
 import { GAME_RE, HttpError, normalizePairCode, randomB64u, randomHex, sha256Hex } from "./util.js";
 import { dropRelay, publicRelay, relayDoc } from "./relay.js";
-import { effectiveVariant, emptyDefs, emptyState, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, overviewForVariant, publicState, redact, summarize, usedLabels } from "./state.js";
+import { effectiveVariant, emptyDefs, emptyState, forVariant, mapsForVariant, matchesVariant, mergeCatalogue, overviewForVariant, publicState, redact, summarize, usedLabels, withNow } from "./state.js";
 import { deleteShotRows } from "./shots.js";
 import { presence } from "./live.js";
 import { aggregateFor, parseSettings } from "./aggregate.js";
@@ -372,7 +372,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
       ok: true,
       pack: pack ? packOut(gid, pack, effectiveVariant(pack, state.session?.variant)) : null,
       catalogue: { ...(spoilers ? cat : redact(cat, state)), labels: usedLabels(pack, state) },
-      state: { ...(await withAlbumImages(c, u.id, gid, publicState(state))), ...publicRelay(c, u.id, gid) },
+      state: { ...(await withAlbumImages(c, u.id, gid, publicState(state))), milestones: withNow(state.milestones, state.blobs, pack), ...publicRelay(c, u.id, gid) },
       summary,
       variant: state.session?.variant ?? null,
       presence: await presence(c, u.id, gid),

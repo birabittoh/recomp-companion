@@ -100,6 +100,8 @@ export interface Milestone {
   steps?: number[];
   /** Reported on each day played; its progress is the number of days. Not part of the totals. */
   per_day?: boolean;
+  /** The progress everybody begins with (a level 1): up to it nothing is new. */
+  start?: number;
 }
 
 export interface Stat {
@@ -595,7 +597,8 @@ export interface BlobInfo {
 }
 
 export interface GameState {
-  milestones?: Record<string, { done?: boolean; progress?: number; at?: number }>;
+  /** `now`: what the newest blob says, where it differs from the kept progress. */
+  milestones?: Record<string, { done?: boolean; progress?: number; at?: number; now?: { done: boolean; progress: number } }>;
   stats?: Record<string, StatValue>;
   achievements?: Record<string, { unlocked?: boolean; at?: number }>;
   location?: Location | null;

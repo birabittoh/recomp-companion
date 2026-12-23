@@ -15,6 +15,8 @@ export interface PageProps {
   online: boolean;
   /** The signed-in player, or the guest user when browsing (`isGuest` from ./guest tells). */
   user: User;
+  /** Whether a goal was new on this page when it opened (its home tile had a dot). */
+  isNew?: (goal: string) => boolean;
 }
 
 /** A part of a map to colour in: an SVG path in the map's pixels, or the overview's units for a `world` map. */

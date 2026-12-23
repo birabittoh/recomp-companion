@@ -1,6 +1,6 @@
 import { cleanup, render, waitFor } from "@testing-library/preact";
 import type { ComponentChildren } from "preact";
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { milestoneViews } from "../src/catalogue";
 import { GOALS, hasNew, level, placesOf, resetSeen, seenWho, syncSeen, useEntriesSeen, useSeenOwner, useTour } from "../src/seen";
@@ -77,10 +77,12 @@ function Player({ who, state, show }: { who: string | null; state: GameState; sh
 const dots = (c: Element) => [...c.querySelectorAll(".tile")].map((t) => !!t.querySelector(".new-dot"));
 
 describe("seen", () => {
-  it("levels: done beats any count, a hidden secret has none, days count", () => {
+  it("levels: done beats any count, from above the start, days count", () => {
     const v = views({ milestones: { quests: { done: false, progress: 3 }, secret: { done: false, progress: 5 }, day: { done: true, progress: 4 } } });
     expect(level(byId(v, "quests"))).toBe(3);
-    expect(level(byId(v, "secret"))).toBe(0);
+    expect(level(byId(v, "secret"))).toBe(5);
+    expect(level({ ...byId(v, "quests"), progress: 1, start: 1 })).toBe(0);
+    expect(level({ ...byId(v, "quests"), progress: 2, start: 1 })).toBe(2);
     expect(level(byId(v, "day"))).toBe(4);
     expect(placesOf(byId(v, "boss"))).toEqual([GOALS, "monsters"]);
     expect(placesOf(byId(v, "quests"))).toEqual([GOALS, "quests"]);
@@ -158,6 +160,37 @@ describe("seen", () => {
     await waitFor(() => expect(cls("3")).toBe(""), { timeout: 3000 });
   }, 15000);
 
+  it("a page's dot follows the newest blob, the goal list the kept progress", async () => {
+    server = { base: { quests: 3 }, places: { quests: { quests: 5 } } };
+    const at = (now: number): GameState => ({ milestones: { quests: { done: false, progress: 6, now: { done: false, progress: now } } } });
+    const r = render(<Player who="u8" state={at(4)} />);
+    await waitFor(() => expect(server!.places.quests.quests).toBe(4));
+    expect(hasNew(GOALS, views(at(4)))).toBe(true);
+    expect(hasNew("quests", views(at(4)))).toBe(false);
+    r.rerender(<Player who="u8" state={at(5)} />);
+    expect(hasNew("quests", views(at(5)))).toBe(true);
+  });
+
+  it("asks to show each toured entry, and stops when told no", async () => {
+    const asked: string[] = [];
+    let passed = new Set<string>();
+    function Rows() {
+      const [on, set] = useState("");
+      const tour = useTour(["1", "2", "3"], (id) => {
+        asked.push(id);
+        if (id === "3") return false;
+        set(id);
+        return true;
+      });
+      passed = tour.passed;
+      return <div>{on && <i data-focus={on} class={tour.glow === on ? "glow" : ""} />}</div>;
+    }
+    const r = render(<Rows />);
+    await waitFor(() => expect(r.container.querySelector('[data-focus="2"].glow')).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(asked).toEqual(["1", "2", "3"]), { timeout: 3000 });
+    expect([...passed]).toEqual(["1", "2"]);
+  }, 15000);
+
   it("drops the cached record after progress was erased", async () => {
     server = { base: { quests: 2 }, places: {} };
     render(<Player who="u7" state={{}} />);
@@ -167,6 +200,32 @@ describe("seen", () => {
     resetSeen();
     render(<Player who="u7" state={{}} />);
     await waitFor(() => expect(loads).toBe(2));
+  });
+
+  it("keeps quiet about a hidden secret, also once spoilers show it", async () => {
+    server = { base: { boss: 0, quests: 0, secret: 0, day: 0 }, places: {} };
+    const s: GameState = { milestones: { secret: { done: false, progress: 1 } } };
+    render(<Player who="u9" state={s} />);
+    await waitFor(() => expect(loads).toBe(1));
+    expect(hasNew(GOALS, views(s))).toBe(false);
+    cleanup();
+    resetSeen();
+    server = null;
+    render(<Player who="u9" state={s} />);
+    await waitFor(() => expect(server?.base.secret).toBe(1));
+    expect(hasNew(GOALS, views(s).map((m) => ({ ...m, hidden: false })))).toBe(false);
+  });
+
+  it("the first time a page is shown, only entries whose own goal is new are", async () => {
+    server = { base: { quests: 0 }, places: {} };
+    let got: Set<string> | null = null;
+    function Rows() {
+      got = useEntriesSeen("items", { "7": 1, "8": 2, "9": 0 }, ["8", "9"]);
+      return null;
+    }
+    render(<Player who="u10" state={{ milestones: { quests: { done: false, progress: 0 } } }} show={() => <Rows />} />);
+    await waitFor(() => expect(server!.entries?.items).toEqual({ "7": 1, "8": 2 }));
+    expect([...got!]).toEqual(["8"]);
   });
 
   it("shows nothing as new the first time a page is shown", async () => {

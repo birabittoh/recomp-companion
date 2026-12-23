@@ -1,4 +1,5 @@
 import { type Entry, type Pack, VARIANT_RE } from "./packs.js";
+import { readMilestone } from "./derive.js";
 import { HttpError } from "./util.js";
 
 export interface MS { done: boolean; progress: number; at: number }
@@ -102,8 +103,24 @@ export function mergeStates(docs: StateDoc[]): StateDoc {
   return out;
 }
 
+/**
+ * Milestones never go down and merge over all devices, but a page draws the newest blob alone. For
+ * those read from a blob, `now` is what that blob says, where it differs (spec 3.6).
+ */
+export function withNow(milestones: StateDoc["milestones"], blobs: StateDoc["blobs"], pack: Pack | undefined): PublicState["milestones"] {
+  const out: PublicState["milestones"] = { ...milestones };
+  if (!pack || !blobs) return out;
+  const bytes = Object.fromEntries(Object.entries(blobs).map(([k, b]) => [k, new Uint8Array(Buffer.from(b.data, "base64"))]));
+  for (const m of pack.milestones) {
+    const was = milestones[m.id];
+    const now = was && m.read && readMilestone(bytes, m);
+    if (now && (now.done !== was.done || now.progress !== was.progress)) out[m.id] = { ...was, now };
+  }
+  return out;
+}
+
 export interface PublicState {
-  milestones: Record<string, { done: boolean; progress: number; at: number }>;
+  milestones: Record<string, { done: boolean; progress: number; at: number; now?: { done: boolean; progress: number } }>;
   stats: Record<string, number | Record<string, number>>;
   achievements: Record<string, { unlocked: boolean; at: number }>;
   location: { map_id: string; x: number; y: number; heading?: number; label?: string; actors?: Actor[]; updated_at: number } | null;

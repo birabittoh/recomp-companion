@@ -144,12 +144,17 @@ export function useSeenOwner(gameId: string, who: string | null): number {
   return version;
 }
 
-/** How far a goal is: a hidden secret shows nothing, a per_day goal counts its days. */
+/**
+ * How far a goal is: a per_day goal counts its days, one with a `start` counts from above it. A hidden
+ * secret has its level too (isNew keeps quiet about it), so that showing spoilers makes nothing new.
+ */
 export function level(m: MilestoneView): number {
-  if (m.hidden) return 0;
   if (m.per_day) return m.progress;
-  return m.done ? DONE : m.progress;
+  return m.done ? DONE : m.progress > (m.start ?? 0) ? m.progress : 0;
 }
+
+/** The level a place shows: the goal list the kept progress, a page what the newest blob holds. */
+export const levelAt = (place: string, m: MilestoneView): number => level(place !== GOALS && m.now ? { ...m, ...m.now } : m);
 
 /** The places a goal's progress shows in: the goal list, the page it links to and the pages it names. */
 export function placesOf(m: MilestoneView): string[] {
@@ -160,9 +165,9 @@ export function placesOf(m: MilestoneView): string[] {
 }
 
 const isNew = (s: SeenStore | null, place: string, m: MilestoneView): boolean => {
-  if (!started(s)) return false;
+  if (!started(s) || m.hidden) return false;
   const seen = s.places[place]?.[m.id] ?? s.base[m.id];
-  return seen !== undefined && level(m) > seen;
+  return seen !== undefined && levelAt(place, m) > seen;
 };
 
 /**
@@ -182,8 +187,9 @@ export function syncSeen(views: MilestoneView[], hasState: boolean): void {
       any = true;
     }
     for (const [place, lv] of Object.entries(store.places)) {
-      if (lv[m.id] !== undefined && lv[m.id] > v) {
-        (p.places[place] ??= {})[m.id] = v;
+      const shown = levelAt(place, m);
+      if (lv[m.id] !== undefined && lv[m.id] > shown) {
+        (p.places[place] ??= {})[m.id] = shown;
         any = true;
       }
     }
@@ -205,7 +211,7 @@ function markSeen(place: string, views: MilestoneView[]): void {
   let any = false;
   for (const m of views) {
     if (!placesOf(m).includes(place)) continue;
-    const v = level(m);
+    const v = levelAt(place, m);
     if (store.places[place]?.[m.id] !== v) {
       lv[m.id] = v;
       any = true;
@@ -224,7 +230,7 @@ export function useSeen(place: string | null, views: MilestoneView[]): { fresh: 
   const snap = useRef<{ place: string | null; store: SeenStore | null }>({ place: null, store: null });
   // Taken when the place opens, or once the record has loaded.
   if (snap.current.place !== place || (!started(snap.current.store) && started(store))) snap.current = { place, store: place ? copy(store) : null };
-  const sig = views.map((m) => `${m.id}=${level(m)}`).join();
+  const sig = views.map((m) => `${m.id}=${level(m)}/${place ? levelAt(place, m) : ""}`).join();
   const ready = started(store);
   useEffect(() => {
     if (!place || !ready) return;
@@ -239,14 +245,14 @@ export function useSeen(place: string | null, views: MilestoneView[]): { fresh: 
 /**
  * A page's entries on screen, with their levels (0 for none yet; null while they are not known): returns those that went up since
  * the page was last shown (null until the record has loaded), and keeps the new levels as shown.
- * The first time a page is shown nothing is new.
+ * The first time a page is shown nothing is new but `first`, the entries whose own goal is new there.
  */
-export function useEntriesSeen(place: string, levels: Levels | null): Set<string> | null {
+export function useEntriesSeen(place: string, levels: Levels | null, first: string[] = []): Set<string> | null {
   const snap = useRef<{ place: string; fresh: Set<string> } | null>(null);
   if (snap.current?.place !== place) snap.current = null;
   if (!snap.current && started(store) && levels) {
     const was = store.entries?.[place];
-    snap.current = { place, fresh: new Set(was ? Object.keys(levels).filter((id) => levels[id] > (was[id] ?? 0)) : []) };
+    snap.current = { place, fresh: new Set(Object.keys(levels).filter((id) => (was ? levels[id] > (was[id] ?? 0) : levels[id] > 0 && first.includes(id)))) };
   }
   const ready = !!snap.current;
   const kept: Levels = {};
@@ -270,12 +276,15 @@ export const GLOW_MS = 1600;
 
 /**
  * Brings each of these elements (tagged data-focus=<id>) into view in turn and makes it glow, once
- * `ids` is known (not null). Returns the one glowing and those already shown, whose dots go.
+ * `ids` is known (not null). Returns the one glowing and those already shown, whose dots go. `show`
+ * is asked to draw an entry before its turn (a list switches its filter); false ends the tour.
  */
-export function useTour(ids: string[] | null): { glow: string | null; passed: Set<string> } {
+export function useTour(ids: string[] | null, show?: (id: string) => boolean): { glow: string | null; passed: Set<string> } {
   const [glow, setGlow] = useState<string | null>(null);
   const [passed, setPassed] = useState<Set<string>>(() => new Set());
   const ran = useRef(false);
+  const asked = useRef(show);
+  asked.current = show;
   useEffect(() => {
     if (!ids || ran.current) return;
     ran.current = true;
@@ -285,9 +294,10 @@ export function useTour(ids: string[] | null): { glow: string | null; passed: Se
     const wait = (ms: number) => new Promise<void>((f) => timers.push(window.setTimeout(f, ms)));
     const find = (id: string) => Array.from(document.querySelectorAll("[data-focus]")).find((e) => e.getAttribute("data-focus") === id);
     void (async () => {
-      // The list may still be drawing what it was asked to show.
-      await wait(150);
       for (const id of ids) {
+        if (!live || asked.current?.(id) === false) return;
+        // The list may still be drawing what it was asked to show.
+        await wait(id === ids[0] ? 150 : 50);
         if (!live) return;
         let el = find(id);
         for (let i = 0; !el && i < 10 && live; i++) {

@@ -238,7 +238,9 @@ per device (429). The key does not have to be in the synced album yet.
   milestones_done, milestones_total, achievements_done, achievements_total }]`
 * `GET  /api/v1/games/:game_id` → `{ pack (theme, maps), catalogue (merged
   categories/milestones/stats/achievements, secrets redacted unless done),
-  state, summary }`. A signed-in player with no device and no stored state for
+  state, summary }`. A milestone read from a blob (`read`) keeps its highest
+  progress over all saves and devices; where the newest blob, the one the pages
+  draw, says otherwise its state carries `now: { done, progress }`. A signed-in player with no device and no stored state for
   the game gets the guest browsing reply instead (below): the pack with
   `guest: true`, `presence: null` and an empty state, built with their spoiler
   setting. A game id the server has no pack for is still 404.
@@ -498,7 +500,10 @@ and the goal is left out of the totals.
 A milestone may carry `pages`: ids of pages (at most 16) that show its progress
 too (the page of all quests for a quests count), besides the one its `link`
 names. New progress is marked: a goal's level is its progress, or "done" (a
-redacted secret has none, a `per_day` goal's is its count of days). The goal
+`per_day` goal's is its count of days). A redacted secret is never marked, but
+its level is kept, so turning spoilers on makes nothing new. `start` (a positive
+integer) is the progress everybody begins with, like a level 1: up to it the
+level is 0. The goal
 list and each page a goal links to or names remember the level they last
 showed, on the server per player and game, so all their browsers agree
 (`GET /api/v1/games/:id/seen` gives `{ seen: { base, places } | null }`;
@@ -508,9 +513,13 @@ browser keeps its own record in the browser. The PWA reads the record again
 when it comes back into view. A page can keep its entries' levels too
 (`entries: { <page>: { <entry id>: level } }` in the record, levels above 0;
 a `PATCH` with `entries` replaces each page it names): opening it, the entries
-whose level went up since it was last shown (none the first time) come into
+whose level went up since it was last shown (the first time, only those whose
+own goal is new, which the page tells with `isNew`) come into
 view one after the other and glow (elements tagged `data-focus=<id>`;
-`useEntriesSeen`, `useTour` in `seen.ts`), their dots going as they do. The
+`useEntriesSeen`, `useTour` in `seen.ts`), their dots going as they do. A list
+with filters switches them to the entry's own as its turn comes (`useTour`'s
+`show`). For a page, a goal's level is the one of `now` when its state has it, so
+a dot never points at progress the page's save does not hold. The
 goal list tours its new goals the same way, and the Goals page opens on the
 list rather than Recent when it has any. A goal whose level went up since has a dot in the goal list, its home
 tile and the page tiles it belongs to have one in their top left corner, and so

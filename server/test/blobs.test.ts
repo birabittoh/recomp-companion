@@ -39,7 +39,8 @@ test("packs: custom pages, marker kinds and reads are validated", () => {
   assert.equal(errs({ pages: [{ id: "a", type: "custom" }] }).length, 1);
   assert.equal(errs({ marker_kinds: [{ id: "T", label: "x" }] }).length, 1);
   assert.equal(errs({ milestones: [{ id: "m", title: "m", read: { blob: "s" } }] }).length, 1);
-  assert.deepEqual(errs({ milestones: [{ id: "m", title: "m", link: { page: "monsters", id: "1" } }] }), []);
+  assert.deepEqual(errs({ milestones: [{ id: "m", title: "m", start: 1, link: { page: "monsters", id: "1" } }] }), []);
+  assert.equal(errs({ milestones: [{ id: "m", title: "m", start: "1" }] }).length, 1);
   assert.equal(errs({ milestones: [{ id: "m", title: "m", link: { page: "Monsters!", id: "1" } }] }).length, 1);
   assert.equal(errs({ milestones: [{ id: "m", title: "m", link: { page: "monsters" } }] }).length, 1);
 });
@@ -79,6 +80,25 @@ test("blobs drive milestones, stats and flags, and are fetched apart", async () 
     assert.equal((await t.call("GET", "/api/v1/games/auth/blobs/save", { cookie: await t.login("bob") })).status, 404);
     assert.equal((await sync({ blobs: { save: "!!" } })).status, 400);
     assert.equal((await sync({ blobs: { save: Buffer.alloc(200_000).toString("base64") } })).status, 413);
+  } finally {
+    await t.close();
+  }
+});
+
+test("a milestone tells what the newest blob says where the kept progress is higher", async () => {
+  const t = mk();
+  try {
+    t.ctx.packs.get("auth")!.milestones.push({ id: "kills", title: "Kills", total: 10, read: { blob: "save", at: 0 } });
+    const ck = await t.login();
+    const pc = await t.pair(ck, "auth");
+    const phone = await t.pair(ck, "auth");
+    const sync = (token: string, x: number) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "auth", state: { blobs: { save: Buffer.from([x]).toString("base64") } } } });
+    const kills = async () => (await t.call("GET", "/api/v1/games/auth", { cookie: ck })).json.state.milestones.kills;
+    await sync(pc.token, 6);
+    assert.deepEqual(await kills(), { done: false, progress: 6, at: 0 });
+    t.clock.t += 60_000;
+    await sync(phone.token, 5);
+    assert.deepEqual(await kills(), { done: false, progress: 6, at: 0, now: { done: false, progress: 5 } });
   } finally {
     await t.close();
   }
