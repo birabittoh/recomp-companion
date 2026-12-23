@@ -472,6 +472,10 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
   gets `PageProps`: the game data, the page, the URL segment after it (`sub`), the
   query, the spoiler setting, and `user` (the signed-in player, or the guest user when browsing: `isGuest` from
   `src/guest.ts` tells). Use `lazy` imports for heavy ones.
+* `preload` loads what a page needs while the page before it is still on screen: a move in the app
+  waits for it (8 s at most) under the loading bar. What it loads must be kept where the page looks
+  (`prime` in `rcomp/api` for a reply of `api`). `track` (`rcomp/progress`) runs the bar for any other
+  loading, as `Spinner` does while it is up.
 * `subTitle` names a detail screen in the top bar; `home` is drawn under the tiles, `mapInfo` under
   the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels; in the
   overview's units for a `world` map, whose overview is what they are drawn on) and

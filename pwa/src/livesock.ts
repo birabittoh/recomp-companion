@@ -1,7 +1,11 @@
 import { withBase } from "./base";
-import type { Location } from "./types";
+import type { BlobInfo, Location } from "./types";
+
+/** Small blobs as they change, with their base64 bytes; null for one that is gone. */
+export type PushedBlobs = Record<string, (BlobInfo & { data: string }) | null>;
 
 export interface LiveOpts {
+  onBlobs?: (b: PushedBlobs) => void;
   WS?: typeof WebSocket;
   doc?: Document;
   loc?: { protocol: string; host: string };
@@ -64,6 +68,7 @@ export function openLive(gameId: string, onLocation: (l: Location) => void, o: L
       try {
         const m = JSON.parse(String(e.data));
         if (m && m.type === "location" && m.location && typeof m.location.x === "number") onLocation(m.location as Location);
+        else if (m && m.type === "blobs" && m.blobs && typeof m.blobs === "object") o.onBlobs?.(m.blobs as PushedBlobs);
       } catch {
         /* ignore malformed frames */
       }

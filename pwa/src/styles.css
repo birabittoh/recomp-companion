@@ -271,7 +271,15 @@ a.equip-link { color: inherit; text-decoration: none; }
 /* misc */
 .center { text-align: center; padding: 40px 8px; display: grid; gap: 12px; justify-items: center; }
 .empty { padding: 28px 12px; text-align: center; color: var(--muted); }
-.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--primary); animation: spin 0.8s linear infinite; margin: 48px auto; }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--primary); animation: spin 0.8s linear infinite, late 0.2s 0.3s backwards; margin: 48px auto; }
+@keyframes late { from { opacity: 0; } }
+/* The loading bar (progress.tsx): it runs towards the end while something loads, and fills when all is here. */
+.loadbar { position: fixed; z-index: 1000; top: var(--sat); left: 0; right: 0; height: 3px; pointer-events: none; opacity: 0; }
+.loadbar i { display: block; height: 100%; background: #ffd23f; box-shadow: 0 0 8px #ffd23f; transform: scaleX(0); transform-origin: 0 50%; }
+.loadbar[data-state="run"] { opacity: 1; }
+.loadbar[data-state="run"] i { transform: scaleX(0.92); transition: transform 6s cubic-bezier(0.05, 0.75, 0.2, 1); }
+.loadbar[data-state="done"] { transition: opacity 0.2s 0.2s; }
+.loadbar[data-state="done"] i { transform: scaleX(1); transition: transform 0.2s ease-out; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .landing { min-height: calc(100vh - 80px); display: grid; align-content: center; gap: 18px; text-align: center; justify-items: center; }
 .landing img { width: 96px; height: 96px; border-radius: calc(var(--radius) * 1.71); box-shadow: 0 12px 40px -10px var(--primary); }

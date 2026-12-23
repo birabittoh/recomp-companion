@@ -1,6 +1,6 @@
 import { tx } from "./db.js";
 import type { Context, Hono } from "hono";
-import { type Ctx, type DeviceRow, authDevice, nowS, readJson, requireUser } from "./ctx.js";
+import { type Ctx, type DeviceRow, authDevice, mergedState, nowS, readJson, requireUser } from "./ctx.js";
 import { HttpError, ID_RE, randomHex } from "./util.js";
 import type { Loc, StateDoc } from "./state.js";
 import { parseLocation } from "./device.js";
@@ -103,6 +103,32 @@ export const locationMsg = (l: Loc): string => {
   return JSON.stringify({ type: "location", location: { ...rest, updated_at: t } });
 };
 
+/** Blobs up to this size are pushed to the sockets as they change; the viewer fetches larger ones. */
+export const PUSH_BLOB_BYTES = 4096;
+const QUICK_MS = 60_000;
+
+/**
+ * After a sync: the small blobs it changed go to the viewers at once (null: gone), and a device whose
+ * small blob changed is asked to report every second for a while, as long as someone is watching.
+ */
+export async function pushBlobs(c: Ctx, d: DeviceRow, before: StateDoc["blobs"], after: StateDoc["blobs"]): Promise<void> {
+  const names = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(
+    (n) => before?.[n]?.h !== after?.[n]?.h && (after?.[n] ?? before![n]).size <= PUSH_BLOB_BYTES,
+  );
+  if (!names.length) return;
+  for (const [id, until] of c.quick) if (until <= c.now()) c.quick.delete(id);
+  if (names.some((n) => after?.[n])) c.quick.set(d.id, c.now() + QUICK_MS);
+  const to = c.live.get(`${d.user_id}:${d.game_id}`);
+  if (!to?.size) return;
+  // What the viewer would read: another device may hold a newer one.
+  const all = (await mergedState(c, d.user_id, d.game_id)).blobs ?? {};
+  const blobs = Object.fromEntries(
+    names.filter((n) => !all[n] || all[n].size <= PUSH_BLOB_BYTES).map((n) => [n, all[n] ? { hash: all[n].h, size: all[n].size, updated_at: all[n].t, data: all[n].data } : null]),
+  );
+  const msg = JSON.stringify({ type: "blobs", blobs });
+  for (const send of to) send(msg);
+}
+
 /** Fast polling while a viewer is watching or a request waits, slow heartbeat otherwise. */
 export async function pollHint(c: Ctx, d: DeviceRow): Promise<{ live: boolean; watching: boolean; next_ping_in: number }> {
   const watched = c.now() - (c.watch.get(`${d.user_id}:${d.game_id}`) ?? 0) < 60_000;
@@ -110,7 +136,9 @@ export async function pollHint(c: Ctx, d: DeviceRow): Promise<{ live: boolean; w
     .prepare("SELECT 1 FROM requests WHERE user_id = ? AND game_id = ? AND status IN ('pending','sent') AND created_at > ?")
     .get(d.user_id, d.game_id, nowS(c) - REQUEST_TTL_S);
   const live = watched || !!pending;
-  return { live, watching: isWatching(c, d.user_id, d.game_id), next_ping_in: live ? 3 : 30 };
+  const watching = isWatching(c, d.user_id, d.game_id);
+  const quick = watching && (c.quick.get(d.id) ?? 0) > c.now();
+  return { live, watching, next_ping_in: live ? (quick ? 1 : 3) : 30 };
 }
 
 export async function pendingFor(c: Ctx, d: DeviceRow) {

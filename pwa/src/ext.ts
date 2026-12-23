@@ -38,6 +38,8 @@ export interface MapInfoProps {
 export interface Extension {
   /** Components of `custom` pages, by the page's `component`. */
   pages?: Record<string, ComponentType<PageProps>>;
+  /** Loads what a page (or its detail `sub`) needs, while the page before it is still up; null when all is here. */
+  preload?: (p: Omit<PageProps, "online" | "isNew">) => Promise<unknown> | null;
   /** Title of a detail screen in the top bar; the page's own title otherwise. */
   subTitle?: (p: Omit<PageProps, "params" | "online" | "spoilers" | "user"> & { sub: string; spoilers: boolean }) => string | undefined;
   /** Shown under the tiles of the game's home (a guest's "open a save", a party summary). */

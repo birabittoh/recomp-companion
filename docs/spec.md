@@ -339,7 +339,8 @@ Rules:
 * `POST /api/v1/device/ping` `{ device_token, playing?: bool, responses?: [...] }`
   → `{ ok, requests: [{ id, type, params }], live, next_ping_in }`. The client
   sends it every `next_ping_in` seconds (default 30; the server answers 3 while
-  `live`), unless a sync already carried the same data. `sync` accepts
+  `live`, and 1 while someone is `watching` and a blob of at most 4 KiB changed in
+  the last minute, 3.8), unless a sync already carried the same data. `sync` accepts
   `responses` and returns `requests`, `live` and `next_ping_in` too.
 * `responses` is `[{ id, ok, data }]`, at most 10 per call, `data` any JSON
   value with the serialised `{ok, data}` at most 4 KiB (the client limits `data`
@@ -377,6 +378,9 @@ Rules:
   live POST. The server pings every 25 s and drops a socket that does not
   answer. The PWA keeps polling `GET /games/:id` as the fallback, and a poll
   never replaces a socket location with an older `updated_at`.
+* When a sync changes blobs (4.4) of at most 4 KiB, the same sockets get
+  `{"type":"blobs","blobs":{"<name>":{hash,size,updated_at,data}}}`, `data` in
+  base64, `null` for a blob that is gone. Larger ones are left to the poll.
 
 ## 4. Game pack format (`packs/<game_id>/pack.json`)
 

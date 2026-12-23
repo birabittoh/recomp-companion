@@ -23,6 +23,15 @@ async function load(gameId: string, name: string, info: BlobInfo): Promise<Uint8
   return bytes;
 }
 
+/** Bytes that came with the news of a change (livesock.ts), so nothing fetches them. */
+export const holdBlob = (gameId: string, name: string, hash: string, bytes: Uint8Array): void => void held.set(`${gameId}/${name}`, { hash, bytes });
+
+/** A blob ahead of the page that reads it; null when there is none. */
+export async function loadBlob(data: GameData, gameId: string, name: string): Promise<Uint8Array | null> {
+  const info = data.state.blobs?.[name];
+  return info ? (info.bytes ?? (await load(gameId, name, info))) : null;
+}
+
 /** The named blobs of the game's state that are here; the others arrive with a later render. */
 export function useBlobs(data: GameData, gameId: string, names: string[]): Record<string, Uint8Array | undefined> {
   const [got, setGot] = useState<Record<string, Uint8Array | undefined>>({});

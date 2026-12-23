@@ -5,7 +5,10 @@ import { loadAggregate } from "../community";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import { withBase } from "../base";
 import { t, useLang } from "../i18n";
+import { fromBase64, holdBlob } from "../blobs";
 import { openLive } from "../livesock";
+import type { PushedBlobs } from "../livesock";
+import { setPreloadGame } from "../preload";
 import { cachedPackStrings, loadPackStrings, localizeGame, setPackStrings } from "../packstrings";
 import type { PackStrings } from "../packstrings";
 import { extension } from "../ext";
@@ -13,7 +16,7 @@ import { useLocalBlobs, withLocal } from "../local";
 import { guestVariant, isGuest, setGuestVariant } from "../guest";
 import { resolveAliases } from "../mapalias";
 import { applyTheme } from "../theme";
-import type { Aggregate, GameData, Location, User } from "../types";
+import type { Aggregate, BlobInfo, GameData, Location, User } from "../types";
 import { applyVariant } from "../variant";
 import { ErrorBanner, PresencePill, Spinner, StaleBanner, TopBar } from "../ui";
 import { LEGACY_ROUTE, routeTitle, viewAvailable } from "../home";
@@ -45,6 +48,17 @@ interface Props {
   onSpoilers: (v: boolean) => void;
   showBack: boolean;
   onUnauthorized: () => void;
+}
+
+/** A state's blobs with those pushed since the moment its reply was asked for. */
+export function withPushed(blobs: GameData["state"]["blobs"], pushed: Map<string, { at: number; info: BlobInfo | null }>, asked: number): GameData["state"]["blobs"] {
+  const out = { ...blobs };
+  for (const [name, p] of pushed) {
+    if (p.at < asked) continue;
+    if (p.info) out[name] = p.info;
+    else delete out[name];
+  }
+  return out;
 }
 
 export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthorized, onSpoilers }: Props) {
@@ -83,6 +97,8 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   unauthorized.current = onUnauthorized;
   const onlineRef = useRef(false);
   const sockLoc = useRef<{ gameId: string; loc: Location } | null>(null);
+  // Blobs the socket brought, and when: a reply asked for before that is older than they are.
+  const sockBlobs = useRef<Map<string, { at: number; info: BlobInfo | null }>>(new Map());
   const route = LEGACY_ROUTE[tab ?? ""] ?? tab ?? "";
   const [agg, setAgg] = useState<Aggregate | null>(null);
   // A pack can turn community numbers off for its game, and a player with no game paired has none.
@@ -100,11 +116,13 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   }, [wantsAgg, gameId, spoilers, agg]);
 
   const load = useCallback(async () => {
+    const asked = performance.now();
     try {
       const d = applyVariant(guest ? await api.browseGame(gameId, pick, askSpoilers) : await api.game(gameId, askSpoilers));
       // A socket sample at least as new as the polled one stays.
       const sock = sockLoc.current;
       if (sock && sock.gameId === gameId && (sock.loc.updated_at ?? 0) >= (d.state.location?.updated_at ?? 0)) d.state.location = sock.loc;
+      d.state.blobs = withPushed(d.state.blobs, sockBlobs.current, asked);
       setData(d);
       setAt(cacheSet(key, d));
       setStale(false);
@@ -133,14 +151,28 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   const paired = !guest && !!data && !data.guest;
   useEffect(() => {
     sockLoc.current = null;
+    sockBlobs.current.clear();
     if (!paired) return;
     return openLive(gameId, (loc) => {
       sockLoc.current = { gameId, loc };
       setData((d) => (d ? { ...d, state: { ...d.state, location: loc } } : d));
+    }, {
+      onBlobs: (b: PushedBlobs) => {
+        const at = performance.now();
+        for (const [name, x] of Object.entries(b)) {
+          if (x) holdBlob(gameId, name, x.hash, fromBase64(x.data));
+          sockBlobs.current.set(name, { at, info: x && { hash: x.hash, size: x.size, updated_at: x.updated_at } });
+        }
+        setData((d) => (d ? { ...d, state: { ...d.state, blobs: withPushed(d.state.blobs, sockBlobs.current, 0) } } : d));
+      },
     });
   }, [gameId, paired]);
 
   onlineRef.current = !!data?.presence?.online && !stale;
+  useEffect(() => {
+    setPreloadGame(data && { gameId, data, spoilers });
+  }, [gameId, data, spoilers]);
+  useEffect(() => () => setPreloadGame(null), []);
 
   const pack = data?.pack ?? null;
   useEffect(() => {

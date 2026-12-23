@@ -64,6 +64,7 @@ export function buildApp(cfg: Config = loadConfig(), deps: AppDeps = {}): Built 
     log,
     watch: new Map(),
     live: new Map(),
+    quick: new Map(),
     relay: new RelayStore(cfg.packsDir, log),
   };
 

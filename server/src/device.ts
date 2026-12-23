@@ -10,7 +10,7 @@ import {
 } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { albumMissing, storeAlbumImage } from "./album.js";
-import { pendingFor, queueEventShot, storeResponses } from "./live.js";
+import { pendingFor, pushBlobs, queueEventShot, storeResponses } from "./live.js";
 import { type Entry, type Pack, VARIANT_RE } from "./packs.js";
 import { recordEvents, recordSnapshot } from "./history.js";
 import { readFlags, readMilestone, readValue } from "./derive.js";
@@ -531,7 +531,8 @@ export function registerDevice(app: Hono, c: Ctx): void {
     }
     const t = nowS(c);
     const relay = parseRelay(b.state);
-    const { doc: next, ignored, touched } = applyState(JSON.parse(d.state) as StateDoc, b.state, full, t, pack);
+    const cur = JSON.parse(d.state) as StateDoc;
+    const { doc: next, ignored, touched } = applyState(cur, b.state, full, t, pack);
     await tx(c.db, async () => {
       // First: a per_day goal's count comes from its events.
       const bare = await recordEvents(c, d, tz, next, touched);
@@ -543,6 +544,7 @@ export function registerDevice(app: Hono, c: Ctx): void {
       await recordSnapshot(c, d, tz);
     });
     noteRelay(c, d, relay, full);
+    await pushBlobs(c, d, cur.blobs, next.blobs);
     await storeResponses(c, d, b.responses);
     const missing = await albumMissing(c, d.user_id, d.game_id, next.album?.entries);
     return h.json({

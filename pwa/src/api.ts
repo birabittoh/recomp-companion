@@ -27,7 +27,41 @@ let coolUntil = 0;
 /** Ms left before the server accepts calls again after a 429; 0 when it does. */
 export const cooldownMs = (now = Date.now()) => Math.max(0, coolUntil - now);
 
-export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+// Replies asked for ahead of the page that reads them (preload.ts): the page's own call takes them, once.
+const PRIMED_MS = 5_000;
+const primed = new Map<string, { p: Promise<unknown>; done: number }>();
+let priming = false;
+
+/** Runs GETs of `api` so that the next same call gets their reply. */
+export function prime<T>(ask: () => Promise<T>): Promise<T> {
+  priming = true;
+  try {
+    return ask();
+  } finally {
+    priming = false;
+  }
+}
+
+export function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // Anything that writes may change what was read before.
+  if (method !== "GET") {
+    primed.clear();
+    return request<T>(method, path, body);
+  }
+  const hit = primed.get(path);
+  if (!priming) primed.delete(path);
+  if (hit && (!hit.done || Date.now() - hit.done < PRIMED_MS)) return hit.p as Promise<T>;
+  const p = request<T>(method, path);
+  if (priming) {
+    const e = { p: p as Promise<unknown>, done: 0 };
+    const end = () => void (e.done = Date.now());
+    p.then(end, end);
+    primed.set(path, e);
+  }
+  return p;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (cooldownMs()) throw new ApiError(429, "rate_limited");
   const res = await fetch(withBase(path), {
     method,

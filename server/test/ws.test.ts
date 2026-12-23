@@ -65,6 +65,24 @@ test("live POST updates the location, reports watching, and fans out to sockets"
     const g = (await t.call("GET", "/api/v1/games/example", { cookie })).json;
     assert.equal(g.state.location.x, 3);
 
+    // A small blob goes to the sockets as it changes, and speeds the device up for a minute.
+    const sync = (blobs: Record<string, string | null>) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "example", state: { blobs } } });
+    const data = Buffer.from([1, 2, 3]).toString("base64");
+    assert.equal((await sync({ battle: data })).json.next_ping_in, 1);
+    const b = await a.next();
+    assert.equal(b.type, "blobs");
+    assert.equal(b.blobs.battle.data, data);
+    const seen = (await t.call("GET", "/api/v1/games/example", { cookie })).json.state.blobs.battle;
+    assert.deepEqual({ ...seen, data }, b.blobs.battle);
+    // Unchanged, or large: nothing is sent; the next message is the removal.
+    await sync({ battle: data });
+    await sync({ save: Buffer.alloc(5000).toString("base64") });
+    await sync({ battle: null });
+    assert.deepEqual(await a.next(), { type: "blobs", blobs: { battle: null } });
+    t.clock.t += 61_000;
+    await t.call("GET", "/api/v1/games/example", { cookie });
+    assert.equal((await sync({})).json.next_ping_in, 3);
+
     // Validation and rate limit.
     assert.equal((await post({ map_id: "world", x: "a", y: 0 })).status, 400);
     assert.equal((await t.call("POST", "/api/v1/device/live", { body: { map_id: "w", x: 1, y: 1 } })).status, 401);

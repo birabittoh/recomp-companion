@@ -1,4 +1,5 @@
 import { packUrl } from "./api";
+import { track } from "./progress";
 import { clampView, fitScale } from "./viewport";
 import type { Size, View } from "./viewport";
 import type { GameMap, Overview, OverviewLink, OverviewMap, OverviewMarker } from "./types";
@@ -146,7 +147,7 @@ export function loadOverview(gameId: string, src: string): Promise<Overview | nu
   const url = packUrl(gameId, src);
   let p = fileCache.get(url);
   if (!p) {
-    p = fetch(url)
+    p = track(fetch(url))
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then(parseOverview)
       .catch(() => null)

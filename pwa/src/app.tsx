@@ -4,7 +4,9 @@ import { brand } from "./brand";
 import { useLang } from "./i18n";
 import { t } from "./i18n";
 import { cacheClear, cacheGet, cacheSet } from "./cache";
-import { interceptLinks, navigate, useRoute } from "./router";
+import { preloadRoute, setPreloadUser } from "./preload";
+import { LoadingBar } from "./progress";
+import { interceptLinks, navigate, setPreload, useRoute } from "./router";
 import { guestOn, guestUser, isGuest, setGuestOn, setGuestSpoilers } from "./guest";
 import { onLocalBlobs } from "./local";
 import { resetSeen } from "./seen";
@@ -46,7 +48,12 @@ export function Landing({ offline, onBrowse }: { offline?: boolean; onBrowse?: (
 /** Remounts the tree when the language changes, so state built from translated text starts clean. */
 export function App() {
   const lang = useLang();
-  return <Shell key={lang} />;
+  return (
+    <>
+      <LoadingBar />
+      <Shell key={lang} />
+    </>
+  );
 }
 
 function Shell() {
@@ -55,6 +62,11 @@ function Shell() {
   const [games, setGames] = useState<GameSummary[] | null>(null);
 
   useEffect(() => interceptLinks(document.body), []);
+  useEffect(() => {
+    setPreload(preloadRoute);
+    return () => setPreload(null);
+  }, []);
+  useEffect(() => setPreloadUser(auth.status === "user" ? auth.user : null), [auth]);
 
   useEffect(() => {
     api.me().then(

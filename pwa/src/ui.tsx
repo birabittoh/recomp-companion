@@ -1,13 +1,18 @@
 import type { ComponentChildren } from "preact";
 import { isGuest } from "./guest";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { t } from "./i18n";
 import type { User } from "./types";
 import { formatDate, presenceLabel } from "./format";
 import { Icon } from "./icons";
+import { begin } from "./progress";
 import { canGoBack } from "./router";
 
-export const Spinner = () => <div class="spinner" role="status" aria-label={t("Loading")} />;
+/** Something on screen is loading: the bar at the top runs as long as this is up. */
+export const Spinner = () => {
+  useLayoutEffect(() => begin(), []);
+  return <div class="spinner" role="status" aria-label={t("Loading")} />;
+};
 
 export function Bar({ value, max }: { value: number; max: number }) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;

@@ -37,6 +37,8 @@ export interface Ctx {
   watch: Map<string, number>;
   /** user:game -> open live sockets (as send functions); non empty means a viewer is watching live. */
   live: Map<string, Set<(msg: string) => void>>;
+  /** Device -> until when (ms) it is asked to report every second: a small blob of its changed (live.ts). */
+  quick: Map<string, number>;
   /** Device -> the documents it passes to the player's app; never written anywhere (relay.ts). */
   relay: RelayStore;
 }

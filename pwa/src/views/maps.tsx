@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import { pt } from "../packstrings";
 import { linkHref } from "../pages";
 import { UnitSign, withUnit } from "../unitsign";
+import { track } from "../progress";
 import { showQuery } from "../router";
 import { KindGlyph, kindInfo, kindStyle, useMarkerKinds } from "../markerkinds";
 import type { GameData, GameMap, Marker, MapTimeline, Overview } from "../types";
@@ -186,12 +187,12 @@ function redact(p: Pt): Pt {
 
 // One fetch per file for the life of the page; failures are not cached so a retry works.
 const srcCache = new Map<string, Promise<Marker[]>>();
-function loadMarkers(gameId: string, map: GameMap, variant: string | null): Promise<Marker[]> {
+export function loadMarkers(gameId: string, map: GameMap, variant: string | null): Promise<Marker[]> {
   if (!map.markers_src) return Promise.resolve([]);
   const url = packUrl(gameId, map.markers_src);
   let p = srcCache.get(url);
   if (!p) {
-    p = fetch(url)
+    p = track(fetch(url))
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j) => (Array.isArray(j) ? (j as Marker[]) : Array.isArray(j?.markers) ? (j.markers as Marker[]) : []))
       .catch(() => {

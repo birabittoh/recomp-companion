@@ -38,6 +38,13 @@ describe("openLive", () => {
     stop();
     expect(FakeWS.all[0].closed).toBe(true);
   });
+  it("delivers the blobs that changed", () => {
+    const got: unknown[] = [];
+    const stop = openLive("es", () => {}, { ...opts, onBlobs: (b) => got.push(b) });
+    FakeWS.all[0].onmessage!({ data: JSON.stringify({ type: "blobs", blobs: { battle: null } }) });
+    expect(got).toEqual([{ battle: null }]);
+    stop();
+  });
   it("reconnects with growing backoff and resets after a message", () => {
     const stop = openLive("es", () => {}, opts);
     FakeWS.all[0].onclose!();
