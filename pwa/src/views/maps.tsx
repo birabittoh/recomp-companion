@@ -184,7 +184,7 @@ function TimelineBar(props: { stops: Stop[]; idx: number; max: number; now?: num
         <b>{label}</b>
         {detail && <span>{detail}</span>}
       </div>
-      {now !== undefined && idx !== now && <button class="chip" onClick={() => props.onPick(now)}>{t("Now")}</button>}
+      {now !== undefined && <button class="chip" disabled={idx === now} onClick={() => props.onPick(now)}>{t("Now")}</button>}
     </div>
   );
 }

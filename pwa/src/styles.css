@@ -516,6 +516,7 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .timeline-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 100%; order: 10; font-size: 0.9rem; }
 .timeline-text span { color: var(--muted); font-size: 0.85rem; }
 .timeline-bar > .chip { min-height: 34px; padding: 0 12px; }
+.timeline-bar > .chip:disabled { opacity: 0.45; cursor: default; }
 /* New progress the player has not looked at yet. */
 .new-dot { position: absolute; top: 0; left: 0; transform: translate(-50%, -50%); z-index: 1; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 1px 4px rgb(0 0 0 / 0.6); pointer-events: none; }
 .tile-frame .new-dot { width: 22px; height: 22px; border-width: 3px; }

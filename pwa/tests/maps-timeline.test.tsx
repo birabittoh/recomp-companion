@@ -46,7 +46,7 @@ describe("map timeline", () => {
     // Nothing here changes at Two: the slider skips it.
     expect(await screen.findByText("One")).toBeTruthy();
     expect(shown()).toEqual(["Early", "Always"]);
-    expect(screen.queryByRole("button", { name: "Now" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Now" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Later" }));
     expect(screen.getByText("Five")).toBeTruthy();
     expect(screen.getByText("Battle")).toBeTruthy();
