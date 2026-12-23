@@ -8,6 +8,7 @@ import { pinAngle } from "../pin";
 import { onControl, usePanZoom } from "../panzoom";
 import { drawOneAlt } from "../alts";
 import type { MapArea } from "../ext";
+import { MapAreas } from "./mapareas";
 import { OVERVIEW_PAD, declutter, handoverScale, mapView, overviewMax, overviewFit, enterView, groupLabels, labelAlpha, mapAt, toOverview } from "../overview";
 import type { Rect } from "../overview";
 import type { GameMap, Location, Overview } from "../types";
@@ -250,11 +251,7 @@ export function WorldOverview(props: {
             </button>
           );
         })}
-        {!!props.areas?.length && (
-          <svg class="map-areas" width={ov.width} height={ov.height} viewBox={`0 0 ${ov.width} ${ov.height}`} aria-hidden="true">
-            {props.areas.map((a, i) => <path key={i} class={a.faint ? "faint" : undefined} d={a.path} fill={a.color} stroke={a.color} />)}
-          </svg>
-        )}
+        <MapAreas areas={props.areas ?? []} width={ov.width} height={ov.height} />
         <svg class="ov-links" width={ov.width} height={ov.height} viewBox={`0 0 ${ov.width} ${ov.height}`}>
           {ov.links.map((l, i) =>
             l.kind === "edge" ? (

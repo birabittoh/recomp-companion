@@ -57,6 +57,21 @@ describe("Find me on any map", () => {
     expect(b.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("keeps the zoom when it starts to follow", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+    for (const id of ["a", "b"]) {      // on the player's map and from another
+      const { container, unmount } = render(<MapsTab data={data({ map_id: "a", x: 10, y: 10 })} gameId="g" params={params(`map=${id}`)} spoilers={false} online />);
+      const scale = () => /scale\((.+?)\)/.exec(container.querySelector<HTMLElement>(".map-layer")!.style.transform)![1];
+      const before = scale();
+      fireEvent.click(screen.getByRole("button", { name: "Find me" }));
+      expect(container.querySelector(".pin")).toBeTruthy();
+      expect(scale()).toBe(before);
+      unmount();
+    }
+    vi.restoreAllMocks();
+  });
+
   it("draws no pin and no Find me while the game is offline", () => {
     const { container } = render(<MapsTab data={data({ map_id: "a", x: 10, y: 10 })} gameId="g" params={params("map=a")} spoilers={false} online={false} />);
     expect(container.querySelector(".pin")).toBeNull();

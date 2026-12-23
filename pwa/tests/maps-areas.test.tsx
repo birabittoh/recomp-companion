@@ -24,13 +24,15 @@ it("colours the areas an extension gives for the open map only", async () => {
   extension.mapInfo = ({ map: m, focus, shade }: MapInfoProps) => {
     useEffect(() => {
       seen.push([m.id, focus]);
-      if (m.id === "a") shade([{ path: "M0 0h9v9z", color: "#123456" }]);
+      if (m.id === "a") shade([{ path: "M0 0h9v9z", color: "#123456" }, { path: "M4 5h0", color: "#abcdef", line: 8 }]);
     }, [shade]);
     return null;
   };
   const data = { pack: { id: "g", title: "G", maps: [map("a", "b"), map("b", "a")] }, catalogue: { categories: [], milestones: [], stats: [], achievements: [] }, state: {} };
   const { container } = render(<MapsTab data={data} gameId="g" params={new URLSearchParams("map=a&focus=7")} spoilers online />);
   await waitFor(() => expect(container.querySelector(".map-areas path")?.getAttribute("fill")).toBe("#123456"));
+  const dot = container.querySelector<SVGPathElement>(".map-areas path.line")!;
+  expect([dot.getAttribute("stroke"), dot.getAttribute("fill"), dot.style.getPropertyValue("--px")]).toEqual(["#abcdef", null, "8px"]);
   fireEvent.click(screen.getByRole("button", { name: "to b" }));
   fireEvent.click(screen.getByRole("button", { name: "Go to b" }));
   await waitFor(() => expect(seen).toEqual([["a", "7"], ["b", null]]));

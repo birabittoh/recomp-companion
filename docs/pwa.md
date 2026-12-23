@@ -256,7 +256,7 @@ that one the same way; the overview comes after the outermost. The player pin us
 `(sx*sin h, sz*cos h)`, see `src/pin.ts`), otherwise a dot. When the location
 changes on the same map the pin glides (and turns the short way round) from the
 old spot over the time since the previous update; the first show and a map change
-do not animate. The locate button centres on the player and follows each update
+do not animate. The locate button centres on the player, at the zoom there is, and follows each update
 until a pan, pinch, wheel or double click zoom turns it off (the button is
 highlighted while it is on, and `?locate=1` starts with it on). The button shows
 on every map while the player is on a map of the pack: from another map it opens
@@ -480,7 +480,8 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
   tiles get the dot. `seenEntries` and `useKeepEntries` (`rcomp/seen`) keep what a page has shown.
 * `subTitle` names a detail screen in the top bar; `home` is drawn under the tiles, `mapInfo` under
   the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels; in the
-  overview's units for a `world` map, whose overview is what they are drawn on) and
+  overview's units for a `world` map, whose overview is what they are drawn on; with `line`, a line or
+  dots of that many screen pixels at any zoom) and
   gets the id a link asked for (`focus`).
 * `rcomp/<file>` is this module's `src/<file>`: `useBlob` (`rcomp/blobs`) reads a
   document the game reported, `useRelay` (`rcomp/relay`) one the server only passes on

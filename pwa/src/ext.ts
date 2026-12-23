@@ -20,7 +20,8 @@ export interface PageProps {
 }
 
 /** A part of a map to colour in: an SVG path in the map's pixels, or the overview's units for a `world` map. */
-export interface MapArea { path: string; color: string; /** Less of a match than the others. */ faint?: boolean }
+export interface MapArea { path: string; color: string; /** Less of a match than the others. */ faint?: boolean;
+  /** Drawn as a line this many screen pixels wide at any zoom, not filled; a piece of no length ("M4 5h0") is a dot. */ line?: number }
 
 /** What the component under the open map gets. */
 export interface MapInfoProps {

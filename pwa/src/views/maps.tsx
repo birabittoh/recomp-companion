@@ -13,6 +13,7 @@ import type { GameData, GameMap, Marker, MapTimeline, Overview } from "../types"
 import { effectiveVariant, matchesVariant } from "../variant";
 import { extension } from "../ext";
 import type { MapArea } from "../ext";
+import { MapAreas } from "./mapareas";
 import { findMap } from "../mapalias";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
@@ -300,7 +301,6 @@ function MapCanvas(props: {
   const viewRef = useRef(view);
   const sizeRef = useRef(size);
   sizeRef.current = size;
-  const followAtMount = useRef(props.follow);
   // The layer transform and the pin are driven per animation frame, outside Preact's
   // render, so follow mode moves the view in the same frame as the pin.
   const layerEl = useRef<HTMLDivElement>(null);
@@ -416,7 +416,7 @@ function MapCanvas(props: {
       return setSel(wanted);
     }
     const target =
-      focusPt ?? (at ? (atPt ?? at) : !props.focusId && (props.locate || followAtMount.current) && pin ? pin : null);
+      focusPt ?? (at ? (atPt ?? at) : !props.focusId && props.locate && pin ? pin : null);
     if (target) {
       commit(clampView(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), content, size));
       if ("title" in target) setSel(target as Pt);
@@ -476,11 +476,7 @@ function MapCanvas(props: {
         }}
       >
         <img class={map.pixelated ? "pixelated" : undefined} src={props.src} width={map.width} height={map.height} alt={map.title ?? map.id} draggable={false} />
-        {props.areas.length > 0 && (
-          <svg class="map-areas" width={map.width} height={map.height} viewBox={`0 0 ${map.width} ${map.height}`} aria-hidden="true">
-            {props.areas.map((a, i) => <path key={i} class={a.faint ? "faint" : undefined} d={a.path} fill={a.color} stroke={a.color} />)}
-          </svg>
-        )}
+        <MapAreas areas={props.areas} width={map.width} height={map.height} />
         {points.map((p) => (
           <button
             key={p.key}
@@ -550,7 +546,7 @@ function MapCanvas(props: {
                 return;
               }
               props.onFollow(true);
-              set(centerOn(pin.x, pin.y, Math.max(viewRef.current.scale, fitScale(content, size) * 3), size));
+              set(centerOn(pin.x, pin.y, viewRef.current.scale, size));
             }}
           >
             <Icon name="locate" />
@@ -883,7 +879,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   const onWorld = !!loc && loc.map_id === world?.id;
   const unmapped = loc && !onWorld && !maps.some((m) => m.id === loc.map_id) ? loc : null;
 
-  // Opens the player's map already following; MapCanvas remounts per map and centres on the pin at mount.
+  // Opens the player's map already following; MapCanvas remounts per map and shows it whole.
   const findElsewhere =
     onWorld ? () => openOverview?.(null) : loc && !pin && maps.some((m) => m.id === loc.map_id)
       ? () => {
