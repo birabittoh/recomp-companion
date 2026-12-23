@@ -2,7 +2,7 @@ import { packUrl } from "./api";
 import { track } from "./progress";
 import { clampView, fitScale } from "./viewport";
 import type { Size, View } from "./viewport";
-import type { GameMap, Overview, OverviewLink, OverviewMap, OverviewMarker } from "./types";
+import type { GameMap, Overview, OverviewLink, OverviewMap, OverviewMarker, SceneModel } from "./types";
 
 /** Zoom ceiling: thumbnails hold about two pixels per overview unit, so 3 is plenty. */
 export const OVERVIEW_MAX_SCALE = 3;
@@ -15,6 +15,13 @@ export const overviewFit = (content: Size, box: Size) =>
   fitScale(content, { w: Math.max(1, box.w - 2 * OVERVIEW_PAD), h: Math.max(1, box.h - 2 * OVERVIEW_PAD) });
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+function parseModel(v: unknown): SceneModel | undefined {
+  const m = v as SceneModel | undefined;
+  const three = (a: unknown) => Array.isArray(a) && a.length === 3 && a.every(num);
+  return m && typeof m.src === "string" && typeof m.tiles === "string" && num(m.tile) && m.tile > 0 && num(m.layers) && three(m.count) && three(m.at) && m.at[0] > 0 &&
+    Array.isArray(m.sea) && m.sea.every((s) => !!s && num(s.tile) && num(s.y) && num(s.size) && s.size > 0) ? m : undefined;
+}
 
 /** Keeps the well formed parts of an overview file; null when nothing usable is left. */
 export function parseOverview(j: unknown): Overview | null {
@@ -30,11 +37,14 @@ export function parseOverview(j: unknown): Overview | null {
   const title = typeof o.title === "string" ? o.title : undefined;
   const icon = typeof o.icon === "string" ? o.icon : undefined;
   const color = typeof o.color === "string" && /^#[0-9a-f]{3,8}$/i.test(o.color) ? o.color : undefined;
+  const g = o.globe;
+  const globe = Array.isArray(g) && g.length === 4 && g.every(num) && g[2] > 0 && g[3] > 0 ? g : undefined;
+  const model = parseModel(o.model);
   const markers = (Array.isArray(o.markers) ? o.markers : []).filter(
     (k): k is OverviewMarker => !!k && typeof k.kind === "string" && num(k.x) && num(k.y),
   );
   return maps.length
-    ? { ...(title ? { title } : {}), ...(icon ? { icon } : {}), ...(color ? { color } : {}), width: o.width, height: o.height, maps, links, ...(markers.length ? { markers } : {}) }
+    ? { ...(title ? { title } : {}), ...(icon ? { icon } : {}), ...(color ? { color } : {}), ...(globe ? { globe } : {}), ...(model ? { model } : {}), width: o.width, height: o.height, maps, links, ...(markers.length ? { markers } : {}) }
     : null;
 }
 

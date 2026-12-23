@@ -76,7 +76,7 @@ export interface Pack {
   milestones: Entry[];
   stats: Entry[];
   achievements: Entry[];
-  maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[]; variants?: string[]; group?: string; markers_src?: string; transform?: { sx: number; ox: number; sz: number; oz: number }; alt?: { group: string; label: string; icon?: string; order?: number } }[];
+  maps: { id: string; title?: string; image: string; width?: number; height?: number; markers?: unknown[]; variants?: string[]; group?: string; markers_src?: string; transform?: { sx: number; ox: number; sz: number; oz: number }; alt?: { group: string; label: string; icon?: string; order?: number }; model?: { src: string; tiles: string } }[];
   /** Pack relative world overview files, one per variant set (spec 4). */
   overview?: { src: string; variants?: string[] }[];
   /** Variant assumed when a device has not reported one (e.g. "pc"). */
@@ -226,6 +226,12 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
   if (m.transform !== undefined) {
     const t = m.transform;
     if (!isObj(t) || ["sx", "ox", "sz", "oz"].some((k) => typeof t[k] !== "number" || !Number.isFinite(t[k]))) errors.push(`${at}: transform needs finite sx, ox, sz, oz`);
+  }
+  if (m.model !== undefined) {
+    const d = m.model;
+    const nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
+    if (!isObj(d) || !safeRel(d.src) || !safeRel(d.tiles) || !nums([d.tile, d.layers], 2) || !nums(d.count, 3) || !nums(d.box, 4)) errors.push(`${at}: model needs src, tiles, tile, layers, count, box`);
+    else if (m.transform === undefined) errors.push(`${at}: model needs transform`);
   }
   if (m.alt !== undefined) {
     const a = m.alt;
@@ -487,7 +493,7 @@ export class PackRegistry {
           continue;
         }
         // markers_src and overview files are checked too, so a missing one shows up at load time.
-        for (const asset of [pack.icon, ...pack.maps.flatMap((m) => [m.image, m.markers_src, m.alt?.icon && safeRel(m.alt.icon) && !/^(sun|moon|sunset)$/.test(m.alt.icon) ? m.alt.icon : undefined]), ...(pack.overview ?? []).map((o) => o.src)]) {
+        for (const asset of [pack.icon, ...pack.maps.flatMap((m) => [m.image, m.markers_src, m.model?.src, m.model?.tiles, m.alt?.icon && safeRel(m.alt.icon) && !/^(sun|moon|sunset)$/.test(m.alt.icon) ? m.alt.icon : undefined]), ...(pack.overview ?? []).map((o) => o.src)]) {
           if (asset && !fs.existsSync(path.join(this.dir, name, asset))) this.log("warn", `pack ${name}: missing file ${asset}`);
         }
         pack.catalogue_version = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);

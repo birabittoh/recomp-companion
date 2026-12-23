@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { CSSProperties } from "preact";
 import { packUrl } from "../api";
 import { Icon } from "../icons";
 import { KindGlyph, kindStyle } from "../markerkinds";
@@ -11,7 +12,7 @@ import type { MapArea } from "../ext";
 import { MapAreas } from "./mapareas";
 import { OVERVIEW_PAD, declutter, handoverScale, mapView, overviewMax, overviewFit, enterView, groupLabels, labelAlpha, mapAt, toOverview } from "../overview";
 import type { Rect } from "../overview";
-import type { GameMap, Location, Overview } from "../types";
+import type { GameMap, Location, Overview, OverviewMarker } from "../types";
 import { clampView, fitView } from "../viewport";
 import type { Size, View } from "../viewport";
 
@@ -21,7 +22,7 @@ export interface OverviewEntry {
   map: Size;
 }
 
-export function WorldOverview(props: {
+export interface OverviewProps {
   gameId: string;
   ov: Overview;
   /** The variant filtered pack maps; titles and groups arrive translated. */
@@ -44,7 +45,91 @@ export function WorldOverview(props: {
   /** The variant's other overviews (a dungeon apart from the world), offered as chips. */
   others?: Overview[];
   onSwitch?: (ov: Overview) => void;
-}) {
+  /** Around a globe, and as the world's 3D model; the switches are missing where the pack has none. */
+  globeOn?: boolean;
+  onGlobe?: (on: boolean) => void;
+  modelOn?: boolean;
+  onModel?: (on: boolean) => void;
+}
+
+/** Where the player is on the overview: on one of its maps, or on the world itself. */
+export function playerOn(ov: Overview, byId: Map<string, GameMap>, world: GameMap | undefined, l: Location | null): { x: number; y: number; angle: number | null } | null {
+  const here = l ? ov.maps.find((m) => m.id === l.map_id) : undefined;
+  const onWorld = !!l && !here && world?.id === l.map_id;
+  const m = onWorld ? world : here && byId.get(here.id);
+  const place = onWorld ? world?.world : here;
+  if (!l || !place || !m) return null;
+  const tf = m.transform;
+  const p = toOverview(place, tf ? tf.sx * l.x + tf.ox : l.x, tf ? tf.sz * l.y + tf.oz : l.y);
+  return { ...p, angle: typeof l.heading === "number" && Number.isFinite(l.heading) ? pinAngle(l.heading, tf) : null };
+}
+
+interface Placed {
+  el?: (el: HTMLElement | null) => void;
+  style?: CSSProperties;
+}
+
+export function OverviewMark({ mark: k, gameId, flag, el, style }: Placed & { mark: OverviewMarker; gameId: string; flag?: (n: number) => boolean | undefined }) {
+  const opened = typeof k.flag === "number" ? flag?.(k.flag) : undefined;
+  return (
+    <span ref={el} class={`marker k k-${k.kind === "chest" || k.kind === "passage" ? k.kind : "other"} ov-mk${opened ? " opened" : ""}`} style={{ ...style, ...kindStyle(k.kind) }} title={k.title ? pt(k.title) : undefined}>
+      <KindGlyph kind={k.kind} gameId={gameId} />
+      {opened && <i class="tick"><Icon name="check" /></i>}
+    </span>
+  );
+}
+
+export function OverviewPin({ angle, el, style }: Placed & { angle: number | null }) {
+  return (
+    <div class="pin" ref={el} style={style} role="img" aria-label={t("You are here")}>
+      <i class="pin-aura" />
+      {angle === null ? (
+        <i class="pin-dot" />
+      ) : (
+        <svg class="pin-arrow" viewBox="0 0 24 24" style={style && { transform: `rotate(${angle}deg)` }}>
+          <path d="M12 2.5 L20.5 21.5 H3.5 Z" />
+        </svg>
+      )}
+    </div>
+  );
+}
+
+/** The 3D model and the globe, each on its own: together, the model goes around the globe. */
+export function ViewButtons(p: Pick<OverviewProps, "globeOn" | "onGlobe" | "modelOn" | "onModel">) {
+  return (
+    <>
+      {p.onModel && <button class={`icon-btn text${p.modelOn ? " on" : ""}`} aria-label={t("3D map")} title={t("3D map")} aria-pressed={!!p.modelOn} onClick={() => p.onModel!(!p.modelOn)}>3D</button>}
+      {p.onGlobe && <button class={`icon-btn${p.globeOn ? " on" : ""}`} aria-label={t("Globe")} title={t("Globe")} aria-pressed={!!p.globeOn} onClick={() => p.onGlobe!(!p.globeOn)}><Icon name="globe" /></button>}
+    </>
+  );
+}
+
+/** The other overviews and the way back to the map. */
+export function OverviewControls(props: OverviewProps) {
+  const cur = props.maps.find((m) => m.id === props.currentId);
+  return (
+    <>
+      {!!props.others?.length && (
+        <div class="ov-switch" onPointerDown={(e) => e.stopPropagation()}>
+          {props.others.map((o, i) => (
+            <button key={i} class="chip" onClick={() => props.onSwitch?.(o)}>
+              <Icon name={o.icon === "globe" ? "globe" : "map"} />
+              {o.title ? pt(o.title) : t("World overview")}
+            </button>
+          ))}
+        </div>
+      )}
+      {cur && (
+        <button class="btn sm ov-back" onPointerDown={(e) => e.stopPropagation()} onClick={props.onBack}>
+          <Icon name="back" />
+          {t("Back to {name}", { name: cur.title ?? cur.id })}
+        </button>
+      )}
+    </>
+  );
+}
+
+export function WorldOverview(props: OverviewProps) {
   // One member per alt group is drawn; the rest of the group's links and markers go with it.
   const { ov, drawn } = useMemo(() => drawOneAlt(props.ov, props.maps, props.loc?.map_id ?? null), [props.ov, props.maps, props.loc?.map_id]);
   const currentId = drawn(props.currentId);
@@ -192,18 +277,8 @@ export function WorldOverview(props: {
 
   // Only the map the player is on can carry the pin, or the world itself.
   const here = props.loc ? ovById.get(props.loc.map_id) : undefined;
-  const pin = useMemo(() => {
-    const l = props.loc;
-    const onWorld = !!l && !here && props.world?.id === l.map_id;
-    const m = onWorld ? props.world : here && byId.get(here.id);
-    const place = onWorld ? props.world?.world : here;
-    if (!l || !place || !m) return null;
-    const tf = m.transform;
-    const p = toOverview(place, tf ? tf.sx * l.x + tf.ox : l.x, tf ? tf.sz * l.y + tf.oz : l.y);
-    return { ...p, angle: typeof l.heading === "number" && Number.isFinite(l.heading) ? pinAngle(l.heading, tf) : null };
-  }, [props.loc, here, byId, props.world]);
+  const pin = useMemo(() => playerOn(ov, byId, props.world, props.loc), [ov, byId, props.world, props.loc]);
 
-  const cur = byId.get(props.currentId);
   return (
     <div
       class={`map-wrap overview${pz.dragging ? " dragging" : ""}`}
@@ -277,48 +352,17 @@ export function WorldOverview(props: {
             {l.group}
           </div>
         ))}
-        {ov.markers?.filter((k) => !props.hidden?.includes(k.kind)).map((k) => {
-          const opened = typeof k.flag === "number" ? props.flag?.(k.flag) : undefined;
-          return (
-            <span key={`${k.kind}:${k.x},${k.y}`} class={`marker k k-${k.kind === "chest" || k.kind === "passage" ? k.kind : "other"} ov-mk${opened ? " opened" : ""}`} style={{ left: `${k.x}px`, top: `${k.y}px`, ...kindStyle(k.kind) }} title={k.title ? pt(k.title) : undefined}>
-              <KindGlyph kind={k.kind} gameId={props.gameId} />
-              {opened && <i class="tick"><Icon name="check" /></i>}
-            </span>
-          );
-        })}
-        {pin && (
-          <div class="pin" style={{ left: `${pin.x}px`, top: `${pin.y}px` }} role="img" aria-label={t("You are here")}>
-            <i class="pin-aura" />
-            {pin.angle === null ? (
-              <i class="pin-dot" />
-            ) : (
-              <svg class="pin-arrow" viewBox="0 0 24 24" style={{ transform: `rotate(${pin.angle}deg)` }}>
-                <path d="M12 2.5 L20.5 21.5 H3.5 Z" />
-              </svg>
-            )}
-          </div>
-        )}
+        {ov.markers?.filter((k) => !props.hidden?.includes(k.kind)).map((k) => (
+          <OverviewMark key={`${k.kind}:${k.x},${k.y}`} mark={k} gameId={props.gameId} flag={props.flag} style={{ left: `${k.x}px`, top: `${k.y}px` }} />
+        ))}
+        {pin && <OverviewPin angle={pin.angle} style={{ left: `${pin.x}px`, top: `${pin.y}px` }} />}
       </div>
       <div class="map-ctl" onPointerDown={(e) => e.stopPropagation()}>
         <button class="icon-btn" aria-label={t("Zoom in")} onClick={() => zoomBy(1.6)}><Icon name="plus" /></button>
         <button class="icon-btn" aria-label={t("Zoom out")} onClick={() => zoomBy(1 / 1.6)}><Icon name="minus" /></button>
+        <ViewButtons {...props} />
       </div>
-      {!!props.others?.length && (
-        <div class="ov-switch" onPointerDown={(e) => e.stopPropagation()}>
-          {props.others.map((o, i) => (
-            <button key={i} class="chip" onClick={() => props.onSwitch?.(o)}>
-              <Icon name={o.icon === "globe" ? "globe" : "map"} />
-              {o.title ? pt(o.title) : t("World overview")}
-            </button>
-          ))}
-        </div>
-      )}
-      {cur && (
-        <button class="btn sm ov-back" onPointerDown={(e) => e.stopPropagation()} onClick={props.onBack}>
-          <Icon name="back" />
-          {t("Back to {name}", { name: cur.title ?? cur.id })}
-        </button>
-      )}
+      <OverviewControls {...props} />
     </div>
   );
 }

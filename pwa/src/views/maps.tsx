@@ -9,7 +9,7 @@ import { UnitSign, withUnit } from "../unitsign";
 import { track } from "../progress";
 import { showQuery } from "../router";
 import { KindGlyph, kindInfo, kindStyle, useMarkerKinds } from "../markerkinds";
-import type { GameData, GameMap, Marker, MapTimeline, Overview } from "../types";
+import type { GameData, GameMap, MapModel, Marker, MapTimeline, Overview, SceneModel } from "../types";
 import { effectiveVariant, matchesVariant } from "../variant";
 import { extension } from "../ext";
 import type { MapArea } from "../ext";
@@ -20,10 +20,15 @@ import { flagReader } from "../flags";
 import { useBlobs } from "../blobs";
 import { readMilestone, readValue } from "../derive";
 import type { Read } from "../derive";
+import { MAX_TILT, camera, moveScene, sceneFit } from "../globe";
 import { onControl, usePanZoom } from "../panzoom";
 import { loadOverview, overviewSources, pickOverview } from "../overview";
 import { AltSwitch } from "./altswitch";
-import { WorldOverview } from "./mapoverview";
+import { ViewButtons, WorldOverview } from "./mapoverview";
+import { Compass, DETAIL, TILT, TILT_RATE, paintAreas, putStands, sheetFor, useScene } from "./scene";
+import type { Stand } from "./scene";
+import { World3d } from "./world3d";
+import type { Spot } from "./world3d";
 import type { OverviewEntry } from "./mapoverview";
 import { altMembers, altView, collapseAlts, locOnSibling, rememberAlt, sameAltGroup } from "../alts";
 import { MAX_SCALE, centerOn, clampView, fitScale, fitView, parseAt, zoomAt } from "../viewport";
@@ -101,6 +106,24 @@ const loadTimelineOn = (pack: GameData["pack"]): boolean => {
 const saveTimelineOn = (on: boolean, pack: GameData["pack"]) => {
   try {
     localStorage.setItem(timelineKey(pack), on ? "1" : "0");
+  } catch {
+    // storage can be blocked; the choice then lasts for the session only
+  }
+};
+
+// Whether the world shows as a globe, and it and the maps as their 3D models, per pack.
+type WorldLook = "globe" | "3d";
+const lookKey = (look: WorldLook, pack: GameData["pack"]) => `rcomp.map.${look}:${pack?.id ?? ""}`;
+const loadLook = (look: WorldLook, pack: GameData["pack"]): boolean => {
+  try {
+    return localStorage.getItem(lookKey(look, pack)) === "1";
+  } catch {
+    return false;
+  }
+};
+const saveLook = (look: WorldLook, on: boolean, pack: GameData["pack"]) => {
+  try {
+    localStorage.setItem(lookKey(look, pack), on ? "1" : "0");
   } catch {
     // storage can be blocked; the choice then lasts for the session only
   }
@@ -291,6 +314,12 @@ function MapCanvas(props: {
   alts?: GameMap[];
   /** Opens an alternate, given the view (box size included) to carry over. */
   onAlt?: (m: GameMap, view: View, box: Size) => void;
+  /** Shows the map as its 3D model; chosen once, when it opens. */
+  model?: MapModel;
+  /** Switches the 3D model on or off, given the view to carry over; missing where the map has none. */
+  onModel?: (on: boolean, view: View) => void;
+  /** The model cannot be drawn here. */
+  onFail: () => void;
 }) {
   const { map, points, pin } = props;
   const content: Size = { w: map.width, h: map.height };
@@ -312,8 +341,45 @@ function MapCanvas(props: {
   const raf = useRef(0);
   const followRef = useRef(props.follow);
   followRef.current = props.follow;
+  // In 3D the view is the same, about the box's middle: what is there, and how large. `look` is what it has besides.
+  const g = props.model?.box;
+  const placed = useMemo((): SceneModel | undefined => props.model && map.transform && { ...props.model, at: [map.transform.sx, map.transform.ox, map.transform.oz], sea: [] }, []);
+  const scene = useScene(props.gameId, g ? "plane" : null, placed, props.onFail);
+  const look = useRef({ turn: 0, tilt: TILT });
+  const [turned, setTurned] = useState<number | null>(null);
+  const stands = useRef(new Map<string, Stand>());
+  const put = (key: string, x: number, y: number) => (el: HTMLElement | null) => {
+    if (el) stands.current.set(key, { el, x, y });
+    else stands.current.delete(key);
+  };
+  const seenAt = (v: View, s: Size) => ({ ...look.current, x: (s.w / 2 - v.x) / v.scale, y: (s.h / 2 - v.y) / v.scale, scale: v.scale });
+  const fitOf = (s: Size) => (g ? sceneFit("plane", g, s) : fitScale(content, s));
+  const keep = (v: View, s: Size): View => {
+    if (!g) return clampView(v, content, s);
+    const at = seenAt(v, s);
+    const within = (p: number, a: number, n: number) => Math.min(a + n, Math.max(a, p));
+    return centerOn(within(at.x, g[0], g[2]), within(at.y, g[1], g[3]), Math.min(MAX_SCALE, Math.max(fitOf(s), v.scale)), s);
+  };
+  const whole = (s: Size): View => (g ? centerOn(g[0] + g[2] / 2, g[1] + g[3] / 2, fitOf(s), s) : fitView(content, s));
+  const drawing = useRef(0);
+  const draw = useRef(() => {});
+  draw.current = () => {
+    drawing.current = 0;
+    const s = sizeRef.current;
+    if (!g || !s.w || !scene.gl.current) return;
+    const c = camera(seenAt(viewRef.current, s), "plane", g, s);
+    scene.gl.current.draw(c, "plane", s, g);
+    putStands(stands.current, c, "plane", g, s, scene.height);
+    const { turn, tilt } = look.current;
+    setTurned(turn || tilt !== TILT ? turn : null);
+  };
+  const redraw = () => {
+    if (g) drawing.current ||= requestAnimationFrame(() => draw.current());
+  };
+  useEffect(() => () => cancelAnimationFrame(drawing.current), []);
   const apply = (v: View) => {
     viewRef.current = v;
+    if (g) return redraw();
     const el = layerEl.current;
     if (!el) return;
     el.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.scale})`;
@@ -323,7 +389,21 @@ function MapCanvas(props: {
     apply(v);
     setView(v);
   };
-  const set = (v: View) => commit(clampView(v, content, sizeRef.current));
+  const set = (v: View) => commit(keep(v, sizeRef.current));
+  // A gesture starts from the view as it is; in 3D from one at 0, 0, as the ground may be turned and tilted.
+  const before = (): View => (g ? { x: 0, y: 0, scale: viewRef.current.scale } : viewRef.current);
+  const move = (to: View) => {
+    if (!g) return set(to);
+    const s = sizeRef.current;
+    const at = moveScene(seenAt(viewRef.current, s), "plane", g, s, to);
+    set(centerOn(at.x, at.y, at.scale, s));
+  };
+  const twist = (turn: number, up: number) => {
+    const was = look.current;
+    const next = was.turn - turn;
+    look.current = { turn: next - 2 * Math.PI * Math.round(next / (2 * Math.PI)), tilt: Math.min(MAX_TILT, Math.max(0, was.tilt + up * TILT_RATE)) };
+    redraw();
+  };
   // Draws the pin at its smoothed pose and, when following, centres the view on it. True when at rest.
   const paint = (now: number): boolean => {
     const a = anim.current;
@@ -333,19 +413,27 @@ function MapCanvas(props: {
       for (const [id, p] of aa.at(now)) {
         const e = actEls.current.get(id);
         if (!e) continue;
+        if (g) {
+          stands.current.set(`act:${id}`, { el: e, x: p.x, y: p.y, angle: p.a, moving: true });
+          continue;
+        }
         e.style.left = `${p.x}px`;
         e.style.top = `${p.y}px`;
         if (p.a !== null) e.style.setProperty("--rot", `${p.a}deg`);
       }
     }
     const actorsRest = !aa || aa.settled(now);
+    redraw();
     if (!a || !el) return actorsRest;
     const p = a.at(now);
-    el.style.left = `${p.x}px`;
-    el.style.top = `${p.y}px`;
-    if (p.a !== null && arrowEl.current) arrowEl.current.style.transform = `rotate(${p.a}deg)`;
+    if (g) stands.current.set("pin", { el, x: p.x, y: p.y, angle: p.a, moving: true });
+    else {
+      el.style.left = `${p.x}px`;
+      el.style.top = `${p.y}px`;
+    }
+    if (!g && p.a !== null && arrowEl.current) arrowEl.current.style.transform = `rotate(${p.a}deg)`;
     const sz = sizeRef.current;
-    if (followRef.current && sz.w) apply(clampView(centerOn(p.x, p.y, viewRef.current.scale, sz), content, sz));
+    if (followRef.current && sz.w) apply(keep(centerOn(p.x, p.y, viewRef.current.scale, sz), sz));
     return a.settled(now) && actorsRest;
   };
   const loop = () => {
@@ -362,6 +450,7 @@ function MapCanvas(props: {
   useLayoutEffect(() => {
     if (!pin) {
       anim.current = null;
+      stands.current.delete("pin");
       return;
     }
     anim.current ??= new PinAnimator(0.25 * Math.max(map.width, map.height));
@@ -406,21 +495,21 @@ function MapCanvas(props: {
     }
     const first = !framed.current;
     framed.current = id;
-    const fit = fitScale(content, size);
+    const fit = fitOf(size);
     const layer = layerEl.current;
     if (layer) layer.style.visibility = "visible";
-    if (first && startAtMount.current) return commit(clampView(startAtMount.current, content, size));
+    if (first && startAtMount.current) return commit(keep(startAtMount.current, size));
     // Through a passage: the whole map, with the way back picked.
     if (wanted) {
-      commit(clampView(fitView(content, size), content, size));
+      commit(keep(whole(size), size));
       return setSel(wanted);
     }
     const target =
       focusPt ?? (at ? (atPt ?? at) : !props.focusId && props.locate && pin ? pin : null);
     if (target) {
-      commit(clampView(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), content, size));
+      commit(keep(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), size));
       if ("title" in target) setSel(target as Pt);
-    } else commit(clampView(fitView(content, size), content, size));
+    } else commit(keep(whole(size), size));
   }, [size.w, size.h, map.id, props.focusId, props.locate, props.focusKey, props.focusAt?.x, props.focusAt?.y, points]);
 
   // Follow mode: the frame loop keeps the player centred. Entering, resizing and
@@ -432,13 +521,27 @@ function MapCanvas(props: {
     } else setView(viewRef.current);
   }, [props.follow, size.w, size.h]);
 
+  // What is coloured in lies on the model's ground.
+  const sheet = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    if (!g || !scene.ready || !scene.gl.current) return;
+    sheet.current ??= document.createElement("canvas");
+    paintAreas(sheetFor(sheet.current, g, Math.min(DETAIL, scene.gl.current.limit / Math.max(g[2], g[3]))), props.areas);
+    scene.gl.current.picture(sheet.current);
+    scene.canvas.current!.style.visibility = "visible";
+    redraw();
+  }, [scene.ready, props.areas]);
+  // New markers, or some gone.
+  useLayoutEffect(redraw);
+
   // Gestures live in the shared hook; zooming out past the fit scale hands over to the overview.
   const pz = usePanZoom({
     box,
-    view: () => viewRef.current,
-    set,
-    fit: () => fitScale(content, sizeRef.current),
+    view: before,
+    set: move,
+    fit: () => fitOf(sizeRef.current),
     max: () => MAX_SCALE,
+    onTwist: g && twist,
     onUser: () => props.onFollow(false),
     onZoomOutPast: props.onOverview ? () => props.onOverview!(viewRef.current) : undefined,
   });
@@ -452,36 +555,39 @@ function MapCanvas(props: {
 
   return (
     <div
-      class={`map-wrap${dragging ? " dragging" : ""}`}
+      class={`map-wrap${g ? " scene plane" : ""}${dragging ? " dragging" : ""}`}
       ref={box}
       {...pz.handlers}
+      onContextMenu={(e) => g && e.preventDefault()}
       onDblClick={(e) => {
         if (onControl(e)) return;
         const p = local(e);
         props.onFollow(false);
-        set(zoomAt(viewRef.current, 2, p.x, p.y));
+        move(zoomAt(before(), 2, p.x, p.y));
       }}
       onClick={(e) => {
         if (gesture.current.moved) return;
         if (!(e.target as HTMLElement).closest(".marker")) setSel(null);
       }}
     >
+      {g && <canvas ref={scene.canvas} role="img" aria-label={map.title ?? map.id} style={{ visibility: "hidden" }} />}
       <div
-        class="map-layer"
+        class={g ? "scene-layer" : "map-layer"}
         ref={layerEl}
-        style={{
+        style={g ? undefined : {
           width: `${map.width}px`,
           height: `${map.height}px`,
           visibility: "hidden",
         }}
       >
-        <img class={map.pixelated ? "pixelated" : undefined} src={props.src} width={map.width} height={map.height} alt={map.title ?? map.id} draggable={false} />
-        <MapAreas areas={props.areas} width={map.width} height={map.height} />
+        {!g && <img class={map.pixelated ? "pixelated" : undefined} src={props.src} width={map.width} height={map.height} alt={map.title ?? map.id} draggable={false} />}
+        {!g && <MapAreas areas={props.areas} width={map.width} height={map.height} />}
         {points.map((p) => (
           <button
             key={p.key}
             class={`marker${p.kind ? ` k k-${kindClass(p.kind)}` : ""}${p.done ? " done" : ""}${p.opened ? " opened" : ""}${sel?.key === p.key ? " sel" : ""}`}
-            style={{ left: `${p.x}px`, top: `${p.y}px`, ...(p.kind ? kindStyle(p.kind) : {}) }}
+            ref={g && put(p.key, p.x, p.y)}
+            style={{ ...(g ? {} : { left: `${p.x}px`, top: `${p.y}px` }), ...(p.kind ? kindStyle(p.kind) : {}) }}
             aria-label={withUnit(p.title, p.unit)}
             title={withUnit(p.title, p.unit)}
             onClick={(e) => {
@@ -503,7 +609,10 @@ function MapCanvas(props: {
             }}
             ref={(el) => {
               if (el) actEls.current.set(a.id, el);
-              else actEls.current.delete(a.id);
+              else {
+                actEls.current.delete(a.id);
+                stands.current.delete(`act:${a.id}`);
+              }
             }}
             aria-label={a.label ?? kindInfo(a.kind).one}
           >
@@ -535,6 +644,7 @@ function MapCanvas(props: {
       <div class="map-ctl" onPointerDown={(e) => e.stopPropagation()}>
         <button class="icon-btn" aria-label={t("Zoom in")} disabled={atMax} onClick={() => zoomBy(1.6)}><Icon name="plus" /></button>
         <button class="icon-btn" aria-label={t("Zoom out")} onClick={() => zoomBy(1 / 1.6)}><Icon name="minus" /></button>
+        <ViewButtons modelOn={!!g} onModel={props.onModel && ((on) => props.onModel!(on, viewRef.current))} />
         {(pin || props.onFindElsewhere) && (
           <button
             class={`icon-btn${props.follow ? " on" : ""}`}
@@ -552,6 +662,10 @@ function MapCanvas(props: {
             <Icon name="locate" />
           </button>
         )}
+        {turned !== null && <Compass turn={turned} onReset={() => {
+          look.current = { turn: 0, tilt: TILT };
+          redraw();
+        }} />}
       </div>
       {sel && cur && (
         <div class="map-card" onPointerDown={(e) => e.stopPropagation()}>
@@ -691,6 +805,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   // The world overview replaces the map while open; `from` is how the map looked when it left.
   const [ovOpen, setOvOpen] = useState<{ ov: Overview; all: Overview[]; from: OverviewEntry | null } | null>(null);
   const ovBusy = useRef(false);
+  const [looks, setLooks] = useState(() => ({ globe: loadLook("globe", data.pack), "3d": loadLook("3d", data.pack) }));
+  const spot = useRef<Spot | null>(null);
   useEffect(() => {
     if (requested) {
       setMapId(requested);
@@ -909,6 +1025,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           .then((files) => {
             const got = pickOverview(files, maps, map.id);
             if (got) {
+              spot.current = null;
               setFollow(false);
               setOvOpen({ ov: got.all[got.at], all: got.all, from: view && { view, map: { w: map.width, h: map.height } } });
             }
@@ -946,6 +1063,19 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   const infoId = info?.id;
   const shade = useCallback((areas: MapArea[]) => infoId && setShaded({ id: infoId, areas }), [infoId]);
 
+  const showLook = (look: WorldLook) => (on: boolean) => {
+    setLooks({ ...looks, [look]: on });
+    saveLook(look, on, data.pack);
+    // The flat view starts afresh, not where a map was left.
+    if (ovOpen) setOvOpen({ ...ovOpen, from: null });
+  };
+  const canDraw = typeof WebGL2RenderingContext !== "undefined";
+  const has = (look: WorldLook) => canDraw && !!(look === "globe" ? ovOpen?.ov.globe : ovOpen?.ov.model);
+  const [globeOn, modelOn] = [has("globe") && looks.globe, has("3d") && looks["3d"]];
+  const flatFail = () => setLooks({ globe: false, "3d": false });
+  const mapModel = canDraw && map.transform && map.transform.sx === map.transform.sz ? map.model : undefined;
+  const WorldView = globeOn || modelOn ? World3d : WorldOverview;
+
   // One row per alt group: the open member, else the player's, else the last chosen, else the first.
   const rows = collapseAlts(maps, [map.id, loc?.map_id]);
   const hereRow = loc ? rows.find((r) => r.id === loc.map_id || sameAltGroup(r, playerMap))?.id ?? null : null;
@@ -980,7 +1110,13 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         </div>
       )}
       {ovOpen ? (
-        <WorldOverview
+        <WorldView
+          globeOn={globeOn}
+          onGlobe={has("globe") ? showLook("globe") : undefined}
+          modelOn={modelOn}
+          onModel={has("3d") ? showLook("3d") : undefined}
+          onFail={flatFail}
+          spot={spot}
           gameId={gameId}
           flag={flag}
           hidden={hidden}
@@ -990,7 +1126,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           world={ovOpen.ov === ovOpen.all[0] ? world : undefined}
           areas={world && ovOpen.ov === ovOpen.all[0] && shaded?.id === world.id ? shaded.areas : []}
           loc={loc}
-          key={ovOpen.all.indexOf(ovOpen.ov)}
+          key={`${ovOpen.all.indexOf(ovOpen.ov)}:${globeOn}:${modelOn}`}
           from={ovOpen.from}
           others={ovOpen.all.filter((o) => o !== ovOpen.ov)}
           onSwitch={(ov) => setOvOpen({ ...ovOpen, ov, from: null })}
@@ -999,8 +1135,14 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         />
       ) : (
       <MapCanvas
-        key={map.id}
+        key={`${map.id}:${!!mapModel && looks["3d"]}`}
         map={map}
+        model={looks["3d"] ? mapModel : undefined}
+        onModel={mapModel && ((on, view) => {
+          setStartView({ id: map.id, view });
+          showLook("3d")(on);
+        })}
+        onFail={flatFail}
         src={packUrl(gameId, map.image)}
         gameId={gameId}
         points={points}

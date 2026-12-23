@@ -12,6 +12,9 @@ export interface PanZoomOpts {
   fit: () => number;
   /** Any deliberate pan or zoom. */
   onUser?: () => void;
+  /** Two fingers that turn (radians, clockwise) or move up together (pixels), or a drag with the right button, Ctrl or
+   * Shift. Two fingers then no longer pan. */
+  onTwist?: (turn: number, up: number) => void;
   /** A zoom out gesture while already at the smallest scale. */
   onZoomOutPast?: () => void;
   /** Largest scale, for onZoomInPast. */
@@ -25,6 +28,8 @@ export interface PanZoomOpts {
 // Shrinking by this much in total, while at the smallest scale, counts as intent.
 const PAST_FACTOR = 0.8;
 const PAST_IDLE_MS = 500;
+// Radians a pixel of a sideways drag that turns the view.
+const TWIST = 0.006;
 
 /** A double click that started on a control: quick presses of the zoom buttons are not a zoom in. */
 export const onControl = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.("button, .map-ctl, .map-card, .ov-switch");
@@ -103,7 +108,8 @@ export function usePanZoom(o: PanZoomOpts) {
         op.box.current!.setPointerCapture(e.pointerId);
       }
       ptrs.current.set(e.pointerId, cur);
-      op.set({ ...v, x: v.x + dx, y: v.y + dy });
+      if (op.onTwist && (e.buttons & 2 || e.ctrlKey || e.shiftKey)) op.onTwist(dx * TWIST, -dy);
+      else op.set({ ...v, x: v.x + dx, y: v.y + dy });
     } else if (ptrs.current.size === 2) {
       const others = [...ptrs.current.entries()].find(([id]) => id !== e.pointerId)![1];
       const before = Math.hypot(prev.x - others.x, prev.y - others.y) || 1;
@@ -115,9 +121,13 @@ export function usePanZoom(o: PanZoomOpts) {
       gesture.current.moved = true;
       op.onUser?.();
       ptrs.current.set(e.pointerId, cur);
+      if (op.onTwist) {
+        const turn = Math.atan2(cur.y - others.y, cur.x - others.x) - Math.atan2(prev.y - others.y, prev.x - others.x);
+        op.onTwist(turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI)), pcy - cy);
+      }
       if (pastMin(after / before, cx, cy)) return;
       const z = zoomAt(v, limit(after / before), pcx, pcy);
-      op.set({ ...z, x: z.x + (cx - pcx), y: z.y + (cy - pcy) });
+      op.set(op.onTwist ? z : { ...z, x: z.x + (cx - pcx), y: z.y + (cy - pcy) });
       zoomed(after / before, cx, cy);
     }
   };

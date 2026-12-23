@@ -464,6 +464,19 @@ target; map pixel `(px, py)` sits at `(ox + k*px, oy + k*py)`, which places the 
 pin. A `link` is `edge` (maps touching: solid line) or anything else, drawn as a dashed
 door line with end dots. Optional `markers: [{ x, y, kind, title?, map?, flag?, dest? }]`
 (overview units) draw like map markers, filtered by the same kind chips; `flag` ticks a chest. An optional `color` fills what no map covers.
+An optional `globe: [x, y, w, h]` is the rectangle (overview units, it may reach past the overview) that goes once
+around the world: the PWA then offers the overview as a globe, in Mercator's projection; `links` are not drawn on it.
+An optional `model: { src, tiles, v, tile, layers, count, at, sea }` is the world in 3D: the PWA offers it as a 3D map, flat or, with
+`globe`, around the globe. `src` is a little endian file of `count: [vertices, solid, glass]`: per vertex i16 x, y (up), z
+(1/100 of a unit), i16 u, v (1/512 of a repeat), u8 texture, u8 opacity, u8 red, green, blue (the texture is multiplied by
+them), u8 unused; then u16 vertex numbers, three a triangle, `solid`
+of the opaque (or cut out) ones and `glass` of the blended ones. `tiles` is a picture of the `layers` textures, `tile` pixels
+square (a power of two), row by row. `at: [k, ox, oy]`: place (x, z) is at overview `(k*x + ox, k*z + oy)`. `sea: [{ tile, y,
+size, alpha? }]`, lowest first, are level sheets of water: texture, height, size of a repeat.
+`v` (optional) is any text that changes with the two files: pack files are cached for an hour, and it goes in their address.
+A map may have a `model: { src, tiles, v, tile, layers, count, box }` too, the same files in the map's world units (it needs a
+`transform` with `sx` = `sz`): the map can then be seen in 3D, with all that is on it. `box: [x, y, w, h]` is what the model
+covers in map pixels, and may reach past the picture.
 Ids missing from the variant's `maps` are skipped, titles and
 region labels (the `group`s) come from `maps`.
 Members of one `alt` group may share a rectangle (each with its own `k`, `ox`, `oy`);

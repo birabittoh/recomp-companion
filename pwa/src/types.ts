@@ -169,6 +169,8 @@ export interface GameMap {
   parent?: string;
   /** This map is the whole world: the first overview opens instead. Its pixel (px, py) is at overview (ox + k*px, oy + k*py). */
   world?: { k: number; ox: number; oy: number };
+  /** The map in 3D; needs `transform`, with one scale for both axes. */
+  model?: MapModel;
 }
 
 /** A kind of map marker the pack defines (spec 4). */
@@ -236,6 +238,33 @@ export interface OverviewLink {
   y2: number;
 }
 
+/** A 3D model of a map or of the world, as its file holds it (spec 4). */
+interface ModelFiles {
+  /** Pack relative: the triangles, and the sheet of their textures, `tile` pixels each, `layers` of them. */
+  src: string;
+  tiles: string;
+  /** Changes with the files: a browser that kept older ones then fetches them anew. */
+  v?: string;
+  tile: number;
+  layers: number;
+  /** Vertices, corners of opaque triangles, corners of see-through ones. */
+  count: [number, number, number];
+}
+
+/** A map's own 3D model: its places are the map's world units. */
+export interface MapModel extends ModelFiles {
+  /** What it covers, in map pixels: x, y, width, height. */
+  box: [number, number, number, number];
+}
+
+/** The world's 3D model, or a map's once placed. */
+export interface SceneModel extends ModelFiles {
+  /** The model's place (x, z) is at (k*x + ox, k*z + oy): [k, ox, oy]. */
+  at: [number, number, number];
+  /** Sheets of sea, lowest first: texture, height, the size of a repeat (the model's units), opacity. */
+  sea: { tile: number; y: number; size: number; alpha?: number }[];
+}
+
 /** The file `pack.overview` points at. */
 export interface Overview {
   /** Shown on the switcher when a variant has several overviews. */
@@ -244,6 +273,10 @@ export interface Overview {
   icon?: string;
   /** Fills what no map covers (the sea). */
   color?: string;
+  /** The world in 3D, where the pack has it. */
+  model?: SceneModel;
+  /** The rectangle [x, y, w, h] that goes once around a globe: the overview can be shown as one. */
+  globe?: [number, number, number, number];
   width: number;
   height: number;
   maps: OverviewMap[];

@@ -242,7 +242,7 @@ neutral "Recomp Companion" brand is used.
 opens a searchable sheet grouped by `group`. The default map is the one in
 `state.location.map_id`, else the first. When `pack.overview` is set, zooming out
 past the fit scale (pinch, wheel or the minus button) opens the world overview
-(`views/mapoverview.tsx`): every map as a thumbnail, links between them, region
+(`views/mapoverview.tsx`; as a globe or in 3D, `views/world3d.tsx`, `globe.ts` and `worldmodel.ts`, where the file has `globe` or `model`; a map with a `model` shows it in the map view itself, both through `views/scene.tsx`): every map as a thumbnail, links between them, region
 labels that fade as you zoom in, the current map and the player's map outlined and
 the pin when live. It frames the map you left at its size and place; a tap on a
 thumbnail opens that map, the back button returns to the current one. Pan and zoom
