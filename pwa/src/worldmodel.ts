@@ -78,9 +78,14 @@ export function split(m: WorldMesh, longest: number): WorldMesh {
   return { at: Float32Array.from(at), uv: Float32Array.from(uv), look: Uint8Array.from(look), tint: Uint8Array.from(tint), index: Uint32Array.from(solid.concat(glass)), solid: solid.length };
 }
 
-/** How high the ground is at a place of the model; 0 at sea. */
-export function heightAt(m: WorldMesh, x: number, z: number): number {
-  let top = 0;
+/** How much higher than something the ground it stands on may be: what it is placed by is not exact. */
+const SUNK = 0.6;
+
+/** How high the ground is at a place of the model: the highest there, 0 at sea. With `near`, the ground nearest to that
+ * height; `below`: the highest that is not above it. Where there is none, `near` itself. `front`: only what faces up counts. */
+export function heightAt(m: WorldMesh, x: number, z: number, to: { near?: number; below?: boolean; front?: boolean } = {}): number {
+  const { near, below, front } = to;
+  let top = near === undefined ? 0 : Infinity;
   for (let i = 0; i < m.solid; i += 3) {
     const [a, b, c] = [m.index[i] * 3, m.index[i + 1] * 3, m.index[i + 2] * 3];
     const { at } = m;
@@ -88,9 +93,12 @@ export function heightAt(m: WorldMesh, x: number, z: number): number {
     const [u, v, w] = [bx * cz - bz * cx, cx * az - cz * ax, ax * bz - az * bx];
     if ((u < 0 || v < 0 || w < 0) && (u > 0 || v > 0 || w > 0)) continue;
     const n = u + v + w;
-    if (n) top = Math.max(top, (u * at[a + 1] + v * at[b + 1] + w * at[c + 1]) / n);
+    if (!n || (front && n > 0)) continue;
+    const h = (u * at[a + 1] + v * at[b + 1] + w * at[c + 1]) / n;
+    if (near === undefined) top = Math.max(top, h);
+    else if (!(below && h > near + SUNK) && Math.abs(h - near) < Math.abs(top - near)) top = h;
   }
-  return top;
+  return top === Infinity ? near! : top;
 }
 
 // A place of the model, on the plane or bent around the globe as globe.ts `place` does.
@@ -161,6 +169,7 @@ uniform sampler2DArray tiles;
 uniform sampler2D over;
 uniform vec3 eye;
 uniform bool globe, cut;
+uniform bool lone;      // nothing goes on past the rectangle's sides
 in vec3 tile;
 in vec3 shade;
 in float alpha;
@@ -173,23 +182,23 @@ void main() {
   if (cut ? t.a < 0.5 : t.a < 0.01) discard;
   vec3 c = t.rgb / t.a * shade;
   float a = cut ? 1.0 : t.a * alpha;
-  vec4 o = texture(over, around);
+  vec2 past = max(abs(around - 0.5) - 0.5, 0.0);
+  vec4 o = lone && past != vec2(0.0) ? vec4(0.0) : texture(over, around);
   c = c * (1.0 - o.a) + o.rgb;
   if (globe) {
     float facing = clamp(dot(normalize(up), normalize(eye - world)), 0.0, 1.0);
     c *= mix(0.7, 1.0, smoothstep(0.0, 0.5, facing));
     c = mix(c, vec3(0.62, 0.8, 1.0), 0.45 * pow(1.0 - facing, 3.0));
   } else {
-    // The sea fades into the sky past the world's sides.
-    vec2 past = max(abs(around - 0.5) - 0.5, 0.0);
+    // The sea, or the country around a town, fades into the sky.
     a *= 1.0 - smoothstep(0.0, 0.4, length(past));
   }
   color = vec4(c * a, a);
 }`;
 
-/** The clip space matrix of a camera, by columns. */
-export function matrix(c: Camera, w: number, h: number): Float32Array {
-  const [near, far] = [c.dist * 0.05, c.dist + 14];
+/** The clip space matrix of a camera, by columns; `deep`: how far it sees past what it looks at. */
+export function matrix(c: Camera, w: number, h: number, deep = 14): Float32Array {
+  const [near, far] = [c.dist * 0.05, c.dist + deep];
   const [fx, fy] = [(2 * c.focal) / w, (2 * c.focal) / h];
   const z = (far + near) / (near - far);
   const off = (v: number[]) => -(v[0] * c.eye[0] + v[1] * c.eye[1] + v[2] * c.eye[2]);
@@ -269,7 +278,7 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
       gl.disable(gl.DEPTH_TEST);
       if (shape === "globe") air(c, shape, box, g);
       gl.enable(gl.DEPTH_TEST);
-      const view = matrix(c, box.w, box.h);
+      const view = matrix(c, box.w, box.h, 14 * Math.max(1, g[3] / g[2]));
       for (const { p, u } of [land, water]) {
         gl.useProgram(p);
         gl.uniformMatrix4fv(u("view"), false, view);
@@ -277,6 +286,7 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
         gl.uniform3fv(u("fit"), model.at);
         gl.uniform3fv(u("eye"), c.eye);
         gl.uniform1i(u("globe"), shape === "globe" ? 1 : 0);
+        gl.uniform1i(u("lone"), model.sea.length ? 0 : 1);
         gl.uniform1i(u("tiles"), 1);
         gl.uniform1i(u("over"), 0);
       }
@@ -293,11 +303,13 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
         gl.useProgram(land.p);
         gl.uniform1i(land.u("cut"), seen ? 0 : 1);
         gl.bindVertexArray(ground);
+        if (model.front) gl.enable(gl.CULL_FACE);
         if (seen) gl.enable(gl.POLYGON_OFFSET_FILL);
         gl.polygonOffset(-1, -1);
         const [from, to] = seen ? [fine.solid, fine.index.length] : [0, fine.solid];
         gl.drawElements(gl.TRIANGLES, to - from, gl.UNSIGNED_INT, from * 4);
         gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.disable(gl.CULL_FACE);
         gl.bindVertexArray(null);
       }
     },

@@ -49,6 +49,10 @@ export interface Marker {
   /** Done once this value of a blob reaches `total` (1 without one), or the flags say so. */
   read?: Read;
   total?: number;
+  /** How high it stands in the map's 3D model, in the model's units: tells the floors of a place apart. */
+  height?: number;
+  /** Where it stands in 3D, in map pixels, when that is past the picture and x, y are on its edge. */
+  beyond?: [number, number];
   /** Id of the page entry this marker stands for, so ?focus= can frame it. */
   focus?: string;
   /** Pack relative image of what the marker holds (a chest's item), shown in its card. */
@@ -249,12 +253,16 @@ interface ModelFiles {
   layers: number;
   /** Vertices, corners of opaque triangles, corners of see-through ones. */
   count: [number, number, number];
+  /** Triangles show from their front only: a room is seen into through its near walls. */
+  front?: boolean;
 }
 
 /** A map's own 3D model: its places are the map's world units. */
 export interface MapModel extends ModelFiles {
-  /** What it covers, in map pixels: x, y, width, height. */
+  /** What is framed, in map pixels: x, y, width, height. The model fades out past it. */
   box: [number, number, number, number];
+  /** How far off straight on it is first seen, in radians, for a map that is a side view: it then tilts both ways. */
+  tilt?: number;
 }
 
 /** The world's 3D model, or a map's once placed. */

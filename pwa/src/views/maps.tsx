@@ -48,6 +48,9 @@ interface Pt {
   flag?: number;
   opened?: boolean;
   objectId?: number;
+  /** In the 3D model. */
+  height?: number;
+  beyond?: [number, number];
   /** Stays when live actors replace the static NPC markers: it stands for a page entry and carries a done tick. */
   linked?: boolean;
   /** Pack relative image of what it holds. */
@@ -279,6 +282,8 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
       key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: pt(m.title) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
       ...(typeof m.flag === "number" ? { flag: m.flag } : {}),
       opened: markerDone(m, flag, blobs, at),
+      ...(typeof m.height === "number" ? { height: m.height } : {}),
+      ...(m.beyond ? { beyond: m.beyond } : {}),
       ...(m.focus ? { focusId: m.focus, linked: true } : {}),
       ...(m.icon ? { icon: m.icon } : {}),
       ...(m.unit ? { unit: m.unit } : {}),
@@ -293,6 +298,8 @@ function MapCanvas(props: {
   gameId: string;
   points: Pt[];
   areas: MapArea[];
+  /** All the map's markers, shown or not: those with a height tell how high the rest is. */
+  marks: Marker[];
   pin: Pin | null;
   actors: ActorPin[];
   focusId: string | null;
@@ -345,13 +352,28 @@ function MapCanvas(props: {
   const g = props.model?.box;
   const placed = useMemo((): SceneModel | undefined => props.model && map.transform && { ...props.model, at: [map.transform.sx, map.transform.ox, map.transform.oz], sea: [] }, []);
   const scene = useScene(props.gameId, g ? "plane" : null, placed, props.onFail);
-  const look = useRef({ turn: 0, tilt: TILT });
+  const first = props.model?.tilt ?? TILT;
+  const look = useRef({ turn: 0, tilt: first });
   const [turned, setTurned] = useState<number | null>(null);
   const stands = useRef(new Map<string, Stand>());
-  const put = (key: string, x: number, y: number) => (el: HTMLElement | null) => {
-    if (el) stands.current.set(key, { el, x, y });
+  const put = (key: string, x: number, y: number, height?: number) => (el: HTMLElement | null) => {
+    if (el) stands.current.set(key, { el, x, y, height, near: height === undefined ? floorBy(x, y) : undefined });
     else stands.current.delete(key);
   };
+  // Where a marker stands: in 3D the picture's edge does not hold it back.
+  const placeOf = (p: { x: number; y: number; beyond?: [number, number] }) => (g && p.beyond ? { x: p.beyond[0], y: p.beyond[1] } : p);
+  // The height of the nearest marker that has one.
+  const floorBy = (x: number, y: number): number | undefined => {
+    let [best, near]: [number, number | undefined] = [Infinity, undefined];
+    for (const m of props.marks) {
+      const at = placeOf(m);
+      const d = Math.hypot(at.x - x, at.y - y);
+      if (typeof m.height === "number" && d < best) [best, near] = [d, m.height];
+    }
+    return near;
+  };
+  const walk = (key: string, el: HTMLElement, p: { x: number; y: number; a: number | null }) =>
+    stands.current.set(key, { el, x: p.x, y: p.y, angle: p.a, moving: true, near: stands.current.get(key)?.near ?? floorBy(p.x, p.y) });
   const seenAt = (v: View, s: Size) => ({ ...look.current, x: (s.w / 2 - v.x) / v.scale, y: (s.h / 2 - v.y) / v.scale, scale: v.scale });
   const fitOf = (s: Size) => (g ? sceneFit("plane", g, s) : fitScale(content, s));
   const keep = (v: View, s: Size): View => {
@@ -371,7 +393,7 @@ function MapCanvas(props: {
     scene.gl.current.draw(c, "plane", s, g);
     putStands(stands.current, c, "plane", g, s, scene.height);
     const { turn, tilt } = look.current;
-    setTurned(turn || tilt !== TILT ? turn : null);
+    setTurned(turn || tilt !== first ? turn : null);
   };
   const redraw = () => {
     if (g) drawing.current ||= requestAnimationFrame(() => draw.current());
@@ -401,7 +423,7 @@ function MapCanvas(props: {
   const twist = (turn: number, up: number) => {
     const was = look.current;
     const next = was.turn - turn;
-    look.current = { turn: next - 2 * Math.PI * Math.round(next / (2 * Math.PI)), tilt: Math.min(MAX_TILT, Math.max(0, was.tilt + up * TILT_RATE)) };
+    look.current = { turn: next - 2 * Math.PI * Math.round(next / (2 * Math.PI)), tilt: Math.min(MAX_TILT, Math.max(props.model?.tilt === undefined ? 0 : -MAX_TILT, was.tilt + up * TILT_RATE)) };
     redraw();
   };
   // Draws the pin at its smoothed pose and, when following, centres the view on it. True when at rest.
@@ -414,7 +436,7 @@ function MapCanvas(props: {
         const e = actEls.current.get(id);
         if (!e) continue;
         if (g) {
-          stands.current.set(`act:${id}`, { el: e, x: p.x, y: p.y, angle: p.a, moving: true });
+          walk(`act:${id}`, e, p);
           continue;
         }
         e.style.left = `${p.x}px`;
@@ -426,7 +448,7 @@ function MapCanvas(props: {
     redraw();
     if (!a || !el) return actorsRest;
     const p = a.at(now);
-    if (g) stands.current.set("pin", { el, x: p.x, y: p.y, angle: p.a, moving: true });
+    if (g) walk("pin", el, p);
     else {
       el.style.left = `${p.x}px`;
       el.style.top = `${p.y}px`;
@@ -507,7 +529,8 @@ function MapCanvas(props: {
     const target =
       focusPt ?? (at ? (atPt ?? at) : !props.focusId && props.locate && pin ? pin : null);
     if (target) {
-      commit(keep(centerOn(target.x, target.y, Math.max(fit * 3, 0.5), size), size));
+      const to = placeOf(target);
+      commit(keep(centerOn(to.x, to.y, Math.max(fit * 3, 0.5), size), size));
       if ("title" in target) setSel(target as Pt);
     } else commit(keep(whole(size), size));
   }, [size.w, size.h, map.id, props.focusId, props.locate, props.focusKey, props.focusAt?.x, props.focusAt?.y, points]);
@@ -586,7 +609,7 @@ function MapCanvas(props: {
           <button
             key={p.key}
             class={`marker${p.kind ? ` k k-${kindClass(p.kind)}` : ""}${p.done ? " done" : ""}${p.opened ? " opened" : ""}${sel?.key === p.key ? " sel" : ""}`}
-            ref={g && put(p.key, p.x, p.y)}
+            ref={g && put(p.key, placeOf(p).x, placeOf(p).y, p.height)}
             style={{ ...(g ? {} : { left: `${p.x}px`, top: `${p.y}px` }), ...(p.kind ? kindStyle(p.kind) : {}) }}
             aria-label={withUnit(p.title, p.unit)}
             title={withUnit(p.title, p.unit)}
@@ -663,7 +686,7 @@ function MapCanvas(props: {
           </button>
         )}
         {turned !== null && <Compass turn={turned} onReset={() => {
-          look.current = { turn: 0, tilt: TILT };
+          look.current = { turn: 0, tilt: first };
           redraw();
         }} />}
       </div>
@@ -1146,6 +1169,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         src={packUrl(gameId, map.image)}
         gameId={gameId}
         points={points}
+        marks={mapMarkers}
         areas={shaded?.id === map.id ? shaded.areas : []}
         pin={pin}
         actors={shownActors}

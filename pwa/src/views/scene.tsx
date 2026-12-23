@@ -78,26 +78,30 @@ export function useScene(gameId: string, shape: Shape | null, model: SceneModel 
       gl.current = null;
     };
   }, []);
-  /** How high the ground is at a place of the map, in its units; `moving` ones are not worth remembering. */
-  const height = (x: number, y: number, moving = false): number => {
+  /** How high the ground is where something stands, in the map's units; `moving` ones are not worth remembering. */
+  const height = (p: Stand): number => {
     if (!model || !mesh.current) return 0;
     const [k, ox, oy] = model.at;
-    const key = `${x},${y}`;
-    const h = heights.current.get(key) ?? k * heightAt(mesh.current, (x - ox) / k, (y - oy) / k);
-    if (!moving) heights.current.set(key, h);
-    return h;
+    const near = p.height ?? p.near;
+    const key = `${p.x},${p.y},${p.height},${p.near}`;
+    const h = heights.current.get(key) ?? heightAt(mesh.current, (p.x - ox) / k, (p.y - oy) / k, { near, below: p.height !== undefined, front: model.front });
+    if (!p.moving) heights.current.set(key, h);
+    // Who walks stays on the floor they are on.
+    else if (near !== undefined) p.near = h;
+    return k * h;
   };
   return { canvas, gl, ready, height };
 }
 
-/** Something that stands on the ground, at a place of the map; `angle`: the way it faces, degrees clockwise from north. */
-export interface Stand { el: HTMLElement; x: number; y: number; angle?: number | null; moving?: boolean }
+/** Something that stands on the ground, at a place of the map; `angle`: the way it faces, degrees clockwise from north.
+ * Which ground, where there are several floors: `height` is its own, `near` about where it should be (the model's units). */
+export interface Stand { el: HTMLElement; x: number; y: number; angle?: number | null; moving?: boolean; height?: number; near?: number }
 
 /** Moves all of them to where the camera sees their places; those on the far side are hidden (labels are the caller's). */
-export function putStands(stands: Map<string, Stand>, c: Camera, shape: Shape, g: GlobeBox, box: Size, height: (x: number, y: number, moving?: boolean) => number) {
+export function putStands(stands: Map<string, Stand>, c: Camera, shape: Shape, g: GlobeBox, box: Size, height: (p: Stand) => number) {
   const at = new Map<string, { x: number; y: number; seen: boolean }>();
   for (const [key, p] of stands) {
-    const h = height(p.x, p.y, p.moving);
+    const h = height(p);
     const q = project(c, shape, box, place(shape, g, p.x, p.y, h));
     at.set(key, q);
     p.el.style.translate = `${q.x}px ${q.y}px`;

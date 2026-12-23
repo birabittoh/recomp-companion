@@ -475,8 +475,13 @@ square (a power of two), row by row. `at: [k, ox, oy]`: place (x, z) is at overv
 size, alpha? }]`, lowest first, are level sheets of water: texture, height, size of a repeat.
 `v` (optional) is any text that changes with the two files: pack files are cached for an hour, and it goes in their address.
 A map may have a `model: { src, tiles, v, tile, layers, count, box }` too, the same files in the map's world units (it needs a
-`transform` with `sx` = `sz`): the map can then be seen in 3D, with all that is on it. `box: [x, y, w, h]` is what the model
-covers in map pixels, and may reach past the picture.
+`transform` with `sx` = `sz`): the map can then be seen in 3D, with all that is on it. `box: [x, y, w, h]`, in map pixels, is
+what is framed, and may reach past the picture; what the model has farther out fades, and is gone 0.4 boxes away. `front: true` (optional)
+shows triangles from their front only (corners counterclockwise), so that a room is seen into over its near walls; one to be seen from
+both sides is in the file twice. `tilt` (optional, radians) is for a map that is a side view: how far off straight on it is first
+seen, 0 for not at all; such a map tilts both ways. A marker's `height` (optional, the model's units) puts it on the highest ground
+that is not above it, where a place has several floors; without one, markers and the player go by the nearest marker that has it.
+Its `beyond: [x, y]` (optional, map pixels) is its place in 3D when that is past the picture, and `x`, `y` are on the edge.
 Ids missing from the variant's `maps` are skipped, titles and
 region labels (the `group`s) come from `maps`.
 Members of one `alt` group may share a rectangle (each with its own `k`, `ox`, `oy`);

@@ -108,6 +108,27 @@ describe("world model", () => {
   });
 });
 
+describe("floors of a model", () => {
+  // Level squares of 8 x 8 at these heights; a negative number: at that height without its sign, facing down.
+  const floors = (...heights: number[]) => ({
+    at: Float32Array.from(heights.flatMap((h) => [0, Math.abs(h), 0, 0, Math.abs(h), 8, 8, Math.abs(h), 8, 8, Math.abs(h), 0])),
+    index: Uint32Array.from(heights.flatMap((h, i) => (h < 0 ? [2, 1, 0, 3, 2, 0] : [0, 1, 2, 0, 2, 3]).map((k) => k + i * 4))),
+    uv: new Float32Array(), look: new Uint8Array(), tint: new Uint8Array(), solid: heights.length * 6,
+  });
+  it("puts what has a height on the ground under it, not on the roof", () => {
+    const m = floors(1, 4, 9);
+    expect(heightAt(m, 3, 5)).toBe(9);
+    expect([1, 3.9, 6, 20].map((near) => heightAt(m, 3, 5, { near, below: true }))).toEqual([1, 4, 4, 9]);
+    // No ground under it, or none at all: where it says.
+    expect([heightAt(m, 3, 5, { near: -3, below: true }), heightAt(m, 30, 5, { near: 2, below: true }), heightAt(m, 30, 5)]).toEqual([-3, 2, 0]);
+  });
+  it("keeps who walks on the nearest floor, and stands nobody on a ceiling", () => {
+    const m = floors(1, -3, 4);
+    expect([0, 2.2, 3.4].map((near) => heightAt(m, 3, 5, { near }))).toEqual([1, 3, 3]);
+    expect([0, 2.2, 3.4].map((near) => heightAt(m, 3, 5, { near, front: true }))).toEqual([1, 1, 4]);
+  });
+});
+
 describe("globe view", () => {
   const file = (globe?: unknown, model?: unknown) => ({ width: 100, height: 80, links: [], globe, model, maps: [{ id: "a", thumb: "t.png", x: 0, y: 0, w: 50, h: 50, k: 0.1, ox: 0, oy: 0 }] });
   const show = (globe?: unknown, model?: unknown) => {
@@ -180,12 +201,12 @@ describe("globe view", () => {
     [0, 1, 2, 0, 2, 3].forEach((n, i) => d.setUint16(64 + i * 2, n, true));
     return d.buffer;
   };
-  const region = (model: boolean) => {
+  const region = (model: boolean, more = {}, high?: number, mark = {}) => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(mesh())));
     vi.stubGlobal("Image", class { onload?: () => void; naturalWidth = 64; set src(_: string) { queueMicrotask(() => this.onload?.()); } });
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(card as never);
-    const map = { id: "a", title: "Alpha", image: "a.png", width: 400, height: 400, transform: { sx: 4, ox: 200, sz: 4, oz: 200 }, markers: [{ id: "m", x: 200, y: 200, title: "Chest", kind: "chest" }] };
-    const data = { pack: { id: "g", title: "G", maps: [model ? { ...map, model: { src: "a.bin", tiles: "a.webp", v: "7f", tile: 64, layers: 1, count: [4, 6, 0], box: [0, 0, 400, 400] } } : map] }, catalogue: { categories: [], milestones: [], stats: [], achievements: [] }, state: {} };
+    const map = { id: "a", title: "Alpha", image: "a.png", width: 400, height: 400, transform: { sx: 4, ox: 200, sz: 4, oz: 200 }, markers: [{ id: "m", x: 200, y: 200, title: "Chest", kind: "chest", height: high, ...mark }] };
+    const data = { pack: { id: "g", title: "G", maps: [model ? { ...map, model: { src: "a.bin", tiles: "a.webp", v: "7f", tile: 64, layers: 1, count: [4, 6, 0], box: [0, 0, 400, 400], ...more } } : map] }, catalogue: { categories: [], milestones: [], stats: [], achievements: [] }, state: {} };
     return render(<MapsTab data={data as never} gameId="g" params={new URLSearchParams("map=a")} spoilers online />);
   };
   it("shows a map with a model in 3D, its markers standing where the camera sees them", async () => {
@@ -216,6 +237,31 @@ describe("globe view", () => {
     fireEvent.pointerUp(box, { pointerId: 1 });
     fireEvent.click(await screen.findByRole("button", { name: "North up" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "North up" })).toBeNull());
+  });
+  it("stands a marker at its own height, and looks straight on a side view", async () => {
+    localStorage.setItem("rcomp.map.3d:g", "1");
+    const y = async (more: object, high?: number) => {
+      region(true, more, high);
+      const marker = () => screen.getByRole("button", { name: "Chest" });
+      await waitFor(() => expect(marker().style.visibility).toBe("visible"));
+      const at = parseFloat(marker().style.translate.split(" ")[1]);
+      cleanup();
+      return at;
+    };
+    // The ground is at 0: under what is placed high up; nothing under what is below it.
+    expect(await y({}, 7)).toBeCloseTo(200);
+    expect(await y({}, -7)).toBeGreaterThan(205);
+    expect(await y({ tilt: 0 }, -7)).toBeCloseTo(200);
+  });
+  it("stands a marker past the picture at its own place in 3D, on the edge of the flat map", async () => {
+    localStorage.setItem("rcomp.map.3d:g", "1");
+    region(true, { box: [0, -400, 400, 800], tilt: 0 }, undefined, { y: 0, beyond: [200, -300] });
+    const marker = () => screen.getByRole("button", { name: "Chest" });
+    await waitFor(() => expect(marker().style.visibility).toBe("visible"));
+    // The box's middle is y = 0; the marker is 300 of its 800 pixels above it.
+    expect(parseFloat(marker().style.translate.split(" ")[1])).toBeLessThan(100);
+    fireEvent.click(screen.getByRole("button", { name: "3D map" }));
+    expect([marker().style.left, marker().style.top]).toEqual(["200px", "0px"]);
   });
   it("has no 3D button on a map without a model", async () => {
     region(false);
