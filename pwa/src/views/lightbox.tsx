@@ -70,8 +70,8 @@ export function Lightbox(props: {
           {props.meta && <div class="small" style={{ opacity: 0.7 }}>{props.meta}</div>}
         </div>
         {props.uiUrl && (
-          <button class="btn sm" style={{ color: "#fff" }} aria-pressed={showUi} onClick={() => setShowUi(!showUi)}>
-            {showUi ? t("Hide UI") : t("Show UI")}
+          <button class="icon-btn" aria-pressed={showUi} aria-label={showUi ? t("Hide UI") : t("Show UI")} title={showUi ? t("Hide UI") : t("Show UI")} onClick={() => setShowUi(!showUi)}>
+            <Icon name={showUi ? "eye" : "eyeOff"} />
           </button>
         )}
         {props.onShare && (
