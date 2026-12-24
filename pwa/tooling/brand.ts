@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
@@ -95,6 +95,17 @@ const ICON_FILES = [
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
+const SHOT = /^(narrow|wide)\b.*-(\d+)x(\d+)\.(png|jpg|webp)$/;
+const shotType = (ext: string) => `image/${ext === "jpg" ? "jpeg" : ext}`;
+
+/** The brand's `screenshots/` for the manifest: with them, Chrome's install dialog is the large one. */
+export function screenshots(names: string[], base: string) {
+  return names.sort().flatMap((n) => {
+    const m = SHOT.exec(n);
+    return m ? [{ src: `${base}/screenshots/${n}`, sizes: `${m[2]}x${m[3]}`, type: shotType(m[4]), form_factor: m[1] }] : [];
+  });
+}
+
 export function brandPlugin(brandDir: string | undefined): Plugin {
   const { brand, dir } = loadBrand(brandDir);
   if (brand.scoped && !brand.default_game_id) throw new Error("brand.json: scoped needs default_game_id");
@@ -115,6 +126,10 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
   let cache: Record<string, Buffer> | undefined;
   const getIcons = () => (cache ??= icons());
 
+  const shotDir = dir && join(dir, "screenshots");
+  const shots = screenshots(shotDir && existsSync(shotDir) ? readdirSync(shotDir) : [], base);
+  const shotFile = (src: string) => readFileSync(join(shotDir!, src.slice(src.lastIndexOf("/") + 1)));
+
   const manifest = {
     name: brand.name,
     short_name: brand.short_name,
@@ -131,6 +146,8 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
       { src: base + "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: base + "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
+    // Browsers keep a picture for a while: a new one gets a new address.
+    ...(shots.length ? { screenshots: shots.map((s) => ({ ...s, src: `${s.src}?v=${createHash("sha1").update(shotFile(s.src)).digest("hex").slice(0, 8)}` })) } : {}),
   };
 
   return {
@@ -162,6 +179,12 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
           res.end(JSON.stringify(manifest));
           return;
         }
+        const shot = shots.find((s) => s.src === base + path);
+        if (shot) {
+          res.setHeader("Content-Type", shot.type);
+          res.end(shotFile(shot.src));
+          return;
+        }
         const name = path.slice(1);
         if (name in getIcons()) {
           res.setHeader("Content-Type", "image/png");
@@ -176,6 +199,8 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
       files.set("manifest.webmanifest", JSON.stringify(manifest));
       for (const [n, b] of Object.entries(getIcons())) files.set(n, b);
       for (const [n, f] of files) this.emitFile({ type: "asset", fileName: n, source: f });
+      // Only the install dialog asks for them: not among what the worker stores.
+      for (const s of shots) this.emitFile({ type: "asset", fileName: s.src.slice(base.length + 1), source: shotFile(s.src) });
 
       const shell = [
         base || "/",
@@ -183,7 +208,10 @@ export function brandPlugin(brandDir: string | undefined): Plugin {
         ...[...files.keys()].map((f) => `${base}/${f}`),
       ];
       const sw = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
-      const version = createHash("sha1").update(shell.join()).digest("hex").slice(0, 10);
+      // The manifest and the icons keep their names: by those alone, a browser would never get a changed one.
+      const hash = createHash("sha1").update(shell.join());
+      for (const f of files.values()) hash.update(f);
+      const version = hash.digest("hex").slice(0, 10);
       const list = shell;
       this.emitFile({
         type: "asset",

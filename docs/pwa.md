@@ -239,6 +239,12 @@ system scheme. A game's pack theme still overrides it while a game is open.
 missing one is generated from the brand colours. Without `RCOMP_BRAND_DIR` the
 neutral "Recomp Companion" brand is used.
 
+`screenshots/` may contain pictures for the browser's install dialog, which Chrome then shows
+larger: `narrow-<width>x<height>.webp` for phones, `wide-<width>x<height>.webp` for computers
+(also `.png`, `.jpg`; something may stand before the size, as in `narrow-map-1030x2175.webp`).
+Sides go from 320 to 3840 px, the longer at most 2.3 times the shorter, and all of one kind
+have the same proportions.
+
 ## Maps
 
 `src/views/maps.tsx`. Up to 6 maps show as chips; with 7 or more a button
