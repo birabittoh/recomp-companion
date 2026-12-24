@@ -230,9 +230,16 @@ function markersOk(ms: unknown, at: string, errors: string[]): void {
   });
 }
 
+/** A link's optional query parameters: up to 4 short ones. */
+export function badParams(p: unknown): boolean {
+  if (p === undefined) return false;
+  return !isObj(p) || Object.keys(p).length > 4 || Object.entries(p).some(([k, v]) => !PAGE_ID_RE.test(k) || typeof v !== "string" || !ID_RE.test(v));
+}
+
 function linkOk(l: unknown, at: string, ids: Set<string>, errors: string[]): void {
   if (l === undefined) return;
   if (!isObj(l) || typeof l.page !== "string" || !ids.has(l.page) || typeof l.id !== "string" || !ID_RE.test(l.id)) errors.push(`${at}: link needs an existing page and an id`);
+  else if (badParams(l.params)) errors.push(`${at}: bad link params`);
 }
 
 function condOk(c: unknown, at: string, errors: string[]): void {

@@ -13,8 +13,8 @@ type Filter = "all" | "left" | "done";
 
 const chipStyle = { minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" };
 
-export function MilestoneItem({ m, gameId, spoilers, mapHref, pct, flash, fresh, glow, passed }: {
-  m: MilestoneView; gameId: string; spoilers?: boolean; mapHref?: string; pct?: number; flash?: boolean; fresh?: boolean; glow?: boolean;
+export function MilestoneItem({ m, data, gameId, spoilers, mapHref, pct, flash, fresh, glow, passed }: {
+  m: MilestoneView; data: GameData; gameId: string; spoilers?: boolean; mapHref?: string; pct?: number; flash?: boolean; fresh?: boolean; glow?: boolean;
   /** Its new progress was just shown: the dot fades out. */
   passed?: boolean }) {
   const c = counter(m);
@@ -43,7 +43,7 @@ export function MilestoneItem({ m, gameId, spoilers, mapHref, pct, flash, fresh,
       </div>
       {c && <span class="counter" data-progress>{c}</span>}
       {m.link && !m.hidden && (
-        <a class="chip" data-page-link={m.link.page} href={linkHref(gameId, m.link)}>
+        <a class="chip" data-page-link={m.link.page} href={linkHref(data, gameId, m.link)}>
           {t("Details")}
         </a>
       )}
@@ -100,7 +100,7 @@ export function MilestonesTab({ data, gameId, spoilers, agg, category, focus }: 
             </summary>
             <div class="list">
               {g.items.map((m) => (
-                <MilestoneItem m={m} gameId={gameId} spoilers={spoilers} key={m.id} flash={flash === m.id} fresh={seen.fresh(m)} passed={tour.passed.has(m.id)} glow={tour.glow === m.id} mapHref={mapOf(m)} pct={agg?.available ? agg.milestones?.[m.id] : undefined} />
+                <MilestoneItem m={m} data={data} gameId={gameId} spoilers={spoilers} key={m.id} flash={flash === m.id} fresh={seen.fresh(m)} passed={tour.passed.has(m.id)} glow={tour.glow === m.id} mapHref={mapOf(m)} pct={agg?.available ? agg.milestones?.[m.id] : undefined} />
               ))}
             </div>
           </details>

@@ -49,6 +49,8 @@ export interface Extension {
   unpaired?: ComponentType<{ gameId: string }>;
   /** Shown under the open map (what can be met there, say). */
   mapInfo?: ComponentType<MapInfoProps>;
+  /** Shown at the top of the Goals page (where the story is, say). */
+  goalsTop?: ComponentType<{ data: GameData; gameId: string; spoilers: boolean }>;
   /** Shares one screenshot from the photo viewer (its tags first); closed by `onClose`. */
   /** `tags`: the ids the pack allows for showcase entries. */
   photoShare?: ComponentType<{ gameId: string; shot: Shot; tags: string[]; onClose: () => void }>;

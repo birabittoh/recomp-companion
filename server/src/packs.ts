@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { GAME_RE, ID_RE } from "./util.js";
 import { LANGS, loadPackStrings, type Lang, type LoadedStrings } from "./strings.js";
-import { BUILTIN_VIEWS, PAGE_ID_RE, type Page, safeRel, validatePages } from "./pages.js";
+import { BUILTIN_VIEWS, PAGE_ID_RE, type Page, badParams, safeRel, validatePages } from "./pages.js";
 import { type FlagRead, flagReadOk, type Read, readOk } from "./derive.js";
 
 export interface Entry {
@@ -23,7 +23,7 @@ export interface Entry {
   /** Pack relative picture shown below a milestone. */
   image?: string;
   /** The page entry a milestone is about: the goal links to it (spec 4.3). */
-  link?: { page: string; id: string };
+  link?: { page: string; id: string; params?: Record<string, string> };
   /** Milestones: more pages that show its progress (their home tiles mark new progress). */
   pages?: string[];
   /** Stat shown in the stats page Collection section. */
@@ -348,6 +348,7 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
         const l = m.link;
         if (!isObj(l) || typeof l.page !== "string" || !PAGE_ID_RE.test(l.page) || typeof l.id !== "string" || !ID_RE.test(l.id))
           errors.push(`milestones[${i}]: link needs a page id and an entry id`);
+        else if (badParams(l.params)) errors.push(`milestones[${i}]: bad link params`);
       }
       if (m.pages !== undefined) {
         const p = m.pages;

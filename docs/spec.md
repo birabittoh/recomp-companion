@@ -501,7 +501,9 @@ sees, `detail` is the card text (hidden by the map's Spoilers checkbox), and
 
 A milestone may carry `link: { page, id }`, an entry of another page it is
 about (the enemy to defeat, the item to make): the goal shows a "Details" chip
-opening `page?focus=id`. `page` must be the id of a page the pack registers;
+opening `page/id` on a `custom` page, with the link's optional `params` (up to
+4, `{ name: value }`) as its query, and `page?focus=id` on any other type.
+`page` must be the id of a page the pack registers;
 the chip is skipped for a goal whose secret is still redacted. The chip carries
 `data-page-link`, for a game to style it.
 
@@ -674,7 +676,8 @@ Two fields are shared by `checklist` and `items` pages:
   section of the stats page.
 
 A `link: {page, id}` names another page's entry; the PWA links it as
-`/games/<game_id>/<page>?focus=<id>`, which scrolls to and flags that entry.
+`/games/<game_id>/<page>?focus=<id>`, which scrolls to and flags that entry; a
+`custom` page's as `/games/<game_id>/<page>/<id>`, with the link's `params`.
 
 **`checklist`**: things to do somewhere whose rewards depend on what the player
 holds.

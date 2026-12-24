@@ -52,7 +52,7 @@ function Owners({ owners, roster, cast }: { owners: string[]; roster: string[]; 
 
 const chipStyle = { minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" };
 
-function Sources({ sources, gameId, maps, flag, kindText, linkTitle }: { sources: ItemSource[]; gameId: string; maps: Set<string>; flag: (n: number) => boolean | undefined; kindText: (k: string) => string; linkTitle: (page: string) => string }) {
+function Sources({ data, sources, gameId, maps, flag, kindText, linkTitle }: { data: GameData; sources: ItemSource[]; gameId: string; maps: Set<string>; flag: (n: number) => boolean | undefined; kindText: (k: string) => string; linkTitle: (page: string) => string }) {
   const base = `/games/${encodeURIComponent(gameId)}`;
   if (!sources.length) return <div class="muted small">{t("No known source yet")}</div>;
   return (
@@ -74,7 +74,7 @@ function Sources({ sources, gameId, maps, flag, kindText, linkTitle }: { sources
                 </a>
               ))}
               {s.link && (
-                <a class="chip" style={chipStyle} href={linkHref(gameId, s.link)}>
+                <a class="chip" style={chipStyle} href={linkHref(data, gameId, s.link)}>
                   {linkTitle(s.link.page)}
                 </a>
               )}
@@ -216,7 +216,7 @@ export function ItemsView({ data, gameId, page, spoilers, focus, ownerParam }: {
                 </button>
                 {expanded &&
                   (spoilers || isDone(p) ? (
-                    <Sources sources={e.sources ?? []} gameId={gameId} maps={maps} flag={flag} kindText={kindText} linkTitle={linkTitle} />
+                    <Sources data={data} sources={e.sources ?? []} gameId={gameId} maps={maps} flag={flag} kindText={kindText} linkTitle={linkTitle} />
                   ) : (
                     <div class="muted small">{t("Turn on spoilers to see where to find it")}</div>
                   ))}

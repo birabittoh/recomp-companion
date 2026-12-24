@@ -1,3 +1,4 @@
+import { extension } from "../ext";
 import { t } from "../i18n";
 import { navigate } from "../router";
 import { milestoneViews } from "../catalogue";
@@ -9,13 +10,24 @@ import { TimelineView } from "./timeline";
 
 type Tab = "recent" | "all";
 
+interface Props { data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; agg?: Aggregate | null; online?: boolean }
+
+/** The Goals page: what the game's extension puts at its top, then the goals. */
+export function GoalsView(props: Props) {
+  return (
+    <>
+      {extension.goalsTop && <extension.goalsTop data={props.data} gameId={props.gameId} spoilers={props.spoilers} />}
+      <GoalTabs {...props} />
+    </>
+  );
+}
+
 /**
- * The Goals page. A pack with `goals_recent` gets two tabs: Recent first, the daily progress
+ * The goals. A pack with `goals_recent` gets two tabs: Recent first, the daily progress
  * timeline (goals reached that day with their auto screenshots), then the goal list. A category or
  * a focused goal opens the list; a guest has no history, so only the list.
  */
-export function GoalsView({ data, gameId, params, spoilers, agg, online }: {
-  data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; agg?: Aggregate | null; online?: boolean }) {
+function GoalTabs({ data, gameId, params, spoilers, agg, online }: Props) {
   const category = params.get("category");
   const focus = params.get("focus");
   // Opened with new progress in the list, the page starts on it (decided once the record is in).

@@ -33,4 +33,9 @@ export function pageHasContent(p: Page): boolean {
 export const pageHref = (gameId: string, page: string, focus?: string): string =>
   `/games/${encodeURIComponent(gameId)}/${encodeURIComponent(page)}${focus ? `?focus=${encodeURIComponent(focus)}` : ""}`;
 
-export const linkHref = (gameId: string, l: PageLink): string => pageHref(gameId, l.page, l.id);
+/** A pack link: a custom page has a screen for the entry, the other types show it in their list. */
+export function linkHref(data: GameData, gameId: string, l: PageLink): string {
+  if (pageById(data, l.page)?.type !== "custom") return pageHref(gameId, l.page, l.id);
+  const q = l.params ? `?${new URLSearchParams(l.params)}` : "";
+  return `${pageHref(gameId, l.page)}/${encodeURIComponent(l.id)}${q}`;
+}

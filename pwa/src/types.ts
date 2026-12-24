@@ -329,6 +329,8 @@ export interface Sign {
 export interface PageLink {
   page: string;
   id: string;
+  /** Query parameters for a custom page (which of the entry's versions, say). */
+  params?: Record<string, string>;
 }
 
 interface PageBase {

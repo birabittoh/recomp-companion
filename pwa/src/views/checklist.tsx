@@ -59,7 +59,7 @@ function Dot({ s }: { s: Standing }) {
   return <span class={`standing s-${s}`} role="img" aria-label={STANDING_TEXT[s]()} title={STANDING_TEXT[s]()} />;
 }
 
-function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref }: { e: ChecklistEntry; ch: ChecklistPage; flag: Flag; held: Held; titleOf: (id: string) => string; gameId: string; pieceHref: (id: string) => string | undefined }) {
+function Rewards({ data, e, ch, flag, held, titleOf, gameId, pieceHref }: { data: GameData; e: ChecklistEntry; ch: ChecklistPage; flag: Flag; held: Held; titleOf: (id: string) => string; gameId: string; pieceHref: (id: string) => string | undefined }) {
   const rewards = [...e.rewards].sort((a, b) => a.tier - b.tier);
   return (
     <div class="rewards">
@@ -70,7 +70,7 @@ function Rewards({ e, ch, flag, held, titleOf, gameId, pieceHref }: { e: Checkli
             <div class="row">
               <span class="check small">{got && <Check />}</span>
               {(() => {
-                const href = r.link && linkHref(gameId, r.link);
+                const href = r.link && linkHref(data, gameId, r.link);
                 const body = (
                   <>
                     {r.icon && <img class="item-icon" src={packUrl(gameId, r.icon)} alt="" width={24} height={24} loading="lazy" />}{" "}
@@ -170,7 +170,7 @@ export function ChecklistView({ data, gameId, page: ch, spoilers, focus }: { dat
                   {e.title}
                 </div>
                 {e.subtitle && <div class="muted small">{e.subtitle}</div>}
-                {spoilers && <Rewards e={e} ch={ch} flag={flag} held={held} titleOf={titleOf} gameId={gameId} pieceHref={pieceHref} />}
+                {spoilers && <Rewards data={data} e={e} ch={ch} flag={flag} held={held} titleOf={titleOf} gameId={gameId} pieceHref={pieceHref} />}
               </div>
               {mk && (
                 <a class="chip" style={{ minHeight: "32px", padding: "0 10px", fontSize: "0.8rem" }} href={`${base}/map?map=${encodeURIComponent(mk.map_id!)}&focus=${encodeURIComponent(e.id)}`}>

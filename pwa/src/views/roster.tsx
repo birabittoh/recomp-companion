@@ -281,7 +281,7 @@ export function RosterDetail({ data, gameId, page, id, spoilers }: { data: GameD
         <section>
           <h2 class="section-title">{pt(page.milestones_title) ?? t("Goals")}</h2>
           <div class="list">
-            {goals.map((m) => <MilestoneItem m={m} gameId={gameId} spoilers={spoilers} key={m.id} mapHref={mapOf(m)} />)}
+            {goals.map((m) => <MilestoneItem m={m} data={data} gameId={gameId} spoilers={spoilers} key={m.id} mapHref={mapOf(m)} />)}
           </div>
         </section>
       )}

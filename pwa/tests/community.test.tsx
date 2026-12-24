@@ -73,7 +73,7 @@ describe("loadAggregate", () => {
 
 describe("views", () => {
   it("shows the community line on a milestone", () => {
-    render(<MilestoneItem m={{ id: "m1", title: "One", done: false, progress: 0, hidden: false }} gameId="g" pct={37} />);
+    render(<MilestoneItem m={{ id: "m1", title: "One", done: false, progress: 0, hidden: false }} data={{} as never} gameId="g" pct={37} />);
     expect(screen.getByText("37% of players")).toBeTruthy();
   });
   it("flags rare achievements only below 10 percent", () => {

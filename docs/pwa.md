@@ -378,7 +378,7 @@ already did (spec §4.1). Fetched `markers_src` lists are filtered when loaded.
 
 Pack pages (spec 4.3) are routed at `/games/:id/<page id>`; `GameView` picks the
 view by `page.type`, `src/pages.ts` looks pages up, titles them (a `tiles.<id>`
-string wins) and builds `?focus=` links. Every page owns its data and text; the
+string wins) and builds the links to their entries (`linkHref`). Every page owns its data and text; the
 module only knows the four mechanisms below. A page without content (no entries
 or characters) has no tile and its route falls back to the home.
 
@@ -482,7 +482,7 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
 * `useNewViews`, a hook called on the game's home, names pages with something new that no goal tells: their
   tiles get the dot. `seenEntries` and `useKeepEntries` (`rcomp/seen`) keep what a page has shown.
 * `subTitle` names a detail screen in the top bar; `unpaired` is drawn in the settings while no
-  game is paired (a save file opened in the browser), `mapInfo` under the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels; in the
+  game is paired (a save file opened in the browser), `goalsTop` at the top of the Goals page, `mapInfo` under the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels; in the
   overview's units for a `world` map, whose overview is what they are drawn on; with `line`, a line or
   dots of that many screen pixels at any zoom) and
   gets the id a link asked for (`focus`).

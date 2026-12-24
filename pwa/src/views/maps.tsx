@@ -293,6 +293,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
 }
 
 function MapCanvas(props: {
+  data: GameData;
   map: GameMap;
   src: string;
   gameId: string;
@@ -711,7 +712,7 @@ function MapCanvas(props: {
                   </>
                 );
                 return l.page
-                  ? <a key={`${l.page}:${l.id}`} class="chip" href={linkHref(props.gameId, l)}>{body}</a>
+                  ? <a key={`${l.page}:${l.id}`} class="chip" href={linkHref(props.data, props.gameId, l)}>{body}</a>
                   : <span key={`plain:${i}`} class="chip plain">{body}</span>;
               })}
             </div>
@@ -1158,6 +1159,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         />
       ) : (
       <MapCanvas
+        data={data}
         key={`${map.id}:${!!mapModel && looks["3d"]}`}
         map={map}
         model={looks["3d"] ? mapModel : undefined}
