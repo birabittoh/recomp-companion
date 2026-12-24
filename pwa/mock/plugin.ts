@@ -13,8 +13,8 @@ export function mockPlugin(): Plugin {
   let shots = initialShots();
   let seen: { base: Record<string, number>; places: Record<string, Record<string, number>>; entries?: Record<string, Record<string, number>> } | null = null;
   let devices = [
-    { id: "d1", name: "DESKTOP-ABC", game_id: GAME_ID, game_title: pack.title, platform: "win-amd64", created_at: 1764000000, last_seen: Math.floor(Date.now() / 1000) },
-    { id: "d2", name: "Pixel 8", game_id: GAME_ID, game_title: pack.title, platform: "android-arm64", created_at: 1764100000, last_seen: 1764300000 },
+    { id: "d1", name: "DESKTOP-ABC", game_id: GAME_ID, game_title: pack.title, platform: "win-amd64", game_version: "1.2.0", created_at: 1764000000, last_seen: Math.floor(Date.now() / 1000) },
+    { id: "d2", name: "Pixel 8", game_id: GAME_ID, game_title: pack.title, platform: "android-arm64", game_version: "1.1.0", created_at: 1764100000, last_seen: 1764300000 },
   ];
   const creations = creationsMock({ gameId: GAME_ID, pack, shots: () => shots, loggedIn: () => loggedIn, name: () => userName });
   const started = Date.now();
@@ -98,7 +98,7 @@ export function mockPlugin(): Plugin {
           return redirect(res, url.searchParams.get("next") || "/");
         }
         if (p === "/auth/logout") { loggedIn = false; return send(res, 200, { ok: true }); }
-        if (p === "/api/v1/config") return send(res, 200, { ok: true, discord_enabled: true, dev_login: true, public_url: "http://localhost:5173" });
+        if (p === "/api/v1/config") return send(res, 200, { ok: true, discord_enabled: true, dev_login: true, public_url: "http://localhost:5173", build: { app: "0123abc", module: "4567def" } });
 
         if (p === `/api/v1/packs/${GAME_ID}/strings/it`) return send(res, 200, stringsIt);
         if (p.startsWith("/packs/")) {

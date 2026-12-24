@@ -308,6 +308,11 @@ const es: Record<string, string> = {
   "Use this save": "Usar esta partida",
   "Restore": "Restaurar",
   "A restored save becomes the current one: each game loads it at the title screen.": "Una partida restaurada pasa a ser la actual: cada juego la carga en la pantalla de título.",
+  "Slot {n}": "Ranura {n}",
+  "Companion {commit}": "Companion {commit}",
+  "Shared module {commit}": "Módulo compartido {commit}",
+  "Game version {version}": "Versión del juego {version}",
+  "A restored save becomes the current one: each device puts it in this slot.": "Una partida restaurada pasa a ser la actual: cada dispositivo la pone en esta ranura.",
 };
 
 export default es;

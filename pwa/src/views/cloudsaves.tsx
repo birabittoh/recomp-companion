@@ -9,7 +9,7 @@ const kind = (k: CloudSave["kind"]): string =>
   k === "forced" ? t("Saved over a newer save") : k === "backup" ? t("Kept as a backup") : k === "restore" ? t("Restored") : t("Saved");
 
 /**
- * The cloud saves the account has (spec 4.6): per game the save devices start from, and the
+ * The cloud saves the account has (spec 4.6): per game, or per slot of a game with several, the save devices start from, and the
  * revisions kept before it, each one downloadable as a save file or made the current one again.
  */
 export function CloudSavesSection({ onLoggedOut }: { onLoggedOut: () => void }) {
@@ -43,19 +43,26 @@ export function CloudSavesSection({ onLoggedOut }: { onLoggedOut: () => void }) 
     <>
       <h2 class="section-title" id="saves">{t("Cloud saves")}</h2>
       {error && <div class="card empty">{error}</div>}
-      {games.map((g) => {
+      {games.map((g, i) => {
+        const id = `${g.game_id}:${g.slot ?? 0}`;
+        const slotted = (g.slots ?? 1) > 1;
+        const several = games.some((x) => x.game_id !== g.game_id);
+        const first = games[i - 1]?.game_id !== g.game_id;
         const head = g.saves.find((s) => s.rev === g.head);
         const older = g.saves.filter((s) => s.rev !== g.head);
         return (
-          <div class="card" key={g.game_id}>
-            {games.length > 1 && <b>{g.game_title}</b>}
+          <div class="card" key={id}>
+            {several && first && <div><b>{g.game_title}</b></div>}
+            {slotted && <b>{t("Slot {n}", { n: (g.slot ?? 0) + 1 })}</b>}
             {head ? (
               <div class="row" style={{ flexWrap: "nowrap" }}>
                 <div class="grow">
                   <div>{t("Current save from {device}, {when}", { device: head.device_name || t("this app"), when: formatDate(head.saved_at) })}</div>
-                  <div class="muted small">
-                    {g.holder ? t("Playing on {device}", { device: g.holder.device_name }) : t("Every device loads it when the game starts.")}
-                  </div>
+                  {!slotted && (
+                    <div class="muted small">
+                      {g.holder ? t("Playing on {device}", { device: g.holder.device_name }) : t("Every device loads it when the game starts.")}
+                    </div>
+                  )}
                 </div>
                 <a class="btn sm" data-native download href={`/api/v1/saves/${encodeURIComponent(g.game_id)}/${head.rev}`}>{t("Download")}</a>
               </div>
@@ -63,11 +70,11 @@ export function CloudSavesSection({ onLoggedOut }: { onLoggedOut: () => void }) 
               <div class="muted">{t("No save yet.")}</div>
             )}
             {older.length > 0 && (
-              <button class="btn sm" style={{ marginTop: "8px" }} onClick={() => setOpen(open === g.game_id ? null : g.game_id)}>
-                {open === g.game_id ? t("Hide older saves") : t("Older saves ({n})", { n: older.length })}
+              <button class="btn sm" style={{ marginTop: "8px" }} onClick={() => setOpen(open === id ? null : id)}>
+                {open === id ? t("Hide older saves") : t("Older saves ({n})", { n: older.length })}
               </button>
             )}
-            {open === g.game_id && (
+            {open === id && (
               <div class="list" style={{ marginTop: "8px" }}>
                 {older.map((s) => {
                   const key = `${g.game_id}:${s.rev}`;
@@ -91,7 +98,7 @@ export function CloudSavesSection({ onLoggedOut }: { onLoggedOut: () => void }) 
                     </div>
                   );
                 })}
-                <div class="muted small">{t("A restored save becomes the current one: each game loads it at the title screen.")}</div>
+                <div class="muted small">{slotted ? t("A restored save becomes the current one: each device puts it in this slot.") : t("A restored save becomes the current one: each game loads it at the title screen.")}</div>
               </div>
             )}
           </div>

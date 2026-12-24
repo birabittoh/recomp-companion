@@ -711,6 +711,7 @@ export interface Device {
   game_id?: string;
   game_title?: string;
   platform?: string;
+  game_version?: string;
   created_at?: number;
   last_seen?: number | null;
 }
@@ -727,9 +728,12 @@ export interface CloudSave {
   kind: "save" | "forced" | "backup" | "restore";
   parent: number;
 }
+/** The saves of a game, or of one of its slots when it has several (`slots` over 1). */
 export interface CloudSaves {
   game_id: string;
   game_title: string;
+  slot?: number;
+  slots?: number;
   head: number;
   holder: { device_name: string; held_at: number } | null;
   saves: CloudSave[];
@@ -777,6 +781,8 @@ export interface AppConfig {
   discord_enabled: boolean;
   dev_login: boolean;
   public_url?: string;
+  /** Commits the server's image was built from, empty when unknown. */
+  build?: { app: string; module: string };
 }
 
 export interface StatDist {

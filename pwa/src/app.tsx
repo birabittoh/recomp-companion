@@ -158,7 +158,7 @@ function Shell() {
       view = guest ? (
         <GuestSettingsView user={auth.user} games={games} onLeave={onLoggedOut} onSetting={setSetting} />
       ) : (
-        <SettingsView user={auth.user} onLoggedOut={onLoggedOut} onSetting={setSetting} onProgressErased={onProgressErased} />
+        <SettingsView user={auth.user} games={games} onLoggedOut={onLoggedOut} onSetting={setSetting} onProgressErased={onProgressErased} />
       );
       break;
     case "home":

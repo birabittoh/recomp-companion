@@ -2,16 +2,35 @@ import { useEffect, useState } from "preact/hooks";
 import { ApiError, api, loginUrl } from "../api";
 import { formatDate } from "../format";
 import { brand } from "../brand";
+import { extension } from "../ext";
 import { LANGS, LANG_NAMES, currentLang, isLang, setLang, t } from "../i18n";
-import type { Device, GameSummary, User } from "../types";
+import type { AppConfig, Device, GameSummary, User } from "../types";
 import { guestVariant, setGuestVariant } from "../guest";
 import { Avatar, ErrorBanner, Spinner, TopBar } from "../ui";
 import { CloudSavesSection } from "./cloudsaves";
 
+/** What the game offers instead of pairing. */
+const Unpaired = () => (extension.unpaired && brand.default_game_id ? <extension.unpaired gameId={brand.default_game_id} /> : null);
+
+/** The commits the deployed app was built from. */
+function BuildInfo() {
+  const [build, setBuild] = useState<AppConfig["build"]>();
+  useEffect(() => {
+    api.config().then((c) => setBuild(c.build), () => {});
+  }, []);
+  if (!build?.app && !build?.module) return null;
+  return (
+    <p class="muted small" style={{ textAlign: "center", margin: "24px 0 8px" }}>
+      {[build.app && t("Companion {commit}", { commit: build.app }), build.module && t("Shared module {commit}", { commit: build.module })].filter(Boolean).join(" · ")}
+    </p>
+  );
+}
+
 export function SettingsView({
-  user, onLoggedOut, onSetting, onProgressErased,
+  user, games, onLoggedOut, onSetting, onProgressErased,
 }: {
   user: User;
+  games: GameSummary[] | null;
   onLoggedOut: () => void;
   onSetting: (p: { spoilers?: boolean; share_stats?: boolean }) => void;
   onProgressErased: () => void;
@@ -110,7 +129,11 @@ export function SettingsView({
       {devices === null ? (
         <Spinner />
       ) : devices.length === 0 ? (
-        <div class="card empty">{t("No devices paired.")} <a href="/pair"><u>{t("Enter a pairing code")}</u></a></div>
+        <>
+          <div class="card empty">{t("No devices paired.")} <a href="/pair"><u>{t("Enter a pairing code")}</u></a></div>
+          {/* With progress on the server the game's pages show that, not a save opened here. */}
+          {games && !games.some((g) => g.game_id === brand.default_game_id) && <Unpaired />}
+        </>
       ) : (
         <div class="list">
           {devices.map((d) => (
@@ -126,7 +149,7 @@ export function SettingsView({
                   <div class="title">{d.name}</div>
                 )}
                 <div class="muted small">
-                  {[d.game_title ?? d.game_id, d.platform, d.last_seen ? t("seen {when}", { when: formatDate(d.last_seen) }) : ""].filter(Boolean).join(" · ")}
+                  {[d.game_title ?? d.game_id, d.game_version ? t("Game version {version}", { version: d.game_version }) : "", d.platform, d.last_seen ? t("seen {when}", { when: formatDate(d.last_seen) }) : ""].filter(Boolean).join(" · ")}
                 </div>
               </div>
               {confirmId === d.id ? (
@@ -186,6 +209,7 @@ export function SettingsView({
           </div>
         )}
       </div>
+      <BuildInfo />
     </main>
   );
 }
@@ -204,6 +228,7 @@ export function GuestSettingsView({ user, games, onLeave, onSetting }: { user: U
           <button class="btn" onClick={onLeave}>{t("Stop browsing")}</button>
         </div>
       </div>
+      <Unpaired />
 
       <h2 class="section-title">{t("Preferences")}</h2>
       <label class="card pref">
@@ -229,6 +254,7 @@ export function GuestSettingsView({ user, games, onLeave, onSetting }: { user: U
           </div>
         );
       })}
+      <BuildInfo />
     </main>
   );
 }

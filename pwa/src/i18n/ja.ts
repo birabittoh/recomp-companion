@@ -308,6 +308,11 @@ const ja: Record<string, string> = {
   "Use this save": "このセーブを使う",
   "Restore": "復元",
   "A restored save becomes the current one: each game loads it at the title screen.": "復元したセーブが現在のセーブになり、各ゲームがタイトル画面で読み込みます。",
+  "Slot {n}": "スロット{n}",
+  "Companion {commit}": "コンパニオン {commit}",
+  "Shared module {commit}": "共有モジュール {commit}",
+  "Game version {version}": "ゲームのバージョン {version}",
+  "A restored save becomes the current one: each device puts it in this slot.": "復元したセーブが現在のセーブになり、各端末のこのスロットに入ります。",
 };
 
 export default ja;

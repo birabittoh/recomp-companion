@@ -62,6 +62,9 @@ never stored past what the server's own HTTP caching allows. The last fetched
 game data lives in `localStorage` (`src/cache.ts`); when a refresh fails the
 game view shows a "last synced" banner. Screenshot lists are not cached.
 
+Settings lists the paired devices with the version of the game each runs, and ends with the
+commits the server was built from (`build` of `GET /api/v1/config`).
+
 ## Browsing without an account
 
 The landing has a "Browse without an account" button next to the login. It
@@ -478,8 +481,8 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
   loading, as `Spinner` does while it is up.
 * `useNewViews`, a hook called on the game's home, names pages with something new that no goal tells: their
   tiles get the dot. `seenEntries` and `useKeepEntries` (`rcomp/seen`) keep what a page has shown.
-* `subTitle` names a detail screen in the top bar; `home` is drawn under the tiles, `mapInfo` under
-  the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels; in the
+* `subTitle` names a detail screen in the top bar; `unpaired` is drawn in the settings while no
+  game is paired (a save file opened in the browser), `mapInfo` under the open map. `mapInfo` may colour parts of the map (`shade`, SVG paths in map pixels; in the
   overview's units for a `world` map, whose overview is what they are drawn on; with `line`, a line or
   dots of that many screen pixels at any zoom) and
   gets the id a link asked for (`focus`).

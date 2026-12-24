@@ -66,7 +66,6 @@ export function GameHome(props: {
   gameId: string;
   data: GameData;
   showBack: boolean;
-  spoilers?: boolean;
   /** Set for a guest, who picks the release to browse. */
   onVariant?: (v: string) => void;
   /** Signed in with no game paired yet: the pack alone, no progress of their own. */
@@ -133,7 +132,6 @@ export function GameHome(props: {
           <TileLink key={`${t.view}${i}`} tile={t} gameId={gameId} frames={home?.tile_frame} type={pageById(data, t.view)?.type} fresh={tileNew(t, goals) || own.includes(t.view)} />
         ))}
       </nav>
-      {extension.home && <extension.home data={data} gameId={gameId} spoilers={!!props.spoilers} />}
     </div>
   );
 }

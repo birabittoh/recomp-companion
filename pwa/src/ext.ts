@@ -45,8 +45,8 @@ export interface Extension {
   subTitle?: (p: Omit<PageProps, "params" | "online" | "spoilers" | "user"> & { sub: string; spoilers: boolean }) => string | undefined;
   /** A hook, called on the game's home: ids of pages with something new that no goal tells; their tiles get a dot. */
   useNewViews?: (p: { data: GameData; gameId: string }) => string[];
-  /** Shown under the tiles of the game's home (a guest's "open a save", a party summary). */
-  home?: ComponentType<{ data: GameData; gameId: string; spoilers: boolean }>;
+  /** Shown in the settings by the way to pair, while no game is: another way to one's progress (opening a save file). */
+  unpaired?: ComponentType<{ gameId: string }>;
   /** Shown under the open map (what can be met there, say). */
   mapInfo?: ComponentType<MapInfoProps>;
   /** Shares one screenshot from the photo viewer (its tags first); closed by `onClose`. */
