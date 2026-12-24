@@ -74,6 +74,7 @@ For local work without Discord set `RCOMP_DEV_LOGIN=1` and open
 | `RCOMP_MAX_UPLOADS` | `8` | Screenshot and album uploads handled at once; more get 503 `busy`. |
 | `RCOMP_WS_PER_IP` | `16` | Open live sockets per IP. |
 | `RCOMP_HEADERS_TIMEOUT` / `RCOMP_REQUEST_TIMEOUT` | `15` / `30` | Seconds a client gets to send its headers and its whole request. |
+| `RCOMP_BUILD_APP`, `RCOMP_BUILD_MODULE` | set by the image | Commits of the deployment repo and of this module, shown at the bottom of the app's settings; a trailing `+` marks uncommitted changes. The image takes them from the build arguments `BUILD_APP` and `BUILD_MODULE`. |
 | `RCOMP_ALLOW_HTTP` | `0` | `1` lets a production server start with an `http://` public URL. |
 
 A public URL with a path (`https://host/games/<id>`) mounts the app under it, so several

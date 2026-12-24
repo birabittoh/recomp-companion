@@ -30,7 +30,12 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:24-alpine
 ARG SRC
+# Commits of the deployment repo and of this module, shown at the bottom of the app's settings.
+ARG BUILD_APP=
+ARG BUILD_MODULE=
 ENV NODE_ENV=production \
+    RCOMP_BUILD_APP=${BUILD_APP} \
+    RCOMP_BUILD_MODULE=${BUILD_MODULE} \
     RCOMP_PORT=8787 \
     RCOMP_DATA_DIR=/data \
     RCOMP_PACKS_DIR=/app/packs \

@@ -71,6 +71,9 @@ export interface Config {
   headersTimeoutS: number;
   requestTimeoutS: number;
   production: boolean;
+  /** Commits the image was built from: the deployment's repo and this module; empty when unknown. */
+  buildApp: string;
+  buildModule: string;
   allowHttp: boolean;
 }
 
@@ -86,6 +89,8 @@ const signedNum = (v: string | undefined, d: number): number => {
   const n = Number(v);
   return Number.isInteger(n) ? n : d;
 };
+/** A short commit hash, with a + when the build had uncommitted changes. */
+const commit = (v: string | undefined): string => /^([0-9a-f]{7,12})[0-9a-f]*(\+?)$/.exec(v ?? "")?.slice(1).join("") ?? "";
 const flag = (v: string | undefined): boolean => v === "1" || v === "true";
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -159,6 +164,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     headersTimeoutS: Math.max(1, num(env.RCOMP_HEADERS_TIMEOUT, 15)),
     requestTimeoutS: Math.max(1, num(env.RCOMP_REQUEST_TIMEOUT, 30)),
     production: env.NODE_ENV === "production",
+    buildApp: commit(env.RCOMP_BUILD_APP),
+    buildModule: commit(env.RCOMP_BUILD_MODULE),
     allowHttp: flag(env.RCOMP_ALLOW_HTTP),
   };
 }

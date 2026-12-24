@@ -38,7 +38,7 @@ export function registerWeb(app: Hono, c: Ctx): void {
   const home = c.cfg.basePath || "/";
 
   app.get("/api/v1/config", (h) =>
-    h.json({ ok: true, discord_enabled: discordOn, dev_login: c.cfg.devLogin, public_url: c.cfg.publicUrl }),
+    h.json({ ok: true, discord_enabled: discordOn, dev_login: c.cfg.devLogin, public_url: c.cfg.publicUrl, build: { app: c.cfg.buildApp, module: c.cfg.buildModule } }),
   );
 
   app.get("/auth/discord/login", async (h) => {
