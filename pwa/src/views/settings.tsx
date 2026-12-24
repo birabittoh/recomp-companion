@@ -8,6 +8,7 @@ import type { AppConfig, Device, GameSummary, User } from "../types";
 import { guestVariant, setGuestVariant } from "../guest";
 import { Avatar, ErrorBanner, Spinner, TopBar } from "../ui";
 import { CloudSavesSection } from "./cloudsaves";
+import { InstallRow } from "./install";
 
 /** What the game offers instead of pairing. */
 const Unpaired = () => (extension.unpaired && brand.default_game_id ? <extension.unpaired gameId={brand.default_game_id} /> : null);
@@ -124,6 +125,7 @@ export function SettingsView({
           <span class="switch"><input type="checkbox" role="switch" checked={user.settings?.share_stats !== false} onChange={(e) => onSetting({ share_stats: (e.target as HTMLInputElement).checked })} /></span>
         </label>
       )}
+      <InstallRow />
 
       <h2 class="section-title" id="devices">{t("Paired devices")}</h2>
       {devices === null ? (
@@ -254,6 +256,7 @@ export function GuestSettingsView({ user, games, onLeave, onSetting }: { user: U
           </div>
         );
       })}
+      <InstallRow />
       <BuildInfo />
     </main>
   );

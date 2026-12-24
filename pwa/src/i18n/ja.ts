@@ -313,6 +313,13 @@ const ja: Record<string, string> = {
   "Shared module {commit}": "共有モジュール {commit}",
   "Game version {version}": "ゲームのバージョン {version}",
   "A restored save becomes the current one: each device puts it in this slot.": "復元したセーブが現在のセーブになり、各端末のこのスロットに入ります。",
+  "Install the app": "アプリをインストール",
+  "Install": "インストール",
+  "Open it like any other app, in its own window.": "ほかのアプリと同じように、専用のウィンドウで開けます。",
+  "Open the Share menu, then choose “Add to Home Screen”.": "共有メニューを開き、「ホーム画面に追加」を選んでください。",
+  "In the menu bar choose File, then “Add to Dock”.": "メニューバーの「ファイル」から「Dockに追加」を選んでください。",
+  "Open the browser menu and choose “Add to Home screen”.": "ブラウザのメニューを開き、「ホーム画面に追加」を選んでください。",
+  "If it is not installed yet, look for the install option in the browser menu.": "まだインストールしていない場合は、ブラウザのメニューからインストールできます。",
 };
 
 export default ja;

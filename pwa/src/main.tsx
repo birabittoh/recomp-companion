@@ -2,6 +2,7 @@ import { render } from "preact";
 import { App } from "./app";
 import { BASE, withBase } from "./base";
 import { initI18n } from "./i18n";
+import "./install";
 import { applyBrandFont } from "./theme";
 import "./styles.css";
 

@@ -6,6 +6,7 @@ import type { GameSummary, User } from "../types";
 import { Bar, PresencePill, Spinner, TopBar } from "../ui";
 import { packUrl } from "../api";
 import { isGuest } from "../guest";
+import { InstallCard } from "./install";
 
 export function Home({ user, games, multi, onSpoilers }: { user: User; games: GameSummary[] | null; multi: boolean; onSpoilers: (v: boolean) => void }) {
   useEffect(() => {
@@ -28,6 +29,7 @@ export function Home({ user, games, multi, onSpoilers }: { user: User; games: Ga
         </div>
       ) : (
         <>
+          <InstallCard />
           <div class="stack">
             {games.map((g) => (
               <a class="card" href={`/games/${encodeURIComponent(g.game_id)}`} key={g.game_id}>

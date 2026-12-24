@@ -13,6 +13,7 @@ import { KebabMenu, PresencePill } from "../ui";
 import { milestoneViews } from "../catalogue";
 import type { MilestoneView } from "../catalogue";
 import { GOALS, hasNew } from "../seen";
+import { InstallCard } from "./install";
 
 const TILE_ICON: Record<string, Parameters<typeof Icon>[0]["name"]> = {
   overview: "home",
@@ -126,6 +127,8 @@ export function GameHome(props: {
           </p>
         )}
       </div>
+
+      {!data.guest && <InstallCard />}
 
       <nav class="tiles" aria-label={t("Sections")}>
         {tiles.map((t, i) => (

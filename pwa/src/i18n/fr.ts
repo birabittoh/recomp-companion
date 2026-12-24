@@ -313,6 +313,13 @@ const fr: Record<string, string> = {
   "Shared module {commit}": "Module partagé {commit}",
   "Game version {version}": "Version du jeu {version}",
   "A restored save becomes the current one: each device puts it in this slot.": "Une sauvegarde restaurée devient l'actuelle : chaque appareil la place dans cet emplacement.",
+  "Install the app": "Installer l'application",
+  "Install": "Installer",
+  "Open it like any other app, in its own window.": "Ouvrez-la comme n'importe quelle application, dans sa propre fenêtre.",
+  "Open the Share menu, then choose “Add to Home Screen”.": "Ouvrez le menu Partager, puis choisissez « Sur l'écran d'accueil ».",
+  "In the menu bar choose File, then “Add to Dock”.": "Dans la barre des menus, choisissez Fichier, puis « Ajouter au Dock ».",
+  "Open the browser menu and choose “Add to Home screen”.": "Ouvrez le menu du navigateur et choisissez « Ajouter à l'écran d'accueil ».",
+  "If it is not installed yet, look for the install option in the browser menu.": "Si elle n'est pas encore installée, cherchez l'option d'installation dans le menu du navigateur.",
 };
 
 export default fr;

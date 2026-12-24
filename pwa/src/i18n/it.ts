@@ -313,6 +313,13 @@ const it: Record<string, string> = {
   "Shared module {commit}": "Modulo condiviso {commit}",
   "Game version {version}": "Versione del gioco {version}",
   "A restored save becomes the current one: each device puts it in this slot.": "Un salvataggio ripristinato diventa quello attuale: ogni dispositivo lo mette in questo slot.",
+  "Install the app": "Installa l'app",
+  "Install": "Installa",
+  "Open it like any other app, in its own window.": "Aprila come qualsiasi altra app, in una finestra tutta sua.",
+  "Open the Share menu, then choose “Add to Home Screen”.": "Apri il menu Condividi, poi scegli “Aggiungi alla schermata Home”.",
+  "In the menu bar choose File, then “Add to Dock”.": "Nella barra dei menu scegli File, poi “Aggiungi al Dock”.",
+  "Open the browser menu and choose “Add to Home screen”.": "Apri il menu del browser e scegli “Aggiungi a schermata Home”.",
+  "If it is not installed yet, look for the install option in the browser menu.": "Se non è ancora installata, cerca l'opzione di installazione nel menu del browser.",
 };
 
 export default it;
