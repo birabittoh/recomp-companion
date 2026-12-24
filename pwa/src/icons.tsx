@@ -26,6 +26,8 @@ const P: Record<string, string> = {
   timeline: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3.5 2",
   chev_left: "M15 5l-7 7 7 7",
   chev_right: "M9 5l7 7-7 7",
+  chevs_left: "M11 17l-5-5 5-5M18 17l-5-5 5-5",
+  chevs_right: "M6 17l5-5-5-5M13 17l5-5-5-5",
   gem: "M6 4h12l3 5-9 11L3 9z",
   chest: "M4 11V8a3 3 0 013-3h10a3 3 0 013 3v3M4 11h16v8H4zM12 11v3",
   npc: "M12 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM5 20a7 7 0 0114 0",
