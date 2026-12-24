@@ -638,7 +638,8 @@ unknown). Not to be confused with `screenshot_variants`, which are capture modes
 * `text` is a lookup by exact English string for everything that has no id: map
   marker `title` and `detail`, `location.label`, live actor labels, session
   labels, breakdown label tables (`labels`), breakdown `groups` titles, every
-  text of a page (§4.3) and untranslated category, tile, map and group titles.
+  text of a page (§4.3), the pack's own `title` and untranslated category, tile, map
+  and group titles.
   A page's own title also takes a `tiles` entry under its id.
 * Anything not translated stays English. Redacted secrets (`"Secret"` stubs) are
   never translated by id, so a title cannot leak.

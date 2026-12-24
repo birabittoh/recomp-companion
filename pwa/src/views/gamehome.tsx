@@ -106,9 +106,9 @@ export function GameHome(props: {
 
       <div class="home-logo">
         {logo ? (
-          <img src={packUrl(gameId, logo)} alt={pack?.title ?? gameId} draggable={false} />
+          <img src={packUrl(gameId, logo)} alt={pt(pack?.title ?? gameId)} draggable={false} />
         ) : (
-          <h1>{pack?.title ?? data.summary?.title ?? gameId}</h1>
+          <h1>{pt(pack?.title ?? data.summary?.title ?? gameId)}</h1>
         )}
         {pres && (
           <PresencePill online={pres.online} playing={pres.playing} last_seen={pres.last_seen} label={data.state.session?.label} />

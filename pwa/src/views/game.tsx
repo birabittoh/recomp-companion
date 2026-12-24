@@ -197,7 +197,7 @@ export function GameView({ gameId, tab, sub, params, user, showBack, onUnauthori
   const custom = page?.type === "custom" ? page : undefined;
   const Custom = custom && extension.pages?.[custom.component];
   const subTitle = character ? pt(character.name) : custom && sub && data ? extension.subTitle?.({ data, gameId, page: custom, sub, spoilers }) : undefined;
-  const title = pack?.title ?? data?.summary?.title ?? gameId;
+  const title = pt(pack?.title ?? data?.summary?.title ?? gameId);
 
   if (missing && !data && guest) {
     return <main class="app"><div class="empty">{t("Page not found.")} <a href="/"><u>{t("Go home")}</u></a></div></main>;
