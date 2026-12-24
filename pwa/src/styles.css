@@ -313,7 +313,8 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 /* game home */
 .app.home-page { padding-left: 0; padding-right: 0; padding-top: 0; }
 .home { position: relative; padding: calc(var(--sat) + 6px) calc(var(--sar) + 16px) calc(var(--sab) + 48px) calc(var(--sal) + 16px); color: #fff; min-height: 100vh; }
-.home-bg { position: fixed; inset: 0; z-index: -1; background: radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--primary) 45%, var(--bg)), var(--bg) 70%); background-size: cover; background-position: center; }
+/* As tall as with the address bar away: following it, the picture would jump once a phone's bar has slid out. */
+.home-bg { position: fixed; inset: 0 0 auto; height: 100vh; height: 100lvh; z-index: -1; background: radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--primary) 45%, var(--bg)), var(--bg) 70%); background-size: cover; background-position: center; }
 .home-bg[data-has-image="1"] { background-color: var(--bg); }
 .home-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgb(0 0 0 / 0.28), transparent 22%, transparent 50%, rgb(0 0 0 / 0.5) 100%); }
 .home-top { display: flex; align-items: center; min-height: 52px; gap: 8px; }
