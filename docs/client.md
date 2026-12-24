@@ -202,12 +202,13 @@ A game with one save uses `rcomp_save_set_local`, `rcomp_save_claim`, `rcomp_sav
 `rcomp_save_get_status`. One with several slots calls `rcomp_save_set_slots(n)` right after
 `rcomp_init` and then the `rcomp_save_slot_*` calls for each slot; its pack sets
 `cloud_save.slots`. The bytes reported for a save must always be the same for the same save (an
-archive needs a fixed order and no times), as they are what tells saves apart. The rules are in
-spec section 6.
+archive needs a fixed order and no times), as they are what tells saves apart. When the state is
+`RCOMP_SAVE_NEWER`, ask the player before installing the server's save, and call `rcomp_save_keep`
+(one save only) if they keep theirs. The rules are in spec section 6.
 
 ### Presence, requests and screenshot variants (ABI 1.1)
 
-`RCOMP_ABI_MINOR` is 13 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
+`RCOMP_ABI_MINOR` is 14 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
 because every addition is a new function. The worker pings
 `/api/v1/device/ping` every `next_ping_in` seconds from the last ping or sync
 reply (30 by default, 3 while `live`); a sync reply counts as a heartbeat, so a

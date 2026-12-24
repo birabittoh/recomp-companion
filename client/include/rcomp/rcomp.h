@@ -16,8 +16,8 @@ extern "C" {
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant.
    7: screenshot UI layer. 8: inventory. 9: album. 10: blobs. 11: cloud save.
-   12: relayed documents. 13: cloud save slots. */
-#define RCOMP_ABI_MINOR 13
+   12: relayed documents. 13: cloud save slots. 14: keeping this save. */
+#define RCOMP_ABI_MINOR 14
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -240,7 +240,7 @@ RCOMP_API int rcomp_clear_relay(const char* name);
 #define RCOMP_SAVE_CHECKING 1    /* asking the server */
 #define RCOMP_SAVE_SYNCED 2      /* the server has this save */
 #define RCOMP_SAVE_UPLOADING 3   /* this save waits to go up (offline, or under way) */
-#define RCOMP_SAVE_NEWER 4       /* a newer save is ready: rcomp_save_take */
+#define RCOMP_SAVE_NEWER 4       /* the server's save is ready: rcomp_save_take, or rcomp_save_keep */
 #define RCOMP_SAVE_ELSEWHERE 5   /* another device plays the save now */
 #define RCOMP_SAVE_LOCKED 6      /* another process uses this data_dir */
 #define RCOMP_SAVE_UNAVAILABLE 7 /* the server keeps no saves for this game */
@@ -249,6 +249,8 @@ typedef struct rcomp_save_status {
   int64_t rev;            /* the server revision the file is (or, NEWER, the one ready) */
   int64_t saved_at;       /* when the server's save was written, Unix seconds; 0 unknown */
   char device_name[128];  /* who wrote it (SYNCED, NEWER) or plays it (ELSEWHERE) */
+  int64_t local_at;       /* when the save here was written; 0 when there is none */
+  int local_newer;        /* NEWER: the save here changed too, and was written after the server's */
 } rcomp_save_status;
 RCOMP_API int rcomp_save_set_local(const void* data, size_t len, int64_t saved_at);
 RCOMP_API int rcomp_save_claim(void);
@@ -256,6 +258,11 @@ RCOMP_API int rcomp_save_claim(void);
    with *len set when cap is too small. A save taken is not offered again. */
 RCOMP_API int rcomp_save_take(void* buf, size_t cap, size_t* len);
 RCOMP_API int rcomp_save_get_status(rcomp_save_status* out);
+/* The player was offered the server's save (NEWER) and keeps the one here (ABI minor 14). A save here
+   written after the server's goes up at once; an older one stays here, and what the game saves once
+   it is in play (rcomp_save_claim) goes over the server's, which stays there as a revision. Until then
+   the state stays NEWER. Good for the revision offered, not for the ones after it. */
+RCOMP_API int rcomp_save_keep(void);
 /* A game with several save slots (ABI minor 13, the pack's cloud_save.slots): each slot is a save of
    its own, with its own server copy and revisions. rcomp_save_set_slots goes before the first
    report; the host then reports every slot, empty ones with len 0, and installs each slot's newer

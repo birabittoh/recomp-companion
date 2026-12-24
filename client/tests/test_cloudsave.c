@@ -291,7 +291,50 @@ int main(void) {
     CHECK(state_is(RCOMP_SAVE_NEWER, 4000));
     CHECK(S.backups == backups + 1);
     CHECK(head_is(23, 10));
+    /* The head is the older of the two, and says so. Kept, the save here goes up at once. */
+    CHECK(rcomp_save_get_status(&st) == RCOMP_OK && st.local_newer && st.local_at == 165 && st.saved_at == 164);
+    CHECK(rcomp_save_keep() == RCOMP_OK);
+    CHECK(head_is(24, 3000));
+    CHECK(state_is(RCOMP_SAVE_SYNCED, 2000));
+    CHECK(rcomp_save_keep() == RCOMP_ERR_STATE);
   }
+
+  /* A newer head turned down: the save here stays, nothing goes up until the game saves with it in
+     play, and that goes over the head. The save is unchanged since it was the head. */
+  rcomp_shutdown();
+  other_saves(25, 166);
+  start(dir);
+  {
+    int puts = S.puts;
+    v = 24;
+    rcomp_save_set_local(&v, 1, 900); /* the file's date alone does not make it newer */
+    CHECK(state_is(RCOMP_SAVE_NEWER, 4000));
+    CHECK(rcomp_save_get_status(&st) == RCOMP_OK && !st.local_newer);
+    CHECK(rcomp_save_keep() == RCOMP_OK);
+    CHECK(rcomp_save_claim() == RCOMP_OK);
+    rc_sleep_ms(500);
+    CHECK(S.puts == puts && head_is(25, 10));
+    CHECK(strcmp(S.holder, "other") == 0);
+    CHECK(state_is(RCOMP_SAVE_NEWER, 100));
+    v = 26;
+    rcomp_save_set_local(&v, 1, 167);
+    CHECK(head_is(26, 3000));
+    CHECK(strcmp(S.holder, "me") == 0);
+    CHECK(state_is(RCOMP_SAVE_SYNCED, 2000));
+  }
+  /* Turned down, then the next start: offered again. */
+  rcomp_shutdown();
+  other_saves(27, 168);
+  for (int i = 0; i < 2; i++) {
+    start(dir);
+    v = 26;
+    rcomp_save_set_local(&v, 1, 167);
+    CHECK(state_is(RCOMP_SAVE_NEWER, 4000));
+    CHECK(rcomp_save_keep() == RCOMP_OK);
+    rcomp_shutdown();
+    CHECK(head_is(27, 10));
+  }
+  start(dir);
 
   /* A save that is not this device's own (never played here) loses to a newer head, and is kept. */
   rcomp_shutdown();

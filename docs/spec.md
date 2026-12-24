@@ -1183,6 +1183,18 @@ and no holder: of two saves made in a slot the one written last wins, and the ot
 older revision or a backup. `rcomp_save_claim` is `RCOMP_ERR_STATE`. A slot emptied on the device
 is not filled again until its head moves. One `heads` request asks about them all.
 
+`RCOMP_ABI_MINOR = 14` adds the player's choice between two saves (§4.6):
+
+```c
+int rcomp_save_keep(void);  /* the save here, not the one offered (RCOMP_SAVE_NEWER) */
+```
+`rcomp_save_status` gains `local_at` and `local_newer`: `NEWER` means the server has another
+save this device does not start from, which is the older one when the file here changed too and
+was written later (`local_newer`). A host asks before `rcomp_save_take`, as it replaces the
+player's save. After `rcomp_save_keep` a file newer than the head goes up at once with `force`;
+an older one stays on the device, and the first save made with it in play goes over the head the
+same way. The choice is for that head and that run.
+
 `RCOMP_ABI_MINOR = 11` adds the cloud save (§4.6):
 
 ```c

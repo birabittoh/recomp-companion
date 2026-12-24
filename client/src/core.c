@@ -2325,6 +2325,7 @@ typedef struct cs_slot {
   /* the server's head as last seen */
   int head_none;
   int64_t head_rev, head_at;
+  int64_t keep_rev; /* the head the player turned down for the save here; 0: none */
   uint64_t head_h;
   char head_name[128];
   int holder_other;
@@ -2432,7 +2433,7 @@ static void cs_paired(void) {
     free(s->take);
     s->take = NULL;
     s->take_n = 0;
-    s->take_rev = s->taken_rev = 0;
+    s->take_rev = s->taken_rev = s->keep_rev = 0;
     s->backed_h = 0;
     s->holding = s->elsewhere = s->resolved = 0;
     s->claim_req = s->intent;
@@ -2447,6 +2448,12 @@ static void cs_paired(void) {
    as a backup): the first device to upload sets the save the others start from. */
 static int cs_owned(const cs_slot* s) { return CS.nslots > 1 || (s->owned_h && s->local_h == s->owned_h); }
 
+/* The save here changed since it was the head's, after the head was written: the head is another
+   save, but not a newer one. */
+static int cs_local_newer(const cs_slot* s) {
+  return s->local_n && !s->head_none && s->local_h != s->base_h && s->local_h != s->head_h && s->local_at > s->head_at;
+}
+
 /* What the file and the head as last seen call for: an upload, a download or nothing. */
 static int cs_transfer(const cs_slot* s) {
   int clean;
@@ -2455,7 +2462,7 @@ static int cs_transfer(const cs_slot* s) {
   clean = !s->local_n || s->local_h == s->base_h;
   if (s->head_rev == s->base_rev && !clean && (s->holding || !s->holder_other)) return CS_PUT;
   if (clean && s->head_rev == s->base_rev) return CS_NONE;
-  if (!clean && cs_owned(s) && !s->elsewhere && s->local_at > s->head_at) return CS_FORCE;
+  if (cs_local_newer(s) && cs_owned(s) && !s->elsewhere) return CS_FORCE;
   if (!clean && s->backed_h != s->local_h) return CS_BACKUP;
   if (s->taken_rev == s->head_rev) return CS_NONE;
   return s->take_rev == s->head_rev && s->take ? CS_NONE : CS_GET;
@@ -2592,7 +2599,9 @@ static void cs_step(cs_slot* s, int action) {
     if (action == CS_HEAD) CS.next_check = now + RC_SAVE_CHECK_MS;
     if (action == CS_CLAIM) {
       s->claim_req = 0;
-      if (!rj_bool(r.json, "granted", 0)) {
+      if (!rj_bool(r.json, "granted", 0) && s->keep_rev && s->keep_rev == s->head_rev) {
+        logmsg(RCOMP_LOG_INFO, "cloud save: playing the save kept here");
+      } else if (!rj_bool(r.json, "granted", 0)) {
         s->intent = 0; /* the game runs an older save than the head */
         logmsg(RCOMP_LOG_INFO, "cloud save: a newer save is on the server");
       }
@@ -4077,6 +4086,25 @@ int rcomp_save_slot_set_local(int slot, const void* data, size_t len, int64_t sa
   return RCOMP_OK;
 }
 
+int rcomp_save_keep(void) {
+  ENTER(RCOMP_ERR_STATE)
+  cs_slot* s = &CS.s[0];
+  if (!CS.on || CS.nslots > 1 || !s->take || s->take_rev != s->head_rev) {
+    rc_unlock(&MU);
+    return RCOMP_ERR_STATE;
+  }
+  s->keep_rev = s->head_rev;
+  s->elsewhere = 0;
+  if (cs_local_newer(s) && s->owned_h != s->local_h) {
+    s->owned_h = s->local_h;
+    CS.persist_req = 1;
+  }
+  CS.next_at = 0;
+  rc_cond_broadcast(&CV);
+  rc_unlock(&MU);
+  return RCOMP_OK;
+}
+
 int rcomp_save_claim(void) {
   ENTER(RCOMP_ERR_STATE)
   cs_slot* s = &CS.s[0];
@@ -4121,12 +4149,14 @@ int rcomp_save_slot_get_status(int slot, rcomp_save_status* out) {
   ENTER(RCOMP_ERR_STATE)
   SLOT_OR(slot, RCOMP_ERR_ARG)
   out->rev = s->base_rev;
+  out->local_at = s->local_n ? s->local_at : 0;
   if (!CS.on || !G.token[0]) out->state = RCOMP_SAVE_OFF;
   else if (CS.locked) out->state = RCOMP_SAVE_LOCKED;
   else if (CS.unavailable) out->state = RCOMP_SAVE_UNAVAILABLE;
   else if (!s->resolved || !s->local_known) out->state = RCOMP_SAVE_CHECKING;
   else if (s->take && s->take_rev == s->head_rev && s->take_h != s->local_h) {
     out->state = RCOMP_SAVE_NEWER;
+    out->local_newer = cs_local_newer(s);
     out->rev = s->head_rev;
     out->saved_at = s->head_at;
     cpy(out->device_name, sizeof(out->device_name), s->head_name);
