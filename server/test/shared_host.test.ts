@@ -77,3 +77,18 @@ test("two apps on one host log in and out each on its own", async () => {
   await a.t.close();
   await b.t.close();
 });
+
+test("a login comes back to the app it started from, whichever way the page is named", async () => {
+  const { t, base } = app("two", "client-two");
+  const cases = [
+    ["/", base], ["/?a=1", `${base}?a=1`], ["/pair?code=ABCD2345", `${base}/pair?code=ABCD2345`], ["/settings", `${base}/settings`],
+    [base, base], [`${base}/pair?code=X`, `${base}/pair?code=X`], ["//evil.example", base], ["https://evil.example", base], ["/games/twofold", `${base}/games/twofold`],
+  ];
+  for (const [next, want] of cases) {
+    const jar = new Jar();
+    const r = await go(t, jar, `${base}/auth/discord/login?next=${encodeURIComponent(next)}`);
+    const state = new URL(r.res.headers.get("location")!).searchParams.get("state")!;
+    assert.equal((await go(t, jar, `${base}/auth/discord/callback?code=x&state=${state}`)).res.headers.get("location"), want, next);
+  }
+  await t.close();
+});

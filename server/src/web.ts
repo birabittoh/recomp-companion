@@ -24,7 +24,12 @@ function projectHomeFor(raw: unknown, gid: string, variant: string | undefined, 
   return h;
 }
 
-const safeNext = (n: unknown, home: string): string => (typeof n === "string" && /^\/(?![/\\])/.test(n) && n.length < 512 ? n : home);
+/** Where to go after a login. The app names its own pages from its root ("/pair?code="): a mounted one gets its base. */
+const safeNext = (n: unknown, home: string): string => {
+  if (typeof n !== "string" || !/^\/(?![/\\])/.test(n) || n.length >= 512) return home;
+  if (home === "/" || n === home || n.startsWith(`${home}/`) || n.startsWith(`${home}?`)) return n;
+  return n === "/" || n.startsWith("/?") ? home + n.slice(1) : home + n;
+};
 
 function discordAvatar(id: string, hash: string | null | undefined): string {
   if (hash) return `https://cdn.discordapp.com/avatars/${id}/${hash}.${hash.startsWith("a_") ? "gif" : "png"}?size=128`;
