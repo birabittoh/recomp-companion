@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono";
 import { tx } from "./db.js";
 import { type Ctx, type DeviceRow, authDevice, nowS, readJson, requireUser } from "./ctx.js";
+import { savePreview } from "./savepreview.js";
 import { GAME_RE, HttpError } from "./util.js";
 
 /**
@@ -60,6 +61,11 @@ export function saveSlots(c: Ctx, gameId: string): number {
   const cs = c.packs.get(gameId)?.cloud_save;
   return (typeof cs === "object" && cs.slots) || 1;
 }
+
+const previewOf = (c: Ctx, gameId: string) => {
+  const cs = c.packs.get(gameId)?.cloud_save;
+  return (typeof cs === "object" && cs.preview) || null;
+};
 
 const ROW = "rev, hash, size, saved_at, created_at, device_id, device_name, kind, parent, slot";
 
@@ -223,6 +229,7 @@ export function registerCloudSave(app: Hono, c: Ctx): void {
           game_title: c.packs.get(game_id)?.title ?? game_id,
           slot,
           slots,
+          preview: !!previewOf(c, game_id),
           head: hr?.rev ?? 0,
           holder: hr?.holder ? { device_name: hr.holder_name, held_at: hr.held_at } : null,
           saves: revs.map(({ device_id: _d, slot: _s, ...r }) => r),
@@ -230,6 +237,17 @@ export function registerCloudSave(app: Hono, c: Ctx): void {
       }
     }
     return h.json({ ok: true, games: out });
+  });
+
+  /** The picture the save holds. The app asks with the save's hash, so a browser may keep it. */
+  app.get("/api/v1/saves/:game_id/:rev/preview", async (h) => {
+    const u = await user(h);
+    const g = gameParam(h);
+    const p = previewOf(c, g);
+    const r = p && await c.db.prepare("SELECT data FROM saves WHERE user_id = ? AND game_id = ? AND rev = ?").get(u.id, g, revParam(h)) as { data: Uint8Array } | undefined;
+    const png = p && r ? await savePreview(r.data, p) : null;
+    if (!png) throw new HttpError(404, "not_found");
+    return h.body(new Uint8Array(png), 200, { "content-type": "image/png", "cache-control": "private, max-age=31536000, immutable" });
   });
 
   app.get("/api/v1/saves/:game_id/:rev", async (h) => {

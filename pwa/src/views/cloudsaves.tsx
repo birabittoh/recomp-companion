@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { ApiError, api } from "../api";
+import { ApiError, api, savePreviewUrl } from "../api";
 import { formatDate } from "../format";
 import { t } from "../i18n";
 import type { CloudSave, CloudSaves } from "../types";
@@ -7,6 +7,13 @@ import { Spinner } from "../ui";
 
 const kind = (k: CloudSave["kind"]): string =>
   k === "forced" ? t("Saved over a newer save") : k === "backup" ? t("Kept as a backup") : k === "restore" ? t("Restored") : t("Saved");
+
+/** The picture a save holds; nothing when it has none. */
+function Preview({ g, s }: { g: CloudSaves; s: CloudSave }) {
+  const [bad, setBad] = useState(false);
+  if (!g.preview || bad) return null;
+  return <img class="save-preview" src={savePreviewUrl(g.game_id, s.rev, s.hash)} alt="" loading="lazy" onError={() => setBad(true)} />;
+}
 
 /**
  * The cloud saves the account has (spec 4.6): per game, or per slot of a game with several, the save devices start from, and the
@@ -56,6 +63,7 @@ export function CloudSavesSection({ onLoggedOut }: { onLoggedOut: () => void }) 
             {slotted && <b>{t("Slot {n}", { n: (g.slot ?? 0) + 1 })}</b>}
             {head ? (
               <div class="row" style={{ flexWrap: "nowrap" }}>
+                <Preview key={head.rev} g={g} s={head} />
                 <div class="grow">
                   <div>{t("Current save from {device}, {when}", { device: head.device_name || t("this app"), when: formatDate(head.saved_at) })}</div>
                   {!slotted && (
@@ -80,6 +88,7 @@ export function CloudSavesSection({ onLoggedOut }: { onLoggedOut: () => void }) 
                   const key = `${g.game_id}:${s.rev}`;
                   return (
                     <div class="item" key={key}>
+                      <Preview g={g} s={s} />
                       <div class="body">
                         <div class="title">{formatDate(s.saved_at)} · {s.device_name || t("this app")}</div>
                         <div class="muted small">{kind(s.kind)}</div>

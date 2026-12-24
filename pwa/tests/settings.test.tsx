@@ -116,9 +116,23 @@ describe("cloud saves", () => {
     expect(await screen.findByText("Slot 1")).toBeTruthy();
     expect(screen.getByText("Slot 3")).toBeTruthy();
     expect(screen.queryByText("Every device loads it when the game starts.")).toBeNull();
+    expect(document.querySelectorAll("img.save-preview")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Older saves (1)" }));
     expect(screen.getAllByText("Restore")).toHaveLength(1);
     expect(screen.getByText("A restored save becomes the current one: each device puts it in this slot.")).toBeTruthy();
+  });
+});
+
+describe("cloud save pictures", () => {
+  it("shows the picture of each save, and nothing for one that has none", async () => {
+    const s = (rev: number, hash: string) => ({ rev, hash, size: 1, saved_at: 1_700_000_000, created_at: 1, device_name: "PC", kind: "save", parent: 0 });
+    replies = { "/api/v1/saves": { games: [{ game_id: "g", game_title: "Game", slot: 0, slots: 10, preview: true, head: 2, holder: null, saves: [s(2, "bb"), s(1, "aa")] }] } };
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Older saves (1)" }));
+    const pics = () => [...document.querySelectorAll("img.save-preview")];
+    expect(pics().map((i) => i.getAttribute("src"))).toEqual(["/api/v1/saves/g/2/preview?v=bb", "/api/v1/saves/g/1/preview?v=aa"]);
+    fireEvent.error(pics()[1]);
+    await waitFor(() => expect(pics()).toHaveLength(1));
   });
 });
 

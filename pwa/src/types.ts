@@ -734,6 +734,8 @@ export interface CloudSaves {
   game_title: string;
   slot?: number;
   slots?: number;
+  /** Each save holds a picture (`api.savePreviewUrl`). */
+  preview?: boolean;
   head: number;
   holder: { device_name: string; held_at: number } | null;
   saves: CloudSave[];

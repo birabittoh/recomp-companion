@@ -528,3 +528,6 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 @keyframes glow { 0% { box-shadow: 0 0 0 0 transparent; } 25% { box-shadow: 0 0 0 3px var(--accent), 0 0 22px 4px color-mix(in srgb, var(--accent) 70%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .glow { animation: glow 1.6s ease-in-out; position: relative; z-index: 1; }
 @media (prefers-reduced-motion: reduce) { .glow { animation-duration: 0.01s; outline: 3px solid var(--accent); } }
+
+/* The picture a cloud save holds. */
+.save-preview { flex: none; width: 112px; height: auto; border-radius: calc(var(--radius) * 0.5); background: var(--line); }

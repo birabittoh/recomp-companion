@@ -164,5 +164,8 @@ export const loginUrl = (next: string, dev = false, name = "player") =>
     ? `/auth/dev/login?name=${enc(name)}&next=${enc(next)}`
     : `/auth/discord/login?next=${enc(next)}`;
 
+/** The hash makes the address the save's own: revisions are numbered per account. */
+export const savePreviewUrl = (gameId: string, rev: number, hash: string) => `/api/v1/saves/${enc(gameId)}/${rev}/preview?v=${enc(hash)}`;
+
 export const packUrl = (gameId: string, rel: string) =>
   /^(https?:)?\/\//.test(rel) ? rel : withBase(rel.startsWith("/") ? rel : `/packs/${enc(gameId)}/${rel.replace(/^\.?\//, "")}`);

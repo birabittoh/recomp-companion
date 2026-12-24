@@ -901,7 +901,7 @@ without `timeline_only` shows.
 
 ### 4.6 Cloud saves
 
-A pack with `"cloud_save": true` (or `{"max_bytes": n, "slots": n, "ext": "zip"}`: at most 4 MiB a save,
+A pack with `"cloud_save": true` (or `{"max_bytes": n, "slots": n, "ext": "zip", "preview": {...}}`: at most 4 MiB a save,
 default 1 MiB; 1 to 16 slots, default 1; the extension of downloaded files, default `sav`) lets its
 devices keep the game's save file on the server, so another device starts from it. The server
 keeps per user and game a **head** (the save devices load), the revisions before it (the newest
@@ -932,6 +932,12 @@ A game with several `slots` has a head and its own revisions (the newest 10) per
 device routes then take `slot` (default 0; 400 `bad_slot`), revisions are numbered across the slots, and
 there is no holder: the player picks the slot each save goes to, so any device may move a slot on from
 its head. `GET /api/v1/saves` has an entry per slot in use, with `slot` and `slots`.
+
+`preview` says where each save keeps the picture its game shows for it: `{file, offset, width, height,
+format}`, uncompressed pixels (`argb`, `rgba`, `bgra` or `rgb`, a byte each, rows from the top) at `offset` of
+`file` in the zip the save is, or of the save itself without `file`. The games of `GET /api/v1/saves` then have
+`preview: true` and `GET /api/v1/saves/<game_id>/<rev>/preview` is that picture as a PNG (404 when the save
+holds none).
 
 The app: `GET /api/v1/saves` (per game: `head`, `holder`, `saves` newest first, each `{rev, hash,
 size, saved_at, created_at, device_name, kind, parent}`, kind `save`, `forced`, `backup` or

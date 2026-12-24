@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { deflateRawSync, inflateSync } from "node:zlib";
+import { badPreview, savePreview } from "../src/savepreview.js";
 import { SAVE_KEEP, SLOT_KEEP, saveHash } from "../src/cloudsave.js";
 import { mk } from "./helpers.js";
 
@@ -155,6 +157,55 @@ test("cloud saves: a game with several slots keeps a head and revisions per slot
     assert.deepEqual((await list()).map((g) => g.saves.length), [1, SLOT_KEEP + 1]);
 
     assert.deepEqual((await t.call("GET", "/api/v1/config")).json.build, { app: "0123456789ab+", module: "" });
+  } finally {
+    await t.close();
+  }
+});
+
+/** A zip of deflated files, checksums left out. */
+function zip(files: Record<string, Buffer>): Buffer {
+  const parts: Buffer[] = [], central: Buffer[] = [];
+  let at = 0;
+  for (const [name, data] of Object.entries(files)) {
+    const z = deflateRawSync(data), l = Buffer.alloc(30), c = Buffer.alloc(46);
+    l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(name.length, 26);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(z.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(at, 42);
+    parts.push(l, Buffer.from(name), z); central.push(c, Buffer.from(name));
+    at += 30 + name.length + z.length;
+  }
+  const cd = Buffer.concat(central), e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(central.length / 2, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, cd, e]);
+}
+
+test("cloud saves: the picture a save holds", async () => {
+  const spec = { file: "data.bin", offset: 3, width: 2, height: 2, format: "argb" as const };
+  const pixels = [[9, 1, 2, 3], [9, 250, 0, 7], [0, 5, 5, 5], [0, 255, 255, 255]];
+  const good = zip({ "a.txt": Buffer.from("x"), "data.bin": Buffer.concat([Buffer.alloc(3), Buffer.from(pixels.flat())]) });
+  const png = (await savePreview(good, spec))!;
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2, 2]);
+  const idat = png.indexOf("IDAT");
+  const raw = inflateSync(png.subarray(idat + 4, idat + 4 + png.readUInt32BE(idat - 4)));
+  // Undo the filter: each byte adds to the one a pixel before.
+  const rgb: number[] = [];
+  for (let y = 0; y < 2; y++) for (let i = 0; i < 6; i++) rgb.push((raw[y * 7 + 1 + i] + (i > 2 ? rgb[rgb.length - 3] : 0)) & 255);
+  assert.deepEqual(rgb, pixels.flatMap(([, r, g, b]) => [r, g, b]));
+  for (const bad of [Buffer.from("not a zip"), good.subarray(0, 60), good.subarray(30), zip({ "data.bin": Buffer.alloc(8) }), zip({ other: Buffer.alloc(99) })]) assert.equal(await savePreview(bad, spec), null);
+  assert.ok(!badPreview(spec));
+  for (const p of [null, [], { ...spec, format: "constructor" }, { ...spec, width: 0 }, { ...spec, offset: -1 }, { ...spec, file: "" }]) assert.ok(badPreview(p));
+
+  const t = mk();
+  try {
+    t.ctx.packs.get("auth")!.cloud_save = { slots: 2, ext: "zip", preview: spec };
+    const ck = await t.login();
+    const pc = (await t.pair(ck, "auth")).token;
+    for (const [slot, d] of [[0, good], [1, Buffer.from("junk")]] as const) await t.call("POST", "/api/v1/device/save/put", { body: { device_token: pc, slot, base_rev: 0, data: d.toString("base64") } });
+    assert.deepEqual((await t.call("GET", "/api/v1/saves", { cookie: ck })).json.games.map((g: { preview: boolean }) => g.preview), [true, true]);
+    const r = await t.call("GET", "/api/v1/saves/auth/1/preview", { cookie: ck });
+    assert.equal(r.res.headers.get("content-type"), "image/png");
+    assert.equal((await t.call("GET", "/api/v1/saves/auth/2/preview", { cookie: ck })).status, 404);
+    assert.equal((await t.call("GET", "/api/v1/saves/auth/1/preview")).status, 401);
+    assert.equal((await t.call("GET", "/api/v1/saves/auth/1/preview", { cookie: await t.login("bob") })).status, 404);
   } finally {
     await t.close();
   }
