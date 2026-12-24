@@ -16,8 +16,8 @@ extern "C" {
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant.
    7: screenshot UI layer. 8: inventory. 9: album. 10: blobs. 11: cloud save.
-   12: relayed documents. */
-#define RCOMP_ABI_MINOR 12
+   12: relayed documents. 13: cloud save slots. */
+#define RCOMP_ABI_MINOR 13
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -256,6 +256,17 @@ RCOMP_API int rcomp_save_claim(void);
    with *len set when cap is too small. A save taken is not offered again. */
 RCOMP_API int rcomp_save_take(void* buf, size_t cap, size_t* len);
 RCOMP_API int rcomp_save_get_status(rcomp_save_status* out);
+/* A game with several save slots (ABI minor 13, the pack's cloud_save.slots): each slot is a save of
+   its own, with its own server copy and revisions. rcomp_save_set_slots goes before the first
+   report; the host then reports every slot, empty ones with len 0, and installs each slot's newer
+   save. Nothing is claimed: when a slot changed on two devices the save written last wins, and the
+   other stays on the server as an older revision or a backup. A slot emptied here stays empty until
+   another device saves in it, and the server keeps its copy. The calls without a slot are slot 0. */
+#define RCOMP_SAVE_SLOTS_MAX 16
+RCOMP_API int rcomp_save_set_slots(int n);
+RCOMP_API int rcomp_save_slot_set_local(int slot, const void* data, size_t len, int64_t saved_at);
+RCOMP_API int rcomp_save_slot_take(int slot, void* buf, size_t cap, size_t* len);
+RCOMP_API int rcomp_save_slot_get_status(int slot, rcomp_save_status* out);
 
 RCOMP_API int rcomp_set_session_label(const char* label);
 /* Which release of the game this is ("pc", "console"): [a-z0-9_-], at most 16

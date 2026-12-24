@@ -2297,7 +2297,9 @@ static uint64_t blob_hash(const uint8_t* p, size_t n);
  * was last equal to (base), and the hash of the last save this device wrote while it was playing
  * the save (owned): a file that changed since the base is uploaded over a newer head only if it is
  * one of those and was written after the head. A lock file keeps a second process on the same
- * data_dir out. All of CS is guarded by MU. */
+ * data_dir out. A game with several slots (rcomp_save_set_slots) has all of this per slot, except
+ * the playing: the player picks where each save goes, so there the last one written wins.
+ * All of CS is guarded by MU. */
 
 #define RC_SAVE_CHECK_MS 20000
 #define RC_SAVE_MAX (4 * 1024 * 1024)
@@ -2305,10 +2307,9 @@ static uint64_t blob_hash(const uint8_t* p, size_t n);
 
 enum { CS_NONE, CS_HEAD, CS_CLAIM, CS_PUT, CS_FORCE, CS_BACKUP, CS_GET };
 
-static struct CS {
-  int on, locked, unavailable, local_known;
-  intptr_t lock;
-  char path[420];
+/* One save: the game's only one, or one of its slots. */
+typedef struct cs_slot {
+  int local_known;
   /* the host's save: local_n 0 is "no save here" */
   uint8_t* local;
   size_t local_n;
@@ -2317,7 +2318,6 @@ static struct CS {
   /* persisted */
   int64_t base_rev;
   uint64_t base_h, owned_h;
-  int persist_req;
   /* this run */
   int intent, claim_req, holding, elsewhere, resolved;
   uint64_t backed_h;
@@ -2333,9 +2333,19 @@ static struct CS {
   size_t take_n;
   int64_t take_rev, taken_rev; /* taken: handed to the host, waiting for its set_local */
   uint64_t take_h;
+  int64_t hold_until; /* this save alone was refused or did not decode */
+} cs_slot;
+
+static struct CS {
+  int on, locked, unavailable;
+  intptr_t lock;
+  char path[420];
+  int nslots; /* over 1: a head per slot, no holder */
+  int persist_req;
   int64_t next_at, next_check;
   int fail;
-} CS = {.lock = -1};
+  cs_slot s[RCOMP_SAVE_SLOTS_MAX];
+} CS = {.lock = -1, .nslots = 1};
 
 static uint64_t hex64(const char* s) {
   uint64_t v = 0;
@@ -2347,11 +2357,20 @@ static uint64_t hex64(const char* s) {
 }
 
 static void cs_reset(void) {
-  free(CS.local);
-  free(CS.take);
+  for (int i = 0; i < RCOMP_SAVE_SLOTS_MAX; i++) {
+    free(CS.s[i].local);
+    free(CS.s[i].take);
+  }
   rc_file_unlock(CS.lock);
   memset(&CS, 0, sizeof(CS));
   CS.lock = -1;
+  CS.nslots = 1;
+}
+
+static void cs_load_slot(cs_slot* s, const rj* j) {
+  s->base_rev = rj_int(j, "base_rev", 0);
+  s->base_h = hex64(rj_str(j, "base_hash", ""));
+  s->owned_h = hex64(rj_str(j, "owned_hash", ""));
 }
 
 static void cs_load(void) {
@@ -2363,11 +2382,19 @@ static void cs_load(void) {
   free(data);
   if (!j) return;
   if (strcmp(rj_str(j, "server_url", ""), G.server_url) == 0 && strcmp(rj_str(j, "game_id", ""), G.game_id) == 0) {
-    CS.base_rev = rj_int(j, "base_rev", 0);
-    CS.base_h = hex64(rj_str(j, "base_hash", ""));
-    CS.owned_h = hex64(rj_str(j, "owned_hash", ""));
+    const rj* a = rj_get(j, "slots");
+    cs_load_slot(&CS.s[0], j);
+    for (size_t i = 0; a && a->t == RJ_ARR && i < a->n; i++) {
+      int64_t k = rj_int(&a->kids[i], "slot", 0);
+      if (k > 0 && k < RCOMP_SAVE_SLOTS_MAX) cs_load_slot(&CS.s[k], &a->kids[i]);
+    }
   }
   rj_free(j);
+}
+
+static void cs_persist_slot(rc_buf* b, const cs_slot* s) {
+  rc_buf_printf(b, ",\"base_rev\":%" PRId64 ",\"base_hash\":\"%016" PRIx64 "\",\"owned_hash\":\"%016" PRIx64 "\"", s->base_rev,
+                s->base_h, s->owned_h);
 }
 
 static void cs_persist(void) {
@@ -2379,8 +2406,17 @@ static void cs_persist(void) {
   rc_buf_json_str(&b, G.server_url);
   rc_buf_puts(&b, ",\"game_id\":");
   rc_buf_json_str(&b, G.game_id);
-  rc_buf_printf(&b, ",\"base_rev\":%" PRId64 ",\"base_hash\":\"%016" PRIx64 "\",\"owned_hash\":\"%016" PRIx64 "\"}\n", CS.base_rev,
-                CS.base_h, CS.owned_h);
+  cs_persist_slot(&b, &CS.s[0]);
+  if (CS.nslots > 1) {
+    rc_buf_puts(&b, ",\"slots\":[");
+    for (int i = 1; i < CS.nslots; i++) {
+      rc_buf_printf(&b, "%s{\"slot\":%d", i > 1 ? "," : "", i);
+      cs_persist_slot(&b, &CS.s[i]);
+      rc_buf_putc(&b, '}');
+    }
+    rc_buf_putc(&b, ']');
+  }
+  rc_buf_puts(&b, "}\n");
   snprintf(path, sizeof(path), "%s", CS.path);
   rc_unlock(&MU);
   if (!b.oom && rc_file_write_atomic(path, b.p, b.len) != 0) logmsg(RCOMP_LOG_WARN, "cannot write %s", path);
@@ -2391,114 +2427,141 @@ static void cs_persist(void) {
 /* The server knows this device by a new name: what it said about the old one is void, and a save
    being played is claimed again. */
 static void cs_paired(void) {
-  free(CS.take);
-  CS.take = NULL;
-  CS.take_n = 0;
-  CS.take_rev = CS.taken_rev = 0;
-  CS.backed_h = 0;
-  CS.holding = CS.elsewhere = CS.resolved = CS.unavailable = 0;
-  CS.claim_req = CS.intent;
+  for (int i = 0; i < RCOMP_SAVE_SLOTS_MAX; i++) {
+    cs_slot* s = &CS.s[i];
+    free(s->take);
+    s->take = NULL;
+    s->take_n = 0;
+    s->take_rev = s->taken_rev = 0;
+    s->backed_h = 0;
+    s->holding = s->elsewhere = s->resolved = 0;
+    s->claim_req = s->intent;
+    s->hold_until = 0;
+  }
+  CS.unavailable = 0;
   CS.next_at = 0;
 }
 
 /* A local save not seen by the server that may still win over a newer head: written by this
    device while it played the save. A save never synced loses to the head there is (and is kept
    as a backup): the first device to upload sets the save the others start from. */
-static int cs_owned(void) { return CS.owned_h && CS.local_h == CS.owned_h; }
+static int cs_owned(const cs_slot* s) { return CS.nslots > 1 || (s->owned_h && s->local_h == s->owned_h); }
 
 /* What the file and the head as last seen call for: an upload, a download or nothing. */
-static int cs_transfer(void) {
+static int cs_transfer(const cs_slot* s) {
   int clean;
-  if (CS.head_none) return CS.local_n ? CS_PUT : CS_NONE;
-  if (CS.local_n && CS.local_h == CS.head_h) return CS_NONE;
-  clean = !CS.local_n || CS.local_h == CS.base_h;
-  if (CS.head_rev == CS.base_rev && !clean && (CS.holding || !CS.holder_other)) return CS_PUT;
-  if (clean && CS.head_rev == CS.base_rev) return CS_NONE;
-  if (!clean && cs_owned() && !CS.elsewhere && CS.local_at > CS.head_at) return CS_FORCE;
-  if (!clean && CS.backed_h != CS.local_h) return CS_BACKUP;
-  if (CS.taken_rev == CS.head_rev) return CS_NONE;
-  return CS.take_rev == CS.head_rev && CS.take ? CS_NONE : CS_GET;
+  if (s->head_none) return s->local_n ? CS_PUT : CS_NONE;
+  if (s->local_n && s->local_h == s->head_h) return CS_NONE;
+  clean = !s->local_n || s->local_h == s->base_h;
+  if (s->head_rev == s->base_rev && !clean && (s->holding || !s->holder_other)) return CS_PUT;
+  if (clean && s->head_rev == s->base_rev) return CS_NONE;
+  if (!clean && cs_owned(s) && !s->elsewhere && s->local_at > s->head_at) return CS_FORCE;
+  if (!clean && s->backed_h != s->local_h) return CS_BACKUP;
+  if (s->taken_rev == s->head_rev) return CS_NONE;
+  return s->take_rev == s->head_rev && s->take ? CS_NONE : CS_GET;
 }
 
-/* The next request, from what is known. */
-static int cs_next(int64_t now) {
-  if (!CS.resolved || now >= CS.next_check) return CS_HEAD;
-  if (CS.claim_req) return CS_CLAIM;
-  return cs_transfer();
+/* The next request and the save it is for, from what is known. */
+static int cs_next(int64_t now, cs_slot** out) {
+  int a = CS_NONE;
+  for (int i = 0; i < CS.nslots; i++) {
+    *out = &CS.s[i];
+    if (CS.s[i].local_known && (!CS.s[i].resolved || now >= CS.next_check)) return CS_HEAD;
+  }
+  for (int i = 0; i < CS.nslots && a == CS_NONE; i++) {
+    cs_slot* s = &CS.s[i];
+    if (!s->local_known || now < s->hold_until) continue;
+    a = s->claim_req ? CS_CLAIM : cs_transfer(s);
+    *out = s;
+  }
+  return a;
 }
 
 /* A reply's head and holder. */
-static void cs_apply_head(const rj* json) {
+static void cs_apply_head(cs_slot* s, const rj* json) {
   const rj* h = rj_get(json, "head");
   const rj* o = rj_get(json, "holder");
   int mine;
-  CS.resolved = 1;
+  s->resolved = 1;
   if (!h || h->t != RJ_OBJ) {
-    CS.head_none = 1;
-    CS.head_rev = 0;
-    CS.head_h = 0;
+    s->head_none = 1;
+    s->head_rev = 0;
+    s->head_h = 0;
   } else {
-    CS.head_none = 0;
-    CS.head_rev = rj_int(h, "rev", 0);
-    CS.head_h = hex64(rj_str(h, "hash", ""));
-    CS.head_at = rj_int(h, "saved_at", 0);
-    cpy(CS.head_name, sizeof(CS.head_name), rj_str(h, "device_name", ""));
+    s->head_none = 0;
+    s->head_rev = rj_int(h, "rev", 0);
+    s->head_h = hex64(rj_str(h, "hash", ""));
+    s->head_at = rj_int(h, "saved_at", 0);
+    cpy(s->head_name, sizeof(s->head_name), rj_str(h, "device_name", ""));
   }
-  if (!CS.head_none && CS.head_rev == CS.base_rev && CS.head_h != CS.base_h) {
+  if (!s->head_none && s->head_rev == s->base_rev && s->head_h != s->base_h) {
     /* The same number, another save: the base is of another account. */
-    CS.base_rev = 0;
-    CS.base_h = CS.owned_h = 0;
+    s->base_rev = 0;
+    s->base_h = s->owned_h = 0;
     CS.persist_req = 1;
   }
   mine = o && o->t == RJ_OBJ && rj_bool(o, "mine", 0);
-  CS.holder_other = o && o->t == RJ_OBJ && !mine;
-  if (CS.holding && !mine) {
+  s->holder_other = o && o->t == RJ_OBJ && !mine;
+  if (s->holding && !mine) {
     /* Another device loaded the save: what this one saves from now on is a backup. */
-    CS.elsewhere = 1;
-    CS.intent = 0;
-    cpy(CS.other, sizeof(CS.other), CS.holder_other ? rj_str(o, "device_name", "") : "");
-    logmsg(RCOMP_LOG_INFO, "cloud save: now played on %s", CS.other[0] ? CS.other : "another device");
+    s->elsewhere = 1;
+    s->intent = 0;
+    cpy(s->other, sizeof(s->other), s->holder_other ? rj_str(o, "device_name", "") : "");
+    logmsg(RCOMP_LOG_INFO, "cloud save: now played on %s", s->other[0] ? s->other : "another device");
   }
-  CS.holding = mine;
-  if (mine) CS.elsewhere = 0;
-  if (CS.local_n && !CS.head_none && CS.local_h == CS.head_h && (CS.base_rev != CS.head_rev || CS.base_h != CS.head_h)) {
-    CS.base_rev = CS.head_rev;
-    CS.base_h = CS.head_h;
+  s->holding = mine;
+  if (mine) s->elsewhere = 0;
+  if (s->local_n && !s->head_none && s->local_h == s->head_h && (s->base_rev != s->head_rev || s->base_h != s->head_h)) {
+    s->base_rev = s->head_rev;
+    s->base_h = s->head_h;
     CS.persist_req = 1;
   }
-  if (CS.take && (CS.head_none || CS.take_rev != CS.head_rev)) {
-    free(CS.take);
-    CS.take = NULL;
-    CS.take_n = 0;
+  if (s->take && (s->head_none || s->take_rev != s->head_rev)) {
+    free(s->take);
+    s->take = NULL;
+    s->take_n = 0;
   }
 }
 
-static void cs_step(int action) {
+/* The reply about every slot; one it leaves out has no head. */
+static void cs_apply_heads(const rj* json) {
+  const rj* a = rj_get(json, "slots");
+  for (int i = 0; i < CS.nslots; i++) {
+    const rj* e = NULL;
+    for (size_t k = 0; a && a->t == RJ_ARR && k < a->n; k++)
+      if (rj_int(&a->kids[k], "slot", -1) == i) e = &a->kids[k];
+    if (CS.s[i].local_known) cs_apply_head(&CS.s[i], e);
+  }
+}
+
+static void cs_step(cs_slot* s, int action) {
   rc_buf b;
   reply r;
-  const char* path = "/api/v1/device/save/head";
+  int heads = action == CS_HEAD && CS.nslots > 1;
+  const char* path = heads ? "/api/v1/device/save/heads" : "/api/v1/device/save/head";
   uint8_t* data = NULL;
   size_t n = 0;
-  uint64_t sent_h = CS.local_h;
-  int64_t want = CS.head_rev;
+  uint64_t sent_h = s->local_h;
+  int64_t want = s->head_rev;
   rc_buf_init(&b);
   rc_buf_puts(&b, "{\"device_token\":");
   rc_buf_json_str(&b, G.token);
-  rc_buf_printf(&b, ",\"base_rev\":%" PRId64, CS.base_rev);
+  if (CS.nslots > 1 && !heads) rc_buf_printf(&b, ",\"slot\":%d", (int)(s - CS.s));
+  rc_buf_printf(&b, ",\"base_rev\":%" PRId64, s->base_rev);
   if (action == CS_CLAIM) {
     path = "/api/v1/device/save/claim";
-    if (CS.local_n) rc_buf_printf(&b, ",\"hash\":\"%016" PRIx64 "\"", CS.local_h);
+    if (s->local_n) rc_buf_printf(&b, ",\"hash\":\"%016" PRIx64 "\"", s->local_h);
   } else if (action == CS_GET) {
     path = "/api/v1/device/save/get";
     rc_buf_printf(&b, ",\"rev\":%" PRId64, want);
   } else if (action == CS_PUT || action == CS_FORCE || action == CS_BACKUP) {
     path = "/api/v1/device/save/put";
-    n = CS.local_n;
-    rc_buf_printf(&b, ",\"saved_at\":%" PRId64 ",\"as\":\"%s\"%s,\"data\":\"", CS.local_at, action == CS_BACKUP ? "backup" : "head",
+    n = s->local_n;
+    rc_buf_printf(&b, ",\"saved_at\":%" PRId64 ",\"as\":\"%s\"%s,\"data\":\"", s->local_at, action == CS_BACKUP ? "backup" : "head",
                   action == CS_FORCE ? ",\"force\":true" : "");
     data = (uint8_t*)malloc(rc_b64_encoded_len(n) + 1);
     if (data) {
-      size_t m = rc_b64_encode(CS.local, n, (char*)data);
+      size_t m = rc_b64_encode(s->local, n, (char*)data);
       rc_buf_append(&b, data, m);
     }
     rc_buf_puts(&b, "\"");
@@ -2524,43 +2587,48 @@ static void cs_step(int action) {
   } else if (r.ok || r.status == 409) {
     CS.fail = 0;
     CS.unavailable = 0;
-    if (action != CS_GET) cs_apply_head(r.json);
+    if (heads) cs_apply_heads(r.json);
+    else if (action != CS_GET) cs_apply_head(s, r.json);
     if (action == CS_HEAD) CS.next_check = now + RC_SAVE_CHECK_MS;
     if (action == CS_CLAIM) {
-      CS.claim_req = 0;
+      s->claim_req = 0;
       if (!rj_bool(r.json, "granted", 0)) {
-        CS.intent = 0; /* the game runs an older save than the head */
+        s->intent = 0; /* the game runs an older save than the head */
         logmsg(RCOMP_LOG_INFO, "cloud save: a newer save is on the server");
       }
     }
-    if ((action == CS_PUT || action == CS_FORCE) && r.ok && sent_h == CS.local_h) {
-      CS.base_rev = rj_int(r.json, "rev", CS.base_rev);
-      CS.base_h = sent_h;
+    if ((action == CS_PUT || action == CS_FORCE) && r.ok && sent_h == s->local_h) {
+      s->base_rev = rj_int(r.json, "rev", s->base_rev);
+      s->base_h = sent_h;
       CS.persist_req = 1;
-      logmsg(RCOMP_LOG_INFO, "cloud save: uploaded revision %" PRId64, CS.base_rev);
+      logmsg(RCOMP_LOG_INFO, "cloud save: uploaded revision %" PRId64, s->base_rev);
     }
     if (action == CS_BACKUP && r.ok) {
-      CS.backed_h = sent_h;
+      s->backed_h = sent_h;
       logmsg(RCOMP_LOG_INFO, "cloud save: kept this save as backup revision %" PRId64, rj_int(r.json, "rev", 0));
     }
     if (action == CS_GET && r.ok) {
-      const char* s = rj_str(r.json, "data", "");
-      size_t sl = strlen(s);
+      const char* enc = rj_str(r.json, "data", "");
+      size_t sl = strlen(enc);
       uint8_t* bytes = (uint8_t*)malloc(sl / 4 * 3 + 3);
-      size_t bn = bytes ? rc_b64_decode(s, sl, bytes) : 0;
+      size_t bn = bytes ? rc_b64_decode(enc, sl, bytes) : 0;
       if (bytes && bn && blob_hash(bytes, bn) == hex64(rj_str(r.json, "hash", ""))) {
-        free(CS.take);
-        CS.take = bytes;
-        CS.take_n = bn;
-        CS.take_rev = rj_int(r.json, "rev", want);
-        CS.take_h = blob_hash(bytes, bn);
-        logmsg(RCOMP_LOG_INFO, "cloud save: revision %" PRId64 " from %s is ready", CS.take_rev, rj_str(r.json, "device_name", "?"));
+        free(s->take);
+        s->take = bytes;
+        s->take_n = bn;
+        s->take_rev = rj_int(r.json, "rev", want);
+        s->take_h = blob_hash(bytes, bn);
+        logmsg(RCOMP_LOG_INFO, "cloud save: revision %" PRId64 " from %s is ready", s->take_rev, rj_str(r.json, "device_name", "?"));
       } else {
         free(bytes);
-        CS.next_at = now + 60000;
+        s->hold_until = now + 60000;
         logmsg(RCOMP_LOG_WARN, "cloud save: revision %" PRId64 " did not decode", want);
       }
     }
+  } else if (CS.nslots > 1 && !heads && (r.status == 400 || r.status == 404 || r.status == 413)) {
+    /* Refused for what it is: the other slots go on. */
+    s->hold_until = now + 600000;
+    logmsg(RCOMP_LOG_WARN, "cloud save: slot %d refused (HTTP %d)", (int)(s - CS.s), r.status);
   } else {
     CS.fail++;
     CS.next_at = now + backoff_ms_for(CS.fail);
@@ -2569,25 +2637,32 @@ static void cs_step(int action) {
   reply_free(&r);
 }
 
-/* The upload the final flush should make, or CS_NONE. Lock held. */
-static int cs_pending(void) {
-  int a;
-  if (!CS.on || CS.locked || !G.token[0] || !CS.resolved || !CS.local_n) return CS_NONE;
-  a = cs_transfer();
-  return a == CS_PUT || a == CS_FORCE || a == CS_BACKUP ? a : CS_NONE;
+/* An upload the final flush should make and its save, or CS_NONE. Lock held. */
+static int cs_pending(cs_slot** out) {
+  if (!CS.on || CS.locked || !G.token[0]) return CS_NONE;
+  for (int i = 0; i < CS.nslots; i++) {
+    cs_slot* s = &CS.s[i];
+    int a;
+    if (!s->resolved || !s->local_n || s->hold_until > rc_mono_ms()) continue;
+    a = cs_transfer(s);
+    *out = s;
+    if (a == CS_PUT || a == CS_FORCE || a == CS_BACKUP) return a;
+  }
+  return CS_NONE;
 }
 
 /* One request when one is due: 1 when it did something. Lock held. */
 static int cs_work(int64_t now) {
+  cs_slot* s = NULL;
   int a;
   if (CS.persist_req && CS.on) {
     cs_persist();
     return 1;
   }
-  if (!CS.on || CS.locked || !CS.local_known || !G.token[0] || now < CS.next_at) return 0;
-  a = cs_next(now);
+  if (!CS.on || CS.locked || !G.token[0] || now < CS.next_at) return 0;
+  a = cs_next(now, &s);
   if (a == CS_NONE) return 0;
-  cs_step(a);
+  cs_step(s, a);
   return 1;
 }
 
@@ -2673,13 +2748,19 @@ static void worker_main(void* arg) {
     while ((idx = find_raw()) >= 0) do_encode(idx);
     while ((idx = find_araw()) >= 0) do_aencode(idx);
     /* A save written as the game closes goes up first, with a budget of its own. */
-    int up = cs_pending();
-    if (up != CS_NONE) {
-      int builtin = G.tp.post_json == rc_builtin_post;
-      if (builtin) rc_builtin_set_timeout_ms(RC_SAVE_FLUSH_MS - 200);
-      cs_step(up);
-      if (builtin) rc_builtin_set_timeout_ms(15000);
+    cs_slot* sl = NULL;
+    int up = cs_pending(&sl);
+    int64_t until = rc_mono_ms() + RC_SAVE_FLUSH_MS - 200;
+    int builtin = G.tp.post_json == rc_builtin_post;
+    while (up != CS_NONE) {
+      int64_t left = until - rc_mono_ms();
+      if (left < 200) break;
+      if (builtin) rc_builtin_set_timeout_ms((int)left);
+      cs_step(sl, up);
+      sl->hold_until = INT64_MAX; /* one try each */
+      up = cs_pending(&sl);
     }
+    if (builtin) rc_builtin_set_timeout_ms(15000);
     if (CS.persist_req) cs_persist();
     if (G.token[0] && (G.need_full || G.dirty)) do_sync(1);
     if (G.persist_req) do_persist();
@@ -2831,7 +2912,8 @@ void rcomp_shutdown(void) {
   }
   G.stopping = 1;
   rc_cond_broadcast(&CV);
-  int64_t deadline = rc_mono_ms() + RC_FINAL_FLUSH_MS + (cs_pending() != CS_NONE ? RC_SAVE_FLUSH_MS : 0);
+  cs_slot* pending = NULL;
+  int64_t deadline = rc_mono_ms() + RC_FINAL_FLUSH_MS + (cs_pending(&pending) != CS_NONE ? RC_SAVE_FLUSH_MS : 0);
   while (!G.worker_done && rc_mono_ms() < deadline) rc_cond_wait_ms(&CV, &MU, 50);
   th = G.th;
   if (!G.worker_done) {
@@ -3933,12 +4015,35 @@ int rcomp_get_ignored(int* milestones, int* stats, int* achievements) {
 
 /* ---- cloud save API ---- */
 
-int rcomp_save_set_local(const void* data, size_t len, int64_t saved_at) {
+int rcomp_save_set_slots(int n) {
+  int rc = RCOMP_OK;
+  if (n < 1 || n > RCOMP_SAVE_SLOTS_MAX) return RCOMP_ERR_ARG;
+  ENTER(RCOMP_ERR_STATE)
+  if (CS.on && n != CS.nslots) rc = RCOMP_ERR_STATE;
+  else CS.nslots = n;
+  rc_unlock(&MU);
+  return rc;
+}
+
+int rcomp_save_set_local(const void* data, size_t len, int64_t saved_at) { return rcomp_save_slot_set_local(0, data, len, saved_at); }
+int rcomp_save_take(void* buf, size_t cap, size_t* len) { return rcomp_save_slot_take(0, buf, cap, len); }
+int rcomp_save_get_status(rcomp_save_status* out) { return rcomp_save_slot_get_status(0, out); }
+
+#define SLOT_OR(slot, ret)              \
+  cs_slot* s;                           \
+  if ((slot) < 0 || (slot) >= CS.nslots) { \
+    rc_unlock(&MU);                     \
+    return (ret);                       \
+  }                                     \
+  s = &CS.s[slot];
+
+int rcomp_save_slot_set_local(int slot, const void* data, size_t len, int64_t saved_at) {
   uint8_t* copy = NULL;
   if ((len && !data) || len > RC_SAVE_MAX) return len > RC_SAVE_MAX ? RCOMP_ERR_LIMIT : RCOMP_ERR_ARG;
   if (len && !(copy = (uint8_t*)malloc(len))) return RCOMP_ERR_NOMEM;
   if (len) memcpy(copy, data, len);
   ENTER((free(copy), RCOMP_ERR_STATE))
+  SLOT_OR(slot, (free(copy), RCOMP_ERR_ARG))
   if (!CS.on && G.persist) {
     char lock[420];
     CS.on = 1;
@@ -3949,20 +4054,21 @@ int rcomp_save_set_local(const void* data, size_t len, int64_t saved_at) {
     if (CS.locked) logmsg(RCOMP_LOG_WARN, "cloud save: off, another process uses %s", G.data_dir);
     else cs_load();
   }
-  free(CS.local);
-  CS.local = copy;
-  CS.local_n = len;
-  CS.local_h = len ? blob_hash(copy, len) : 0;
-  CS.local_at = saved_at > 0 ? saved_at : rc_unix_time();
-  CS.local_known = 1;
+  free(s->local);
+  s->local = copy;
+  s->local_n = len;
+  s->local_h = len ? blob_hash(copy, len) : 0;
+  s->local_at = saved_at > 0 ? saved_at : rc_unix_time();
+  s->local_known = 1;
+  s->hold_until = 0;
   /* What the device writes while it plays the save is its own. */
-  if (len && CS.intent && !CS.elsewhere && CS.owned_h != CS.local_h) {
-    CS.owned_h = CS.local_h;
+  if (len && s->intent && !s->elsewhere && s->owned_h != s->local_h) {
+    s->owned_h = s->local_h;
     CS.persist_req = 1;
   }
-  if (len && !CS.head_none && CS.resolved && CS.local_h == CS.head_h && CS.base_rev != CS.head_rev) {
-    CS.base_rev = CS.head_rev;
-    CS.base_h = CS.head_h;
+  if (len && !s->head_none && s->resolved && s->local_h == s->head_h && s->base_rev != s->head_rev) {
+    s->base_rev = s->head_rev;
+    s->base_h = s->head_h;
     CS.persist_req = 1;
   }
   CS.next_at = 0;
@@ -3973,33 +4079,35 @@ int rcomp_save_set_local(const void* data, size_t len, int64_t saved_at) {
 
 int rcomp_save_claim(void) {
   ENTER(RCOMP_ERR_STATE)
-  if (!CS.on) {
+  cs_slot* s = &CS.s[0];
+  if (!CS.on || CS.nslots > 1) {
     rc_unlock(&MU);
     return RCOMP_ERR_STATE;
   }
-  CS.intent = 1;
-  CS.claim_req = 1;
-  CS.elsewhere = 0;
+  s->intent = 1;
+  s->claim_req = 1;
+  s->elsewhere = 0;
   CS.next_at = 0;
   rc_cond_broadcast(&CV);
   rc_unlock(&MU);
   return RCOMP_OK;
 }
 
-int rcomp_save_take(void* buf, size_t cap, size_t* len) {
+int rcomp_save_slot_take(int slot, void* buf, size_t cap, size_t* len) {
   int rc = 0;
   ENTER(RCOMP_ERR_STATE)
-  if (CS.take && CS.take_rev == CS.head_rev && CS.take_h != CS.local_h) {
-    if (len) *len = CS.take_n;
-    if (!buf || cap < CS.take_n) {
+  SLOT_OR(slot, RCOMP_ERR_ARG)
+  if (s->take && s->take_rev == s->head_rev && s->take_h != s->local_h) {
+    if (len) *len = s->take_n;
+    if (!buf || cap < s->take_n) {
       rc = RCOMP_ERR_LIMIT;
     } else {
-      memcpy(buf, CS.take, CS.take_n);
-      CS.taken_rev = CS.take_rev;
-      free(CS.take);
-      CS.take = NULL;
-      CS.take_n = 0;
-      CS.elsewhere = 0;
+      memcpy(buf, s->take, s->take_n);
+      s->taken_rev = s->take_rev;
+      free(s->take);
+      s->take = NULL;
+      s->take_n = 0;
+      s->elsewhere = 0;
       rc = 1;
     }
   }
@@ -4007,29 +4115,30 @@ int rcomp_save_take(void* buf, size_t cap, size_t* len) {
   return rc;
 }
 
-int rcomp_save_get_status(rcomp_save_status* out) {
+int rcomp_save_slot_get_status(int slot, rcomp_save_status* out) {
   if (!out) return RCOMP_ERR_ARG;
   memset(out, 0, sizeof(*out));
   ENTER(RCOMP_ERR_STATE)
-  out->rev = CS.base_rev;
+  SLOT_OR(slot, RCOMP_ERR_ARG)
+  out->rev = s->base_rev;
   if (!CS.on || !G.token[0]) out->state = RCOMP_SAVE_OFF;
   else if (CS.locked) out->state = RCOMP_SAVE_LOCKED;
   else if (CS.unavailable) out->state = RCOMP_SAVE_UNAVAILABLE;
-  else if (!CS.resolved || !CS.local_known) out->state = RCOMP_SAVE_CHECKING;
-  else if (CS.take && CS.take_rev == CS.head_rev && CS.take_h != CS.local_h) {
+  else if (!s->resolved || !s->local_known) out->state = RCOMP_SAVE_CHECKING;
+  else if (s->take && s->take_rev == s->head_rev && s->take_h != s->local_h) {
     out->state = RCOMP_SAVE_NEWER;
-    out->rev = CS.head_rev;
-    out->saved_at = CS.head_at;
-    cpy(out->device_name, sizeof(out->device_name), CS.head_name);
-  } else if (CS.elsewhere) {
+    out->rev = s->head_rev;
+    out->saved_at = s->head_at;
+    cpy(out->device_name, sizeof(out->device_name), s->head_name);
+  } else if (s->elsewhere) {
     out->state = RCOMP_SAVE_ELSEWHERE;
-    cpy(out->device_name, sizeof(out->device_name), CS.other);
-  } else if (CS.local_n && (CS.head_none || CS.local_h != CS.head_h)) {
+    cpy(out->device_name, sizeof(out->device_name), s->other);
+  } else if (s->local_n && (s->head_none || s->local_h != s->head_h)) {
     out->state = RCOMP_SAVE_UPLOADING;
   } else {
     out->state = RCOMP_SAVE_SYNCED;
-    out->saved_at = CS.head_at;
-    cpy(out->device_name, sizeof(out->device_name), CS.head_name);
+    out->saved_at = s->head_at;
+    cpy(out->device_name, sizeof(out->device_name), s->head_name);
   }
   rc_unlock(&MU);
   return RCOMP_OK;

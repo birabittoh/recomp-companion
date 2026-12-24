@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SAVE_KEEP, saveHash } from "../src/cloudsave.js";
+import { SAVE_KEEP, SLOT_KEEP, saveHash } from "../src/cloudsave.js";
 import { mk } from "./helpers.js";
 
 test("saveHash is the client's blob_hash (core.c), on a whole save too", () => {
@@ -110,6 +110,51 @@ test("cloud saves: head, holder, conflicts, backups, restore", async () => {
     const left = (await t.call("GET", "/api/v1/saves", { cookie: ck })).json.games[0].saves as { rev: number }[];
     assert.equal(left.length, SAVE_KEEP + 1);
     assert.ok(left.some((s) => s.rev === 5));
+  } finally {
+    await t.close();
+  }
+});
+
+test("cloud saves: a game with several slots keeps a head and revisions per slot, held by no device", async () => {
+  const t = mk({ RCOMP_BUILD_APP: "0123456789abcdef0123+", RCOMP_BUILD_MODULE: "nonsense" });
+  try {
+    t.ctx.packs.get("auth")!.cloud_save = { slots: 3, ext: "zip" };
+    const ck = await t.login();
+    const pc = (await t.pair(ck, "auth")).token;
+    const phone = (await t.pair(ck, "auth")).token;
+    const call = (tok: string, op: string, body: object = {}) => t.call("POST", `/api/v1/device/save/${op}`, { body: { device_token: tok, ...body } });
+    const data = (x: number) => Buffer.from([x]).toString("base64");
+
+    for (const slot of [3, -1, 1.5, "1"]) assert.equal((await call(pc, "head", { slot })).json.error, "bad_slot");
+    assert.deepEqual((await call(pc, "heads")).json.slots, []);
+    assert.equal((await call(pc, "put", { slot: 0, base_rev: 0, data: data(1) })).json.rev, 1);
+    assert.equal((await call(pc, "put", { slot: 2, base_rev: 0, data: data(2) })).json.rev, 2);
+    assert.deepEqual((await call(phone, "heads")).json.slots.map((s: { slot: number; holder: unknown; head: { rev: number } }) => [s.slot, s.head.rev, s.holder]), [[0, 1, null], [2, 2, null]]);
+    assert.equal((await call(phone, "head", { slot: 1 })).json.head, null);
+    // A slot's revision is not another slot's.
+    assert.equal((await call(phone, "get", { slot: 0, rev: 2 })).status, 404);
+    assert.equal((await call(phone, "get", { slot: 2, rev: 2 })).json.data, data(2));
+
+    // Any device moves a slot on from its head, and only from it; the other slots stay.
+    assert.equal((await call(phone, "put", { slot: 2, base_rev: 2, data: data(3) })).json.rev, 3);
+    assert.equal((await call(pc, "put", { slot: 2, base_rev: 2, data: data(4) })).status, 409);
+    assert.equal((await call(pc, "put", { slot: 2, base_rev: 2, data: data(4), force: true })).json.rev, 4);
+    assert.equal((await call(pc, "head", { slot: 0 })).json.head.rev, 1);
+
+    // The app: one entry per slot in use, restored in its own slot, files named by slot.
+    const list = async () => (await t.call("GET", "/api/v1/saves", { cookie: ck })).json.games as { slot: number; slots: number; head: number; saves: { rev: number }[] }[];
+    assert.deepEqual((await list()).map((g) => [g.slot, g.slots, g.head, g.saves.length]), [[0, 3, 1, 1], [2, 3, 4, 3]]);
+    const dl = await t.call("GET", "/api/v1/saves/auth/3", { cookie: ck });
+    assert.match(dl.res.headers.get("content-disposition")!, /"auth-slot03-\d{8}-\d{6}\.zip"/);
+    const origin = new URL(t.ctx.cfg.publicUrl).origin;
+    assert.equal((await t.call("POST", "/api/v1/saves/auth/2/restore", { cookie: ck, headers: { origin } })).json.rev, 5);
+    assert.deepEqual((await list()).map((g) => g.head), [1, 5]);
+
+    // One slot's backups never push out another's.
+    for (let i = 0; i < SLOT_KEEP + 5; i++) await call(pc, "put", { slot: 2, as: "backup", data: data(100 + i) });
+    assert.deepEqual((await list()).map((g) => g.saves.length), [1, SLOT_KEEP + 1]);
+
+    assert.deepEqual((await t.call("GET", "/api/v1/config")).json.build, { app: "0123456789ab+", module: "" });
   } finally {
     await t.close();
   }

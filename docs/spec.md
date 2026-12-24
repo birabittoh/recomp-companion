@@ -272,7 +272,7 @@ per device (429). The key does not have to be in the synced album yet.
   before pairing. `pack.variants` is `[{ id, label }]`, every variant id the
   pack names (default first), labelled from `variant_labels` (4.1).
 * `GET  /packs/<game_id>/...` static pack files; `GET /api/v1/config` →
-  `{ discord_enabled, dev_login, public_url }`.
+  `{ discord_enabled, dev_login, public_url, build: { app, module } }` (commits, empty when unknown).
 
 ### 3.6a Creations and showcase
 
@@ -901,7 +901,8 @@ without `timeline_only` shows.
 
 ### 4.6 Cloud saves
 
-A pack with `"cloud_save": true` (or `{"max_bytes": n}`, default 1 MiB, at most 4 MiB) lets its
+A pack with `"cloud_save": true` (or `{"max_bytes": n, "slots": n, "ext": "zip"}`: at most 4 MiB a save,
+default 1 MiB; 1 to 16 slots, default 1; the extension of downloaded files, default `sav`) lets its
 devices keep the game's save file on the server, so another device starts from it. The server
 keeps per user and game a **head** (the save devices load), the revisions before it (the newest
 30, never dropping the head) and a **holder**: the device that plays the save now, while it is
@@ -912,6 +913,7 @@ Device routes (`device_token` in the body; 404 `no_cloud_save` when the pack has
 | Route | Body | Reply |
 |---|---|---|
 | `POST /api/v1/device/save/head` | | `head`, `holder` |
+| `POST /api/v1/device/save/heads` | | `slots`: `[{slot, head, holder}]`, those with a head |
 | `POST /api/v1/device/save/get` | `rev` | `rev`, `hash`, `saved_at`, `device_name`, `data` (base64) |
 | `POST /api/v1/device/save/claim` | `base_rev`, `hash`? | `granted`, `head`, `holder` |
 | `POST /api/v1/device/save/put` | `base_rev`, `saved_at`, `data`, `as` (`head`, `backup`), `force`? | `rev`, `head`, `holder`; 409 `conflict` with `head`, `holder` |
@@ -925,6 +927,11 @@ held_at}` or null. `hash` is FNV-1a 64 of the bytes xor their length, 16 hex cha
   `base_rev` is the head; else 409. `force` skips both: the client sends it only for a save of the
   device's own written after the head was. The same bytes as the head are no new revision.
 * `put` as `backup` keeps the save apart; bytes the server keeps already are not stored twice.
+
+A game with several `slots` has a head and its own revisions (the newest 10) per slot, 0 the first. The
+device routes then take `slot` (default 0; 400 `bad_slot`), revisions are numbered across the slots, and
+there is no holder: the player picks the slot each save goes to, so any device may move a slot on from
+its head. `GET /api/v1/saves` has an entry per slot in use, with `slot` and `slots`.
 
 The app: `GET /api/v1/saves` (per game: `head`, `holder`, `saves` newest first, each `{rev, hash,
 size, saved_at, created_at, device_name, kind, parent}`, kind `save`, `forced`, `backup` or
@@ -1156,6 +1163,19 @@ int rcomp_clear_relay(const char* name);
 As for blobs, whose limits they share; one name cannot be both (`RCOMP_ERR_ARG`).
 `rcomp_clear_relay` tells the app there is none, so a game that may have one calls one
 of the two.
+
+`RCOMP_ABI_MINOR = 13` adds cloud save slots (§4.6):
+
+```c
+int rcomp_save_set_slots(int n);  /* 1 to RCOMP_SAVE_SLOTS_MAX (16), before the first report */
+int rcomp_save_slot_set_local(int slot, const void* data, size_t len, int64_t saved_at);
+int rcomp_save_slot_take(int slot, void* buf, size_t cap, size_t* len);
+int rcomp_save_slot_get_status(int slot, rcomp_save_status* out);
+```
+Each slot goes through the table below by itself, with every file counting as the device's own
+and no holder: of two saves made in a slot the one written last wins, and the other stays as an
+older revision or a backup. `rcomp_save_claim` is `RCOMP_ERR_STATE`. A slot emptied on the device
+is not filled again until its head moves. One `heads` request asks about them all.
 
 `RCOMP_ABI_MINOR = 11` adds the cloud save (§4.6):
 

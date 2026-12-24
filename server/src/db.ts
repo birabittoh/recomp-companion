@@ -157,6 +157,7 @@ CREATE TABLE IF NOT EXISTS saves (
   device_name TEXT NOT NULL DEFAULT '',
   kind TEXT NOT NULL,
   parent INTEGER NOT NULL DEFAULT 0,
+  slot INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, game_id, rev)
 );
 CREATE TABLE IF NOT EXISTS save_heads (
@@ -167,6 +168,13 @@ CREATE TABLE IF NOT EXISTS save_heads (
   holder_name TEXT NOT NULL DEFAULT '',
   held_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, game_id)
+);
+CREATE TABLE IF NOT EXISTS save_slots (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game_id TEXT NOT NULL,
+  slot INTEGER NOT NULL,
+  rev INTEGER NOT NULL,
+  PRIMARY KEY (user_id, game_id, slot)
 );
 CREATE TABLE IF NOT EXISTS seen (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -220,6 +228,7 @@ const ADDED: [string, string, string][] = [
   ["screenshots", "ui_bytes", "INTEGER NOT NULL DEFAULT 0"],
   ["devices", "tz_offset_min", "INTEGER NOT NULL DEFAULT 0"],
   ["users", "settings", "TEXT NOT NULL DEFAULT '{}'"],
+  ["saves", "slot", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 /** The tables in creation order (parents before children). */

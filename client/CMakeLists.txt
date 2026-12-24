@@ -88,7 +88,7 @@ endif()
 
 if(RCOMP_BUILD_TESTS)
   enable_testing()
-  foreach(t unit integration cloudsave)
+  foreach(t unit integration cloudsave cloudslots)
     add_executable(rcomp_test_${t} tests/test_${t}.c)
     target_link_libraries(rcomp_test_${t} PRIVATE rcomp)
     target_include_directories(rcomp_test_${t} PRIVATE src)

@@ -107,8 +107,9 @@ export interface Pack {
   goals_recent?: boolean;
   /** True: goals the server finds done (read from blobs) ask the playing device for a screenshot. */
   event_shots?: boolean;
-  /** Cloud saves (spec 4.6): devices keep the save file on the server. `max_bytes` defaults to 1 MiB. */
-  cloud_save?: boolean | { max_bytes?: number };
+  /** Cloud saves (spec 4.6): devices keep the save file on the server. `max_bytes` defaults to 1 MiB,
+   *  `slots` (separate saves of the game) to 1, `ext` (of the files the app downloads) to sav. */
+  cloud_save?: boolean | { max_bytes?: number; slots?: number; ext?: string };
   /** Showcase (creations): kinds made in the browser, whether screenshots can be shared, and the tags. */
   showcase?: { kinds: string[]; photos?: boolean; tags: string[] };
   /** First 16 hex chars of the SHA-256 of the pack.json bytes; set by the registry. */
@@ -309,6 +310,9 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
     const cs = raw.cloud_save as Record<string, unknown> | null;
     const mb = cs && typeof cs === "object" && !Array.isArray(cs) ? cs.max_bytes : null;
     if (mb !== undefined && (typeof mb !== "number" || !Number.isInteger(mb) || mb < 1 || mb > 4 * 1024 * 1024)) errors.push("cloud_save must be a boolean or {max_bytes} up to 4 MiB");
+    const slots = cs?.slots;
+    if (slots !== undefined && (typeof slots !== "number" || !Number.isInteger(slots) || slots < 1 || slots > 16)) errors.push("cloud_save.slots must be 1 to 16");
+    if (cs?.ext !== undefined && (typeof cs.ext !== "string" || !/^[a-z0-9]{1,8}$/.test(cs.ext))) errors.push("bad cloud_save.ext");
   }
   if (raw.play_time_stat !== undefined && (typeof raw.play_time_stat !== "string" || !ID_RE.test(raw.play_time_stat))) errors.push("bad play_time_stat");
   validateShowcase(raw.showcase, errors);
