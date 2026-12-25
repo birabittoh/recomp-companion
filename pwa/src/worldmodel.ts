@@ -202,7 +202,8 @@ precision highp sampler2DArray;
 uniform sampler2DArray tiles;
 uniform sampler2D over;
 uniform vec3 eye;
-uniform bool globe, cut;
+uniform bool globe;
+uniform float cut;      // the least opacity that is drawn, as opaque; 0: all is blended
 uniform bool lone;      // nothing goes on past the rectangle's sides
 in vec3 tile;
 in vec3 shade;
@@ -213,10 +214,12 @@ in vec3 up;
 out vec4 color;
 void main() {
   vec4 t = texture(tiles, tile);
-  if (cut ? t.a < 0.5 : t.a < 0.01) discard;
+  bool whole = cut > 0.0;
+  if (whole ? t.a * alpha < cut : t.a < 0.01) discard;
   vec3 c = t.rgb / t.a * shade;
-  float a = cut ? 1.0 : t.a * alpha;
+  float a = whole ? 1.0 : t.a * alpha;
   vec2 past = max(abs(around - 0.5) - 0.5, 0.0);
+  if (cut > 0.9 && past != vec2(0.0)) discard;     // drawn once more: it would fade out less than the rest
   vec4 o = lone && past != vec2(0.0) ? vec4(0.0) : texture(over, around);
   c = c * (1.0 - o.a) + o.rgb;
   if (globe) {
@@ -329,23 +332,26 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
         gl.uniform1i(u("tiles"), 1);
         gl.uniform1i(u("over"), 0);
       }
-      // What is opaque, then what shows it through: the sea's surface, and the soft edges of the ground.
-      for (const seen of [false, true]) {
+      // What is opaque, then what shows it through: the sea's surface, and the soft edges of the ground. A cloth with
+      // soft edges is a solid thing all the same: its opaque texels come in between, and hide what is behind them.
+      for (const cut of [0.5, 0.98, 0]) {
+        const [seen, soft] = [cut === 0, cut !== 0.5];
         gl.depthMask(!seen);
         gl.useProgram(water.p);
-        gl.uniform1i(water.u("cut"), seen ? 0 : 1);
-        for (const s of model.sea) {
+        gl.uniform1f(water.u("cut"), cut);
+        for (const s of cut === 0.98 ? [] : model.sea) {
           if ((s.alpha ?? 1) < 1 !== seen) continue;
           gl.uniform4f(water.u("water"), s.tile, s.y, s.size, s.alpha ?? 1);
           gl.drawArrays(gl.TRIANGLES, 0, SEA_GRID[0] * SEA_GRID[1] * 6);
         }
         gl.useProgram(land.p);
-        gl.uniform1i(land.u("cut"), seen ? 0 : 1);
+        gl.uniform1f(land.u("cut"), cut);
         gl.bindVertexArray(ground);
         if (model.front) gl.enable(gl.CULL_FACE);
-        if (seen) gl.enable(gl.POLYGON_OFFSET_FILL);
-        gl.polygonOffset(-1, -1);
-        const [from, to] = seen ? [fine.solid, fine.index.length] : [0, fine.solid];
+        // What lies flat on the ground is over it, and what is blended over both.
+        if (soft) gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(seen ? -2 : -1, seen ? -2 : -1);
+        const [from, to] = soft ? [fine.solid, fine.index.length] : [0, fine.solid];
         gl.drawElements(gl.TRIANGLES, to - from, gl.UNSIGNED_INT, from * 4);
         gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.disable(gl.CULL_FACE);
