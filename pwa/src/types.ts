@@ -68,6 +68,8 @@ export interface Marker {
   variants?: string[];
   /** On the map only while the pack's timeline value is in one of these [from, to] ranges (to included). */
   during?: [number, number][];
+  /** When it is there, as text ("Only at night"): in its card, spoilers or not. */
+  when?: string;
   /** Shown only while the viewer scrubs the timeline: another place it stands for part of the game. */
   timeline_only?: boolean;
   /** On the map only while each of these gives at least 1: something the save moves around (a ship). */

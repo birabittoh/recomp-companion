@@ -43,6 +43,8 @@ interface Pt {
   focusId?: string;
   kind?: string;
   detail?: string;
+  /** When it is there; no spoiler. */
+  when?: string;
   dest?: string;
   /** Game flag of a chest or hidden item; opened is its state, undefined when unknown. */
   flag?: number;
@@ -280,6 +282,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
     .filter(([m]) => (!m.map_id || m.map_id === map.id) && onTimeline(m, at) && isShown(m, blobs, at))
     .map(([m, i]) => ({
       key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: pt(m.title) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
+      ...(m.when ? { when: pt(m.when) } : {}),
       ...(typeof m.flag === "number" ? { flag: m.flag } : {}),
       opened: markerDone(m, flag, blobs, at),
       ...(typeof m.height === "number" ? { height: m.height } : {}),
@@ -699,6 +702,7 @@ function MapCanvas(props: {
             {cur.unit && <UnitSign gameId={props.gameId} unit={cur.unit} />}
           </b>
           {sel.kind && <div class="muted small">{kindInfo(sel.kind).one}</div>}
+          {cur.when && <div class="small">{cur.when}</div>}
           {cur.detail && <div class="detail">{cur.detail}</div>}
           {!!cur.links?.length && (
             <div class="map-links">

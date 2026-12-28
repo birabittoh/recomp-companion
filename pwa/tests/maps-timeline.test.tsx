@@ -35,6 +35,14 @@ afterEach(() => {
 });
 
 describe("map timeline", () => {
+  it("says when a marker is there, spoilers or not", async () => {
+    const ghost: Marker = { x: 50, y: 50, kind: "npc", title: "Ghost", detail: "Gives a ring", when: "Only at night" };
+    render(<MapsTab data={data(3, [ghost])} gameId="g" params={new URLSearchParams("map=town")} spoilers={false} online />);
+    fireEvent.click(screen.getByRole("button", { name: "Ghost" }));
+    expect(await screen.findByText("Only at night")).toBeTruthy();
+    expect(screen.queryByText("Gives a ring")).toBeNull();
+  });
+
   it("shows every marker but the timeline's own while it is in", () => {
     show(3);
     expect(shown()).toEqual(["Early", "Late", "Always"]);

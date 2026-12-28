@@ -253,6 +253,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
       if (!isObj(k) || typeof k.x !== "number" || typeof k.y !== "number") return void errors.push(`${at}.markers[${j}]: x and y required`);
       if (k.kind !== undefined && typeof k.kind !== "string") errors.push(`${at}.markers[${j}]: bad kind`);
       if (k.detail !== undefined && typeof k.detail !== "string") errors.push(`${at}.markers[${j}]: bad detail`);
+      if (k.when !== undefined && (typeof k.when !== "string" || k.when.length > 200)) errors.push(`${at}.markers[${j}]: bad when`);
       if (k.dest !== undefined && typeof k.dest !== "string") errors.push(`${at}.markers[${j}]: bad dest`);
       if (k.flag !== undefined && typeof k.flag !== "number") errors.push(`${at}.markers[${j}]: bad flag`);
       if (k.height !== undefined && !Number.isFinite(k.height)) errors.push(`${at}.markers[${j}]: bad height`);

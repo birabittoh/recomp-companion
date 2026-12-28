@@ -436,7 +436,7 @@ and the pin sits at `px = sx*x + ox`, `py = sz*y + oz`; without it location
 stays in pixels. A heading maps the same way: the pixel direction is
 `(sx*sin h, sz*cos h)` with a transform, `(sin h, cos h)` without. Marker fields beyond `x`, `y`, `id`, `title`: `kind`
 (`chest`, `npc`, `save`, `shop`, `interact`, `passage`, `enemy`; other values render
-as a generic marker), `detail` (text in the marker card), `dest` (passages:
+as a generic marker), `detail` (text in the marker card), `when` (text saying when it is there, such as "Only at night": in the card with spoilers off too), `dest` (passages:
 destination map id, the card offers a button to go there, which picks the
 passage leading back), `flag` (number: the game flag whose bit in `state.flags` says the chest or item is opened or collected), `flags` (numbers: done once every one is set, for an NPC with several rewards), `icon` (a pack relative image of what the marker holds, shown in its card and hidden with spoilers off), `focus` (the id of a page entry the marker stands for, §4.3: `?focus=` frames it, it reads done or not done, and it stays on the map while live actors replace the other NPC markers), `object_id` (number: enemy markers, the game's object id, equal to the live actor id). Marker `x`/`y` are always
 map pixels.
@@ -638,7 +638,7 @@ unknown). Not to be confused with `screenshot_variants`, which are capture modes
   (`count`, `seconds`, `currency`, `percent`, `distance`, `raw`) drive number
   formatting and are never replaced.
 * `text` is a lookup by exact English string for everything that has no id: map
-  marker `title` and `detail`, `location.label`, live actor labels, session
+  marker `title`, `detail` and `when`, `location.label`, live actor labels, session
   labels, breakdown label tables (`labels`), breakdown `groups` titles, every
   text of a page (§4.3), the pack's own `title` and untranslated category, tile, map
   and group titles.
