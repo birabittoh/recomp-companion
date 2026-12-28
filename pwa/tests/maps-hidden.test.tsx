@@ -48,3 +48,12 @@ it("starts hidden kinds switched off when an older choice does not say which kin
   show(data("landing"));
   expect([on("shop"), on("landing")]).toEqual([false, false]);
 });
+
+it("explains the progress colours only on a map with a marker without a kind", () => {
+  const d = data();
+  show(d);
+  expect(document.querySelector(".legend")).toBeNull();
+  d.pack!.maps![0].markers!.push({ x: 50, y: 50, title: "a dot" });
+  show(d);
+  expect(document.querySelector(".legend")?.textContent).toBe("DoneTo do");
+});

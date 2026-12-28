@@ -999,6 +999,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   }, [ov, flag]);
   const chipKinds = ovOpen ? ovKinds : kinds;
   const points = useMemo(() => all.filter((p) => !p.kind || !hidden.includes(p.kind)), [all, hidden]);
+  // Only markers without a kind are coloured by progress; the others have their kind's colour and a tick.
+  const plain = !ovOpen && points.some((p) => !p.kind);
   const shownActors = useMemo(() => actors.filter((a) => !hidden.includes(a.kind)), [actors, hidden]);
   const toggle = (k: string) => {
     const next = hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k];
@@ -1197,12 +1199,14 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         onAlt={switchAlt}
       />
       )}
-      <div class="legend">
-        {pin && <span><i class="you" />{t("You")}{pin.label ? `: ${pin.label}` : ""}</span>}
-        {unmapped?.label && <span><i class="you" />{t("You")}: {pt(unmapped.label)}</span>}
-        <span data-progress><i class="ok" />{t("Done")}</span>
-        <span data-progress><i />{t("To do")}</span>
-      </div>
+      {(pin || unmapped?.label || plain) && (
+        <div class="legend">
+          {pin && <span><i class="you" />{t("You")}{pin.label ? `: ${pin.label}` : ""}</span>}
+          {unmapped?.label && <span><i class="you" />{t("You")}: {pt(unmapped.label)}</span>}
+          {plain && <span data-progress><i class="ok" />{t("Done")}</span>}
+          {plain && <span data-progress><i />{t("To do")}</span>}
+        </div>
+      )}
       {extension.mapInfo && info && <extension.mapInfo key={info.id} data={data} gameId={gameId} map={info} spoilers={spoilers} focus={(info === world ? askedWorld : info.id === requested) ? params.get("focus") : null} shade={shade} />}
     </div>
   );
