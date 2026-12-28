@@ -5,7 +5,8 @@ import { Icon } from "../icons";
 import { t } from "../i18n";
 import { pt } from "../packstrings";
 import { linkHref } from "../pages";
-import { UnitSign, withUnit } from "../unitsign";
+import { formatNumber } from "../format";
+import { UnitSign, unitTitle, withUnit } from "../unitsign";
 import { track } from "../progress";
 import { showQuery } from "../router";
 import { KindGlyph, kindInfo, kindStyle, useMarkerKinds } from "../markerkinds";
@@ -26,7 +27,7 @@ import { loadOverview, overviewSources, pickOverview } from "../overview";
 import { AltSwitch } from "./altswitch";
 import { ViewButtons, WorldOverview } from "./mapoverview";
 import { Compass, DETAIL, TILT, TILT_RATE, paintAreas, putStands, sheetFor, useScene } from "./scene";
-import type { Stand } from "./scene";
+import type { Loaded, Stand } from "./scene";
 import { World3d } from "./world3d";
 import type { Spot } from "./world3d";
 import type { OverviewEntry } from "./mapoverview";
@@ -59,6 +60,7 @@ interface Pt {
   icon?: string;
   unit?: Marker["unit"];
   links?: Marker["links"];
+  glyph?: string;
 }
 
 /** A live actor in map pixels. */
@@ -80,6 +82,8 @@ interface Pin {
   label?: string;
 }
 
+/** Between two pictures of flowing water, 30 a second at most. */
+const FLOW_MS = 25;
 const KIND_IDS = ["chest", "npc", "save", "shop", "interact", "passage", "enemy"];
 const kindClass = (k: string) => (KIND_IDS.includes(k) ? k : "other");
 
@@ -281,7 +285,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
     .map((m, i) => [m, i] as const)
     .filter(([m]) => (!m.map_id || m.map_id === map.id) && onTimeline(m, at) && isShown(m, blobs, at))
     .map(([m, i]) => ({
-      key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: pt(m.title) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
+      key: `pack:${m.id ?? i}`, x: m.x, y: m.y, title: unitTitle(m.title, m.unit) ?? m.id ?? t("Marker"), kind: m.kind, detail: pt(m.detail), dest: m.dest,
       ...(m.when ? { when: pt(m.when) } : {}),
       ...(typeof m.flag === "number" ? { flag: m.flag } : {}),
       opened: markerDone(m, flag, blobs, at),
@@ -289,6 +293,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
       ...(m.beyond ? { beyond: m.beyond } : {}),
       ...(m.focus ? { focusId: m.focus, linked: true } : {}),
       ...(m.icon ? { icon: m.icon } : {}),
+      ...(m.glyph ? { glyph: m.glyph } : {}),
       ...(m.unit ? { unit: m.unit } : {}),
       ...(m.links?.length ? { links: m.links } : {}),
       ...(typeof m.object_id === "number" ? { objectId: m.object_id } : {}),
@@ -331,6 +336,7 @@ function MapCanvas(props: {
   onModel?: (on: boolean, view: View) => void;
   /** The model cannot be drawn here. */
   onFail: () => void;
+  loadScene?: () => Promise<Loaded | null>;
 }) {
   const { map, points, pin } = props;
   const content: Size = { w: map.width, h: map.height };
@@ -355,7 +361,7 @@ function MapCanvas(props: {
   // In 3D the view is the same, about the box's middle: what is there, and how large. `look` is what it has besides.
   const g = props.model?.box;
   const placed = useMemo((): SceneModel | undefined => props.model && map.transform && { ...props.model, at: [map.transform.sx, map.transform.ox, map.transform.oz], sea: [] }, []);
-  const scene = useScene(props.gameId, g ? "plane" : null, placed, props.onFail);
+  const scene = useScene(props.gameId, g ? "plane" : null, placed, props.onFail, props.loadScene);
   const first = props.model?.tilt ?? TILT;
   const look = useRef({ turn: 0, tilt: first });
   const [turned, setTurned] = useState<number | null>(null);
@@ -389,20 +395,34 @@ function MapCanvas(props: {
   const whole = (s: Size): View => (g ? centerOn(g[0] + g[2] / 2, g[1] + g[3] / 2, fitOf(s), s) : fitView(content, s));
   const drawing = useRef(0);
   const draw = useRef(() => {});
+  const flowing = useRef(0);
   draw.current = () => {
     drawing.current = 0;
+    clearTimeout(flowing.current);
     const s = sizeRef.current;
     if (!g || !s.w || !scene.gl.current) return;
     const c = camera(seenAt(viewRef.current, s), "plane", g, s);
-    scene.gl.current.draw(c, "plane", s, g);
+    const picture = scene.gl.current;
+    const paint = () => {
+      picture.draw(c, "plane", s, g);
+      // Water flows on, as smoothly as the game's; what stands on the map stays where it is.
+      if (picture.flows && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+        flowing.current = window.setTimeout(() => (drawing.current ||= requestAnimationFrame(() => { drawing.current = 0; paint(); })), FLOW_MS);
+    };
+    paint();
     putStands(stands.current, c, "plane", g, s, scene.height);
     const { turn, tilt } = look.current;
     setTurned(turn || tilt !== first ? turn : null);
   };
   const redraw = () => {
-    if (g) drawing.current ||= requestAnimationFrame(() => draw.current());
+    if (!g) return;
+    cancelAnimationFrame(drawing.current);
+    drawing.current = requestAnimationFrame(() => draw.current());
   };
-  useEffect(() => () => cancelAnimationFrame(drawing.current), []);
+  useEffect(() => () => {
+    clearTimeout(flowing.current);
+    cancelAnimationFrame(drawing.current);
+  }, []);
   const apply = (v: View) => {
     viewRef.current = v;
     if (g) return redraw();
@@ -622,7 +642,7 @@ function MapCanvas(props: {
               if (!gesture.current.moved) setSel(p);
             }}
           >
-            {p.kind && <KindGlyph kind={p.kind} gameId={props.gameId} />}
+            {p.glyph ? <b class="letter">{p.glyph}</b> : p.kind && <KindGlyph kind={p.kind} gameId={props.gameId} />}
             {p.opened && <i class="tick"><Icon name="check" /></i>}
           </button>
         ))}
@@ -710,9 +730,10 @@ function MapCanvas(props: {
                 const body = (
                   <>
                     {l.icon && <img class="item-icon" src={packUrl(props.gameId, l.icon)} alt="" width={24} height={24} loading="lazy" />}
-                    {pt(l.title)}
+                    {unitTitle(l.title, l.unit)}
+                    {l.amount !== undefined && ` ${formatNumber(l.amount)}`}
                     {l.unit && <UnitSign gameId={props.gameId} unit={l.unit} />}
-                    {l.note && ` ${l.note}`}
+                    {l.note && <small class="muted note">{l.note}</small>}
                   </>
                 );
                 return l.page
@@ -809,7 +830,25 @@ function MapPicker(props: { maps: GameMap[]; current: GameMap; hereId: string | 
   );
 }
 
-export function MapsTab({ data, gameId, params, spoilers, online }: { data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; online: boolean }) {
+/** Maps that an extension makes itself (the floors of a generated dungeon), shown as the pack's are: `data` is then the
+ * game's with these as its pack's maps, and with the location on them. */
+export interface OwnMaps {
+  /** The query parameter that says which map is open: `map` may mean something else on the extension's page. */
+  param: string;
+  /** Address of a map's picture; its `image` is not looked at. */
+  src: (map: GameMap) => string;
+  /** Makes a map's 3D model; undefined where `model` names its files. */
+  scene?: (map: GameMap) => (() => Promise<Loaded | null>) | undefined;
+  /** Told which map is open. */
+  onMap?: (id: string) => void;
+  /** The player is on none of these: Find me goes there. */
+  onFindElsewhere?: (() => void) | null;
+  /** Where a marker's `dest` that is none of these maps leads: its name, and how to go there. */
+  leads?: (dest: string) => { title: string; go: () => void } | null;
+}
+
+export function MapsTab({ data, gameId, params, spoilers, online, own }: { data: GameData; gameId: string; params: URLSearchParams; spoilers: boolean; online: boolean; own?: OwnMaps }) {
+  const param = own?.param ?? "map";
   const ovSrcs = overviewSources(data.pack?.overview);
   // The map the overview stands for: never shown itself.
   const world = ovSrcs.length ? data.pack?.maps?.find((m) => m.world) : undefined;
@@ -818,7 +857,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   const lastLoc = data.state.location ?? null;
   // The cached location outlives the game: only a live one draws a pin.
   const loc = online ? lastLoc : null;
-  const asked = params.get("map");
+  const asked = params.get(param);
   const askedWorld = !!world && findMap(data.pack?.maps, asked) === world;
   const requested = askedWorld ? null : (findMap(maps, asked)?.id ?? asked);
   const [mapId, setMapId] = useState(() => requested ?? (lastLoc && maps.some((m) => m.id === lastLoc.map_id) ? lastLoc.map_id : maps[0]?.id));
@@ -851,11 +890,17 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
     if (!curId) return;
     if (opened.current?.params !== params) opened.current = { params, id: requested ?? curId };
     if (ovOpen) return showQuery(new URLSearchParams({ world: "1" }));
-    const q = new URLSearchParams(opened.current.id === curId ? params : undefined);
-    q.delete("world");
-    q.set("map", curId);
+    const stays = opened.current.id === curId;
+    const q = new URLSearchParams(stays || own ? params : undefined);
+    // The rest of an extension's address is its own.
+    for (const k of stays ? ["world"] : ["world", "focus", "at", "locate"]) q.delete(k);
+    q.set(param, curId);
     showQuery(q);
   }, [params, curId, !!ovOpen]);
+
+  useEffect(() => {
+    if (curId) own?.onMap?.(curId);
+  }, [curId]);
 
   // The player walked onto another map: come along if we were looking at their old
   // map or following them, but never pull someone away from a map they chose.
@@ -1034,12 +1079,12 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           setFollow(true);
           setMapId(loc.map_id);
         }
-      : null;
+      : !pin ? (own?.onFindElsewhere ?? null) : null;
 
   const go = async (id: string) => {
     if (id === world?.id) return openOverview?.(null);
     const dest = maps.find((m) => m.id === id);
-    if (!dest) return;
+    if (!dest) return own?.leads?.(id)?.go();
     // Load first so the way back can be framed on arrival.
     const list = await loadMarkers(gameId, dest, variant);
     const back = packPoints(dest, list).filter((p) => p.dest === map.id);
@@ -1113,14 +1158,14 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
   return (
     <div>
       <div class="map-top">
-        {rows.length >= PICKER_MIN && <MapPicker maps={rows} current={map} hereId={hereRow} onPick={pick} />}
+        {(own || rows.length >= PICKER_MIN) && <MapPicker maps={rows} current={map} hereId={hereRow} onPick={pick} />}
         {openOverview && !ovOpen && <button class="chip" onClick={() => openOverview(null)}><Icon name="globe" /> {t("World")}</button>}
         {stops.length > 0 && !ovOpen && <button class="chip" aria-pressed={storyOn} onClick={toggleStory}><Icon name="timeline" /> {t("Timeline")}</button>}
       </div>
       {stops.length > 0 && storyOn && !ovOpen && (
         <TimelineBar stops={stops} idx={storyIdx} max={storyMax} now={nowIdx} details={spoilers || nowIdx !== undefined} onPick={(i) => setStoryPick(stops[i].value)} />
       )}
-      {rows.length > 1 && rows.length < PICKER_MIN && (
+      {!own && rows.length > 1 && rows.length < PICKER_MIN && (
         <div class="chips" role="tablist">
           {rows.map((m) => (
             <button class="chip" role="tab" key={m.id} aria-selected={m.id === map.id} onClick={() => pick(m.id)}>
@@ -1174,7 +1219,8 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           showLook("3d")(on);
         })}
         onFail={flatFail}
-        src={packUrl(gameId, map.image)}
+        src={own ? own.src(map) : packUrl(gameId, map.image)}
+        loadScene={own?.scene?.(map)}
         gameId={gameId}
         points={points}
         marks={mapMarkers}
@@ -1190,7 +1236,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
         onFindElsewhere={findElsewhere}
         destTitle={(id) => {
           const m = id === world?.id ? world : maps.find((x) => x.id === id);
-          return m ? (m.title ?? m.id) : null;
+          return m ? (m.title ?? m.id) : (own?.leads?.(id)?.title ?? null);
         }}
         onGo={go}
         onOverview={parent && parent !== map ? () => void go(parent.id) : openOverview}
@@ -1207,7 +1253,7 @@ export function MapsTab({ data, gameId, params, spoilers, online }: { data: Game
           {plain && <span data-progress><i />{t("To do")}</span>}
         </div>
       )}
-      {extension.mapInfo && info && <extension.mapInfo key={info.id} data={data} gameId={gameId} map={info} spoilers={spoilers} focus={(info === world ? askedWorld : info.id === requested) ? params.get("focus") : null} shade={shade} />}
+      {extension.mapInfo && info && !own && <extension.mapInfo key={info.id} data={data} gameId={gameId} map={info} spoilers={spoilers} focus={(info === world ? askedWorld : info.id === requested) ? params.get("focus") : null} shade={shade} />}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import type { Camera, GlobeBox, SceneDrawing, Shape } from "../globe";
 import { Icon } from "../icons";
 import { t } from "../i18n";
 import { track } from "../progress";
-import type { SceneModel } from "../types";
+import type { ModelFiles, SceneModel } from "../types";
 import type { Size } from "../viewport";
 import { heightAt, modelDrawing, readMesh } from "../worldmodel";
 import type { WorldMesh } from "../worldmodel";
@@ -26,9 +26,9 @@ export const image = (src: string) =>
     i.src = src;
   });
 
-interface Loaded { mesh: WorldMesh; sheet: HTMLImageElement }
+export interface Loaded { mesh: WorldMesh; sheet: HTMLImageElement }
 const models = new Map<string, Promise<Loaded | null>>();
-function loadModel(gameId: string, m: SceneModel): Promise<Loaded | null> {
+export function loadModel(gameId: string, m: ModelFiles): Promise<Loaded | null> {
   const file = (rel: string) => packUrl(gameId, rel) + (m.v ? `?v=${encodeURIComponent(m.v)}` : "");
   const url = file(m.src);
   let p = models.get(url);
@@ -44,8 +44,9 @@ function loadModel(gameId: string, m: SceneModel): Promise<Loaded | null> {
   return p;
 }
 
-/** A canvas that draws a model, or without one the painted globe, for the component's life; no `shape`, nothing. */
-export function useScene(gameId: string, shape: Shape | null, model: SceneModel | undefined, onFail: () => void) {
+/** A canvas that draws a model, or without one the painted globe, for the component's life; no `shape`, nothing.
+ * `load`: where the model comes from, if not from its files. */
+export function useScene(gameId: string, shape: Shape | null, model: SceneModel | undefined, onFail: () => void, load?: () => Promise<Loaded | null>) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const gl = useRef<SceneDrawing | null>(null);
   const mesh = useRef<WorldMesh | null>(null);
@@ -66,7 +67,7 @@ export function useScene(gameId: string, shape: Shape | null, model: SceneModel 
     };
     c.addEventListener("webglcontextlost", lost);
     if (!model) begin(globeDrawing(c));
-    else void track(loadModel(gameId, model)).then((m) => {
+    else void track(load ? load().catch(() => null) : loadModel(gameId, model)).then((m) => {
       if (!live) return;
       mesh.current = m && m.mesh;
       begin(m && modelDrawing(c, model, m.mesh, m.sheet, shape));

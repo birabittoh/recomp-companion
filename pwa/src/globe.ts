@@ -117,6 +117,8 @@ export interface SceneDrawing {
   /** The overview as one flat picture around the globe; over a model, what is drawn on it. */
   picture: (c: HTMLCanvasElement) => void;
   draw: (c: Camera, shape: Shape, box: Size, g: GlobeBox) => void;
+  /** Something in it moves: it is to be drawn again and again. */
+  flows?: boolean;
   free: () => void;
 }
 

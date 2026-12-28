@@ -4,7 +4,7 @@ import { MAX_LAT, camera, clampScene, fromGlobe, moveScene, place, project, scen
 import type { GlobeBox, SceneView, Shape } from "../src/globe";
 import { parseOverview } from "../src/overview";
 import { MapsTab } from "../src/views/maps";
-import { heightAt, matrix, readMesh, split } from "../src/worldmodel";
+import { flowOf, heightAt, matrix, readMesh, split } from "../src/worldmodel";
 
 const g: GlobeBox = [-80, -80, 1536, 1152];
 const box = { w: 800, h: 560 };
@@ -280,4 +280,9 @@ describe("globe view", () => {
     await screen.findByRole("img", { name: "Alpha" });
     expect(screen.queryByRole("button", { name: "3D map" })).toBeNull();
   });
+});
+
+it("slides only the textures that flow", () => {
+  // Three vertices: texture 0, 2 and 1; the second number is the opacity, which may equal a texture.
+  expect([...flowOf({ look: Uint8Array.from([0, 2, 2, 255, 1, 0]) }, [[2, 0.5, -0.25]])]).toEqual([0, 0, 0.5, -0.25, 0, 0]);
 });

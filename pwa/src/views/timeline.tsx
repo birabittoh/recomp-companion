@@ -3,9 +3,9 @@ import { ApiError, api, isNetworkError } from "../api";
 import { Breakdown, TierProgress } from "../breakdown-ui";
 import { splitStep } from "../catalogue";
 import { cacheGet, cacheSet } from "../cache";
-import { deltaParts, formatClock, formatDateTime, formatDay, formatDayShort } from "../format";
+import { deltaParts, formatClock, formatDateTime, formatDay, formatDayShort, formatNumber } from "../format";
 import { Icon } from "../icons";
-import { locale, t } from "../i18n";
+import { t } from "../i18n";
 import { pt, ptEntry } from "../packstrings";
 import { IDLE_MS, LIVE_MS, startPolling } from "../live";
 import { pullLabel } from "../pull-label";
@@ -207,7 +207,7 @@ export function TimelineView({ gameId, data, params, online = true, base: at0, k
                   <h3 class="grow">{name}</h3>
                   <span class="delta-num">{p.num}{p.unit && <small> {p.unit}</small>}</span>
                 </div>
-                {s.daily_total && <div class="muted">{t("Total {n}", { n: s.value.toLocaleString(locale()) })}</div>}
+                {s.daily_total && <div class="muted">{t("Total {n}", { n: formatNumber(s.value) })}</div>}
                 {s.breakdown && s.breakdown.length > 0 && (
                   <Breakdown rows={s.breakdown.map((r) => ({ ...r, label: pt(r.label) }))} unit={s.unit} delta groupTitles={def?.breakdown?.groups} />
                 )}

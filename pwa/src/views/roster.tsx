@@ -3,7 +3,8 @@ import { packUrl } from "../api";
 import { curveOf } from "../levels";
 import { milestoneMarkers, milestoneViews } from "../catalogue";
 import { heldIds, isDone, possession, usableBy } from "../items";
-import { locale, t } from "../i18n";
+import { formatNumber } from "../format";
+import { t } from "../i18n";
 import { useCast } from "../known";
 import { pageById, pageHref, pageTitle } from "../pages";
 import { type Member, memberFor, mergeRoster, rosterMembers } from "../roster";
@@ -15,7 +16,6 @@ import { ItemIcon, Tick } from "./items";
 import { LevelGraph, Shape } from "./levelgraph";
 import { MilestoneItem } from "./milestones";
 
-const num = (n: number): string => new Intl.NumberFormat(locale()).format(n);
 
 function Pic({ gameId, rel, cls, size }: { gameId: string; rel: string; cls: string; size?: number }) {
   const [bad, setBad] = useState(false);
@@ -245,11 +245,11 @@ export function RosterDetail({ data, gameId, page, id, spoilers }: { data: GameD
           <h2 class="section-title">{t("Experience")}</h2>
           <div class="row" style={{ marginBottom: "8px" }}>
             <b class="grow">{level !== undefined ? t("Level {n}", { n: level }) : ""}</b>
-            <span class="counter" data-progress>{exp !== undefined ? t("{n} EXP", { n: num(exp) }) : t("EXP not known yet")}</span>
+            <span class="counter" data-progress>{exp !== undefined ? t("{n} EXP", { n: formatNumber(exp) }) : t("EXP not known yet")}</span>
           </div>
           {exp !== undefined && next !== undefined && (
             <div class="muted small" style={{ marginBottom: "8px" }}>
-              {next === null ? t("Max level") : t("{n} EXP to next level", { n: num(next) })}
+              {next === null ? t("Max level") : t("{n} EXP to next level", { n: formatNumber(next) })}
             </div>
           )}
           {curve && <LevelGraph curve={curve} abilities={c.abilities} kinds={kinds} fieldText={fieldText} exp={exp} level={level} iconUrl={(rel) => packUrl(gameId, rel)} />}

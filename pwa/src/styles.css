@@ -166,6 +166,7 @@ img { max-width: 100%; }
 /* typed markers: coloured badge with a white glyph, readable on parchment */
 .marker.k::before { inset: 3px; background: var(--kc, #6b4a2b); }
 .marker.k svg { position: absolute; left: 7px; top: 7px; width: 14px; height: 14px; color: #fff; stroke-width: 2.4; }
+.marker .letter { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 0.8rem; line-height: 1; }
 .k-chest { --kc: #b9650f; }
 .k-npc { --kc: #2a74b0; }
 .k-save { --kc: #8a47bd; }
@@ -505,6 +506,7 @@ select.btn { padding: 0 10px; background: var(--surface-2); }
 .marker.k .kind-img { position: absolute; left: 7px; top: 7px; width: 14px; height: 14px; background: #fff; }
 .map-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 30vh; overflow-y: auto; }
 .map-links .chip.plain { cursor: default; }
+.map-links .chip .note { margin-left: 0.4em; font-size: 0.8rem; opacity: 1; }
 /* A unit sign (unitsign.tsx): the picture masks the text's colour, its foot on the baseline. */
 .unit-sign { display: inline-block; flex: none; width: 0.7em; height: 0.8em; margin: 0 0.3em 0 0.25em; background-color: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center bottom; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center bottom; }
 .pixelated { image-rendering: pixelated; }

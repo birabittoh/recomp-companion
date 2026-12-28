@@ -55,13 +55,15 @@ export interface Marker {
   beyond?: [number, number];
   /** Id of the page entry this marker stands for, so ?focus= can frame it. */
   focus?: string;
+  /** A letter or two shown on the marker in place of its kind's icon. */
+  glyph?: string;
   /** Pack relative image of what the marker holds (a chest's item), shown in its card. */
   icon?: string;
   /** A sign after the title (a chest's gold). */
   unit?: Sign;
   /** Page entries the card links to (what lives here, what a chest holds); without page and id a chip that links
-   * nowhere. `unit` follows the title, then `note` (a chance). */
-  links?: ((PageLink | { page?: undefined; id?: undefined }) & { title: string; icon?: string; unit?: Sign; note?: string })[];
+   * nowhere. `amount` (a price) and `unit` follow the title, then `note` (a chance), small. */
+  links?: ((PageLink | { page?: undefined; id?: undefined }) & { title: string; icon?: string; amount?: number; unit?: Sign; note?: string })[];
   /** Enemy markers: the game's object id, matches a live actor id. */
   object_id?: number;
   /** Shown only for these game variants. */
@@ -245,7 +247,7 @@ export interface OverviewLink {
 }
 
 /** A 3D model of a map or of the world, as its file holds it (spec 4). */
-interface ModelFiles {
+export interface ModelFiles {
   /** Pack relative: the triangles, and the sheet of their textures, `tile` pixels each, `layers` of them. */
   src: string;
   tiles: string;
@@ -255,6 +257,8 @@ interface ModelFiles {
   layers: number;
   /** Vertices, corners of opaque triangles, corners of see-through ones, billboards. */
   count: [number, number, number, number?];
+  /** Textures that slide along, as water does: which, and by how many repeats a second. */
+  flow?: [number, number, number][];
   /** Triangles show from their front only: a room is seen into through its near walls. */
   front?: boolean;
 }

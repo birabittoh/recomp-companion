@@ -496,6 +496,11 @@ export default { pages: { monsters: Monsters } } satisfies Extension;
   document the game reported, `useRelay` (`rcomp/relay`) one the server only passes on
   (spec 4.4a; this browser keeps the last copy), `pt` and `useLang` translate, `packUrl` finds pack
   files, `rcomp/ui` has the shared parts.
+* Maps that a page makes itself (the floors of a generated dungeon) go in the maps page's viewer, with its menu, markers,
+  3D view and Find me: `<MapsTab data params gameId spoilers online own />` (`rcomp/views/maps`). `data` is the game's with
+  these maps as its pack's and the player's location on them; `own` (`OwnMaps`) names the query parameter of the open map
+  and gives each map's picture and, for a `model` that is no file, its mesh (`loadModel` in `rcomp/views/scene` reads one); its `leads` names what is outside them, for a marker's `dest`.
+  A marker's `glyph` is a letter or two shown in place of its kind's icon.
 * The folder may have its own `package.json`; the Docker build installs it
   (`EXT_DIR` build argument). `preact` always resolves to this module's copy.
 

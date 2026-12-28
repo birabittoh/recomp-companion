@@ -485,6 +485,8 @@ A fourth number in `count` (optional) is how many billboards the map has, parts 
 triangles: u16 first vertex, u16 how many, i16 x, y, z (1/100 of a unit) of the point it turns around, i8 x, y, z (1/127) of the axis
 it stays upright on (0, 0, 0: it turns every way), u8 unused. Their vertices are as seen from the front: around that point, x to the right, y up
 the axis, z to the viewer.
+A `model`'s `flow: [[texture, u, v]]` (optional, a map's own only) are textures that slide along, as water does: u, v repeats a
+second, added to the vertices' own. Whoever asks for less motion sees them still.
 A marker's `beyond: [x, y]` (optional, map pixels) is its place in 3D when that is past the picture, and `x`, `y` are on the edge.
 Ids missing from the variant's `maps` are skipped, titles and
 region labels (the `group`s) come from `maps`.
@@ -879,7 +881,9 @@ without `page` and `id` the chip links nowhere; `unit` and `note` follow its tit
 map `"pixelated": true`, which enlarges low resolution art with hard edges. A marker's or a chip's
 `unit: { "image", "text" }` is a sign drawn after the title in the text's colour, as a game prints its currency:
 `image` is a pack relative picture used as a mask (its opaque pixels take the colour), `text` stands for it
-where no picture fits (tooltips, labels). A chip's `note` (plain text, a chance) comes after the unit. A map's
+where no picture fits (tooltips, labels). A title of digits only, with a unit, is an amount: shown with
+the thousands separator of the reader's language. A chip's `amount` (a number, a price) is written so between title and unit; its
+`note` (plain text, a chance) comes last, small. A map's
 `aliases: ["20043"]` are other ids the game reports for the same map. A map's
 `parent: "100"` is the map it is inside of: zooming out goes there, not to the overview.
 A map's `world: { "k", "ox", "oy" }` says it is the whole world (a game's sailing map): the

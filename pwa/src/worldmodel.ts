@@ -121,6 +121,12 @@ export function heightAt(m: WorldMesh, x: number, z: number, to: { near?: number
   return top === Infinity ? near! : top;
 }
 
+/** How the texture of each vertex slides, repeats a second. */
+export function flowOf(m: Pick<WorldMesh, "look">, flow: [number, number, number][]): Float32Array {
+  const by = new Map(flow.map(([tile, u, v]) => [tile, [u, v]]));
+  return Float32Array.from({ length: m.look.length }, (_, i) => by.get(m.look[i & ~1])?.[i & 1] ?? 0);
+}
+
 // A place of the model, on the plane or bent around the globe as globe.ts `place` does.
 const PLACE = `
 uniform mat4 view;
@@ -153,13 +159,15 @@ layout(location = 2) in vec2 look;
 layout(location = 3) in vec3 tint;
 layout(location = 4) in vec3 pivot;
 layout(location = 5) in vec4 axis;     // w: part of a billboard
+layout(location = 6) in vec2 flow;     // repeats a second
+uniform float time;     // seconds
 uniform mat3 facing;    // the camera's right, up and back
 out vec3 tile;
 out vec3 shade;
 out float alpha;
 ${PLACE}
 void main() {
-  tile = vec3(uv, look.x);
+  tile = vec3(uv + fract(flow * time), look.x);
   alpha = look.y / 255.0;
   shade = tint;
   vec3 p = at;
@@ -275,6 +283,7 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
     buffer(4, fine.pivot as BufferSource, 3, gl.FLOAT);
     buffer(5, fine.axis as BufferSource, 4, gl.FLOAT);
   } else gl.vertexAttrib4f(5, 0, 0, 0, 0);
+  if (model.flow?.length) buffer(6, flowOf(fine, model.flow) as BufferSource, 2, gl.FLOAT);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, fine.index as BufferSource, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
@@ -308,6 +317,7 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
   gl.clearColor(0, 0, 0, 0);
   return {
     limit: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+    flows: !!model.flow?.length,
     picture(c) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -329,6 +339,7 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
         gl.uniformMatrix3fv(u("facing"), false, [...c.right, ...c.up, ...c.back]);
         gl.uniform1i(u("globe"), shape === "globe" ? 1 : 0);
         gl.uniform1i(u("lone"), model.sea.length ? 0 : 1);
+        gl.uniform1f(u("time"), performance.now() / 1000);
         gl.uniform1i(u("tiles"), 1);
         gl.uniform1i(u("over"), 0);
       }

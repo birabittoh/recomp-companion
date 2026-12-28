@@ -2,7 +2,7 @@ import type { CSSProperties } from "preact";
 import { useState } from "preact/hooks";
 import { packUrl } from "../api";
 import { imageLook, lookKey, meets, shownFields, useSnap } from "../album";
-import { formatDate } from "../format";
+import { formatDate, formatNumber } from "../format";
 import { locale, t } from "../i18n";
 import { pageTitle } from "../pages";
 import { pt } from "../packstrings";
@@ -25,7 +25,7 @@ function FieldValue({ f, v, gameId }: { f: AlbumField; v: number; gameId: string
   const text =
     f.format === "percent"
       ? new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 0 }).format(v)
-      : new Intl.NumberFormat(locale(), { maximumFractionDigits: 2 }).format(v);
+      : formatNumber(v, 2);
   return <span class="pct">{f.label && f.format !== "percent" ? `${pt(f.label)} ${text}` : text}</span>;
 }
 

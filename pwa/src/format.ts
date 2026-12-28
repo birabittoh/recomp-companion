@@ -1,7 +1,12 @@
 import { locale, t } from "./i18n";
 import type { Unit } from "./types";
 
-const nf = (max = 0) => new Intl.NumberFormat(locale(), { maximumFractionDigits: max });
+// "always": Italian and Spanish would leave 1500 whole. The browser takes it; the types of this library are older.
+const GROUPED = "always" as unknown as boolean;
+const nf = (max = 0) => new Intl.NumberFormat(locale(), { maximumFractionDigits: max, useGrouping: GROUPED });
+
+/** A number the reader's way: 1,500 or 1.500 or 1 500. Every number shown goes through here, or formatStat. */
+export const formatNumber = (n: number, digits = 0): string => nf(digits).format(n);
 
 export function formatSeconds(v: number): string {
   const s = Math.max(0, Math.floor(v));

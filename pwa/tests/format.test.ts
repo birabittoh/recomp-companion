@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatDistance, formatSeconds, formatStat } from "../src/format";
+import { formatDistance, formatNumber, formatSeconds, formatStat } from "../src/format";
+import { setLang } from "../src/i18n";
 
 describe("formatStat", () => {
   it("formats seconds as hours and minutes", () => {
@@ -26,5 +27,16 @@ describe("formatStat", () => {
     expect(formatStat(3.14159, "raw")).toBe("3.14");
     expect(formatStat(7, undefined)).toBe("7");
     expect(formatStat(undefined, "count")).toBe("-");
+  });
+});
+
+describe("formatNumber", () => {
+  it("groups thousands as the reader's language does, four digits too", async () => {
+    expect(formatNumber(1500)).toBe("1,500");
+    for (const [lang, text] of [["it", "1.500"], ["es", "1.500"], ["de", "1.500"], ["fr", "1\u202f500"], ["ja", "1,500"]] as const) {
+      await setLang(lang);
+      expect(formatNumber(1500), lang).toBe(text);
+    }
+    await setLang("en");
   });
 });
