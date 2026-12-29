@@ -57,6 +57,42 @@ describe("Maps an extension makes", () => {
     expect(screen.getByRole("button", { name: "Find me" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  const alt = (c: Element) => c.querySelector(".map-layer img")!.getAttribute("alt");
+  const following = () => screen.getByRole("button", { name: "Find me" }).getAttribute("aria-pressed");
+  const pickTwo = (c: Element) => {
+    fireEvent.click(c.querySelector(".picker-btn")!);
+    fireEvent.click([...c.querySelectorAll(".sheet-item")].find((b) => b.textContent!.startsWith("Two"))!);
+  };
+
+  it("follow on when the player is nowhere between two of them", () => {
+    const { container, rerender } = render(tab("locate=1", {}, { map_id: "1", x: 5, y: 5 }));
+    rerender(tab("locate=1"));
+    rerender(tab("locate=1", {}, { map_id: "2", x: 5, y: 5 }));
+    expect(alt(container)).toBe("Two");
+    expect(following()).toBe("true");
+    expect(container.querySelector(".pin")).toBeTruthy();
+  });
+
+  it("keep following on one picked by hand, once the player is there", () => {
+    const { container, rerender } = render(tab("locate=1", { onFindElsewhere: () => {} }, { map_id: "1", x: 5, y: 5 }));
+    pickTwo(container);
+    expect(following()).toBe("false");
+    rerender(tab("locate=1", {}, { map_id: "2", x: 5, y: 5 }));
+    expect(alt(container)).toBe("Two");
+    expect(following()).toBe("true");
+  });
+
+  it("are shown whole when they open on the player", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    const { container, rerender } = render(tab("locate=1", {}, { map_id: "1", x: 5, y: 5 }));
+    const scale = () => /scale\((.+?)\)/.exec(container.querySelector<HTMLElement>(".map-layer")!.style.transform)![1];
+    expect(scale()).toBe("2");
+    rerender(tab("locate=1", {}, { map_id: "2", x: 5, y: 5 }));
+    expect(scale()).toBe("2");
+    vi.restoreAllMocks();
+  });
+
   it("lead outside through a marker's destination", async () => {
     const go = vi.fn();
     const out = [{ ...maps[0], markers: [{ id: "x", x: 5, y: 5, title: "Out", kind: "passage", dest: "field" }] }];

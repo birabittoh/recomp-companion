@@ -906,10 +906,28 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
   // The player walked onto another map: come along if we were looking at their old
   // map or following them, but never pull someone away from a map they chose.
   const hereRef = useRef(loc?.map_id);
+  // An extension's map was picked while following: it goes on once the player is there too.
+  const paused = useRef(false);
+  const followTo = (id: string) => {
+    const was = !!own && (follow || paused.current);
+    const there = id === loc?.map_id;
+    paused.current = was && !there;
+    setFollow(was && there);
+  };
+  const onFollow = (on: boolean) => {
+    paused.current = false;
+    setFollow(on);
+  };
   useEffect(() => {
     const prev = hereRef.current;
     const now = loc?.map_id;
+    // Between two of an extension's maps the player may be nowhere for a moment: they still come from the last one.
+    if (own && !now) return;
     hereRef.current = now;
+    if (paused.current && now === curId) {
+      paused.current = false;
+      setFollow(true);
+    }
     const toWorld = !!now && now === world?.id;
     if (!prev || !now || prev === now || (!toWorld && !maps.some((m) => m.id === now))) return;
     // Watching them cross the world: land with them.
@@ -1090,7 +1108,7 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
     const list = await loadMarkers(gameId, dest, variant);
     const back = packPoints(dest, list).filter((p) => p.dest === map.id);
     setArrive((back.find((p) => p.kind === "passage") ?? back[0])?.key ?? null);
-    setFollow(false);
+    followTo(id);
     setMapId(id);
   };
   const openOverview = ovSrcs.length
@@ -1131,7 +1149,7 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
     setStartView(view ? { id, view } : null);
     setOvOpen(null);
     setArrive(null);
-    setFollow(false);
+    followTo(id);
     setMapId(id);
   };
 
@@ -1232,9 +1250,10 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
         focusId={dropFocus ? null : params.get("focus")}
         focusKey={arrive}
         focusAt={dropFocus ? null : parseAt(params.get("at"))}
-        locate={params.get("locate") === "1"}
+        // An extension's maps may be small, where going near would fill the view with a few tiles: they are followed whole.
+        locate={!own && params.get("locate") === "1"}
         follow={follow}
-        onFollow={setFollow}
+        onFollow={onFollow}
         onFindElsewhere={findElsewhere}
         destTitle={(id) => {
           const m = id === world?.id ? world : maps.find((x) => x.id === id);
