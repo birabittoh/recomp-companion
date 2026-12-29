@@ -1,6 +1,6 @@
 import { aroundTexture, ballPass, program, resize, sharpen } from "./globe";
 import type { Camera, SceneDrawing, Shape } from "./globe";
-import type { Moving, SceneModel, Track } from "./types";
+import type { ModelFiles, Moving, SceneModel, Track } from "./types";
 
 /** The 3D model of a map or of the world (spec 4, `model`), read. Places are in its own units. */
 export interface WorldMesh {
@@ -19,16 +19,23 @@ export interface WorldMesh {
    * every way), then 1 if it is part of one. `at` is then as seen from the front: x to the right, y along the axis. */
   pivot?: Float32Array;
   axis?: Float32Array;
+  /** What goes about by itself, if anything does. Of each vertex: 0 for what stays, else parts[n - 1] goes with it. The values
+   * of a part are the first three rows of the matrix from where it is at rest to where it is; of a billboard, how its sides
+   * grow and how far what it turns around has gone. */
+  part?: Uint8Array;
+  parts?: Track[];
 }
 
 const STEP = 16;
 const XYZ = 100;
 const UV = 512;
 const BOARD = 14;
+const PART_KEY = 52;
 
-export function readMesh(b: ArrayBuffer, [vertices, solid, glass, boards = 0]: [number, number, number, number?]): WorldMesh | null {
+export function readMesh(b: ArrayBuffer, [vertices, solid, glass, boards = 0, parts = 0]: [number, number, number, number?, number?]): WorldMesh | null {
   const end = vertices * STEP + (solid + glass) * 2;
-  if (b.byteLength !== end + boards * BOARD) return null;
+  let o = end + boards * BOARD;
+  if (parts ? b.byteLength < o : b.byteLength !== o) return null;
   const d = new DataView(b);
   const m: WorldMesh = { at: new Float32Array(vertices * 3), uv: new Float32Array(vertices * 2), look: new Uint8Array(vertices * 2), tint: new Uint8Array(vertices * 3), index: new Uint32Array(solid + glass), solid };
   for (let i = 0; i < vertices; i++) {
@@ -41,7 +48,7 @@ export function readMesh(b: ArrayBuffer, [vertices, solid, glass, boards = 0]: [
   if (boards) {
     const pivot = (m.pivot = new Float32Array(vertices * 3));
     const axis = (m.axis = new Float32Array(vertices * 4));
-    for (let o = end; o < b.byteLength; o += BOARD) {
+    for (o = end; o < end + boards * BOARD; o += BOARD) {
       const first = d.getUint16(o, true);
       const last = first + d.getUint16(o + 2, true);
       if (last > vertices) return null;
@@ -51,6 +58,19 @@ export function readMesh(b: ArrayBuffer, [vertices, solid, glass, boards = 0]: [
         axis[i * 4 + 3] = 1;
       }
     }
+  }
+  if (parts) {
+    m.parts = [];
+    for (let i = 0; i < parts; i++) {
+      if (o + 8 > b.byteLength) return null;
+      const [every, keys] = [d.getFloat32(o, true), d.getUint32(o + 4, true)];
+      o += 8;
+      if (!keys || o + keys * PART_KEY > b.byteLength) return null;
+      m.parts.push({ every, at: Array.from({ length: keys }, (_, k) => Array.from({ length: 13 }, (_, n) => d.getFloat32(o + k * PART_KEY + n * 4, true))) });
+      o += keys * PART_KEY;
+    }
+    m.part = Uint8Array.from({ length: vertices }, (_, i) => d.getUint8(i * STEP + 15));
+    if (o !== b.byteLength || m.part.some((n) => n > parts)) return null;
   }
   return m;
 }
@@ -148,6 +168,19 @@ export function texturesAt(layers: number, moves: Moving[], seconds: number): Fl
   return out;
 }
 
+/** Whether a part of a model is there at a value of the pack's timeline; without one, all of them are. */
+export const partThere = (model: ModelFiles, n: number, value?: number): boolean =>
+  value === undefined || !model.during?.[n] || model.during[n].some(([a, b]) => value >= a && value <= b);
+
+/** Where the parts of a model are at a time: a row for each, the first for what stays, of three times four numbers. What
+ * is not `there` is all in one point, where nothing shows. */
+export function partsAt(parts: Track[], seconds: number, there: (n: number) => boolean = () => true): Float32Array {
+  const out = new Float32Array((parts.length + 1) * 12);
+  out[0] = out[5] = out[10] = 1;
+  parts.forEach((p, i) => there(i + 1) && out.set(trackAt(p, seconds, true), (i + 1) * 12));
+  return out;
+}
+
 /** Whether the viewer asked for less motion. */
 export const still = (): boolean => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -193,6 +226,8 @@ layout(location = 2) in vec2 look;
 layout(location = 3) in vec3 tint;
 layout(location = 4) in vec3 pivot;
 layout(location = 5) in vec4 axis;     // w: part of a billboard
+layout(location = 6) in float part;    // 0: it stays
+uniform highp sampler2D parts;         // what partsAt gives
 uniform mat3 facing;    // the camera's right, up and back
 out vec3 shade;
 ${PLACE}
@@ -200,6 +235,11 @@ void main() {
   paint(uv, look.x, look.y / 255.0);
   shade = tint;
   vec3 p = at;
+  mat4x3 go = mat4x3(1.0);
+  if (part > 0.5) {
+    int n = int(part + 0.5);
+    go = transpose(mat3x4(texelFetch(parts, ivec2(0, n), 0), texelFetch(parts, ivec2(1, n), 0), texelFetch(parts, ivec2(2, n), 0)));
+  }
   if (axis.w > 0.0) {
     mat3 turn = facing;
     if (axis.xyz != vec3(0.0)) {
@@ -208,8 +248,8 @@ void main() {
       across = normalize(dot(across, across) > 1e-4 ? across : facing[0]);
       turn = mat3(across, up, cross(across, up));
     }
-    p = pivot + turn * (at - pivot);
-  }
+    p = pivot + go[3] + turn * (mat3(go) * (at - pivot));
+  } else if (part > 0.5) p = go * vec4(at, 1.0);
   put(p);
 }`;
 
@@ -310,6 +350,9 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
     buffer(4, fine.pivot as BufferSource, 3, gl.FLOAT);
     buffer(5, fine.axis as BufferSource, 4, gl.FLOAT);
   } else gl.vertexAttrib4f(5, 0, 0, 0, 0);
+  const parts = (fine.part && fine.parts) || [];
+  if (parts.length) buffer(6, fine.part as BufferSource, 1, gl.UNSIGNED_BYTE);
+  else gl.vertexAttrib1f(6, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, fine.index as BufferSource, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
@@ -334,19 +377,28 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   sharpen(gl, gl.TEXTURE_2D_ARRAY);
   const moves = model.moves ?? [];
+  // What moves is in two small textures of numbers, for the vertices.
+  let [stage, where]: [number | undefined, Float32Array] = [undefined, new Float32Array()];
   const states = (seconds: number) => {
-    gl.activeTexture(gl.TEXTURE2);
+    where = partsAt(parts, seconds, (n) => partThere(model, n, stage));
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.activeTexture(gl.TEXTURE2);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, model.layers + moves.length, 2, gl.RGBA, gl.FLOAT, texturesAt(model.layers, moves, seconds));
+    gl.activeTexture(gl.TEXTURE3);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 3, parts.length + 1, gl.RGBA, gl.FLOAT, where);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.activeTexture(gl.TEXTURE0);
   };
-  gl.activeTexture(gl.TEXTURE2);
-  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, model.layers + moves.length, 2);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  for (const [unit, w, h] of [[gl.TEXTURE2, model.layers + moves.length, 2], [gl.TEXTURE3, 3, parts.length + 1]]) {
+    gl.activeTexture(unit);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  }
   states(0);
+  const moving = moves.length > 0 || parts.some((p) => p.at.length > 1);
+  const now = () => (still() ? 0 : performance.now() / 1000);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   aroundTexture(gl);
 
@@ -356,14 +408,19 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
   gl.clearColor(0, 0, 0, 0);
   return {
     limit: gl.getParameter(gl.MAX_TEXTURE_SIZE),
-    moves: moves.length > 0,
+    moves: moving,
+    stage(value) {
+      stage = value;
+      states(now());
+    },
+    part: (n) => (n <= parts.length && partThere(model, n, stage) ? where.subarray(n * 12, n * 12 + 12) : null),
     picture(c) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
       gl.generateMipmap(gl.TEXTURE_2D);
     },
     draw(c, _, box, g) {
       resize(gl, box);
-      if (moves.length && !still()) states(performance.now() / 1000);
+      if (moving && !still()) states(now());
       gl.depthMask(true);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);
@@ -381,6 +438,7 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
         gl.uniform1i(u("lone"), model.sea.length ? 0 : 1);
         gl.uniform1i(u("tiles"), 1);
         gl.uniform1i(u("textures"), 2);
+        gl.uniform1i(u("parts"), 3);
         gl.uniform1i(u("over"), 0);
       }
       // What is opaque, then what shows it through: the sea's surface, and the soft edges of the ground. A cloth with

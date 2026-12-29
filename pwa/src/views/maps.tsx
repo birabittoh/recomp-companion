@@ -27,6 +27,7 @@ import { loadOverview, overviewSources, pickOverview } from "../overview";
 import { AltSwitch } from "./altswitch";
 import { ViewButtons, WorldOverview } from "./mapoverview";
 import { Compass, DETAIL, TILT, TILT_RATE, paintAreas, putStands, sheetFor, useScene } from "./scene";
+import { partThere } from "../worldmodel";
 import type { Loaded, Stand } from "./scene";
 import { World3d } from "./world3d";
 import type { Spot } from "./world3d";
@@ -53,6 +54,7 @@ interface Pt {
   objectId?: number;
   /** In the 3D model. */
   height?: number;
+  part?: number;
   beyond?: [number, number];
   /** Stays when live actors replace the static NPC markers: it stands for a page entry and carries a done tick. */
   linked?: boolean;
@@ -148,12 +150,13 @@ function stopAt(stops: Stop[], value: number): number | undefined {
 }
 
 // The stops at which something on this map changes, the first one included; none when nothing ever does.
-function mapStops(tl: MapTimeline, markers: Marker[]): Stop[] {
+function mapStops(tl: MapTimeline, markers: Marker[], model?: MapModel): Stop[] {
+  const parts = Object.keys(model?.during ?? {}).map(Number);
   const moving = markers.filter((m) => m.during?.length || (m.read && sameRead(m.read, tl.read)));
-  if (!moving.length) return [];
+  if (!moving.length && !parts.length) return [];
   const state = (value: number) => {
     const at: StoryAt = { value, read: tl.read, away: true };
-    return moving.map((m) => `${onTimeline(m, at) ? 1 : 0}${m.read && sameRead(m.read, tl.read) ? (value >= (m.total ?? 1) ? 1 : 0) : ""}`).join("");
+    return moving.map((m) => `${onTimeline(m, at) ? 1 : 0}${m.read && sameRead(m.read, tl.read) ? (value >= (m.total ?? 1) ? 1 : 0) : ""}`).join("") + parts.map((n) => (partThere(model!, n, value) ? 1 : 0)).join("");
   };
   const out: Stop[] = [];
   let last: string | undefined;
@@ -288,6 +291,7 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
       ...(typeof m.flag === "number" ? { flag: m.flag } : {}),
       opened: markerDone(m, flag, blobs, at),
       ...(typeof m.height === "number" ? { height: m.height } : {}),
+      ...(typeof m.part === "number" ? { part: m.part } : {}),
       ...(m.beyond ? { beyond: m.beyond } : {}),
       ...(m.focus ? { focusId: m.focus, linked: true } : {}),
       ...(m.icon ? { icon: m.icon } : {}),
@@ -335,6 +339,8 @@ function MapCanvas(props: {
   /** The model cannot be drawn here. */
   onFail: () => void;
   loadScene?: () => Promise<Loaded | null>;
+  /** The timeline's value, for what the model shows only for a part of the story. */
+  stage?: number;
 }) {
   const { map, points, pin } = props;
   const content: Size = { w: map.width, h: map.height };
@@ -364,8 +370,8 @@ function MapCanvas(props: {
   const look = useRef({ turn: 0, tilt: first });
   const [turned, setTurned] = useState<number | null>(null);
   const stands = useRef(new Map<string, Stand>());
-  const put = (key: string, x: number, y: number, height?: number) => (el: HTMLElement | null) => {
-    if (el) stands.current.set(key, { el, x, y, height, near: height === undefined ? floorBy(x, y) : undefined });
+  const put = (key: string, x: number, y: number, height?: number, part?: number) => (el: HTMLElement | null) => {
+    if (el) stands.current.set(key, { el, x, y, height, part, near: height === undefined ? floorBy(x, y) : undefined });
     else stands.current.delete(key);
   };
   // Where a marker stands: in 3D the picture's edge does not hold it back.
@@ -399,9 +405,14 @@ function MapCanvas(props: {
     if (!g || !s.w || !scene.gl.current) return;
     const c = camera(seenAt(viewRef.current, s), "plane", g, s);
     const paint = () => scene.gl.current?.draw(c, "plane", s, g);
+    const stand = (which: Map<string, Stand>) => putStands(which, c, "plane", g, s, scene.height, scene.ride);
     paint();
-    scene.animate(paint);
-    putStands(stands.current, c, "plane", g, s, scene.height);
+    scene.animate(() => {
+      paint();
+      const riding = [...stands.current].filter(([, p]) => p.part !== undefined);
+      if (riding.length) stand(new Map(riding));
+    });
+    stand(stands.current);
     const { turn, tilt } = look.current;
     setTurned(turn || tilt !== first ? turn : null);
   };
@@ -409,6 +420,10 @@ function MapCanvas(props: {
     if (g) drawing.current ||= requestAnimationFrame(() => draw.current());
   };
   useEffect(() => () => cancelAnimationFrame(drawing.current), []);
+  useEffect(() => {
+    scene.gl.current?.stage?.(props.stage);
+    redraw();
+  }, [props.stage, scene.ready]);
   const apply = (v: View) => {
     viewRef.current = v;
     if (g) return redraw();
@@ -619,7 +634,7 @@ function MapCanvas(props: {
           <button
             key={p.key}
             class={`marker${p.kind ? ` k k-${kindClass(p.kind)}` : ""}${p.done ? " done" : ""}${p.opened ? " opened" : ""}${sel?.key === p.key ? " sel" : ""}`}
-            ref={g && put(p.key, placeOf(p).x, placeOf(p).y, p.height)}
+            ref={g && put(p.key, placeOf(p).x, placeOf(p).y, p.height, p.part)}
             style={{ ...(g ? {} : { left: `${p.x}px`, top: `${p.y}px` }), ...(p.kind ? kindStyle(p.kind) : {}) }}
             aria-label={withUnit(p.title, p.unit)}
             title={withUnit(p.title, p.unit)}
@@ -939,7 +954,7 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
     () => [...(map?.markers ?? []), ...(fetched.id === map?.id ? fetched.list : [])].filter((m) => !m.map_id || m.map_id === map?.id),
     [map, fetched],
   );
-  const stops = useMemo(() => (tl ? mapStops(tl, mapMarkers) : []), [tl, mapMarkers]);
+  const stops = useMemo(() => (tl ? mapStops(tl, mapMarkers, looks["3d"] ? map?.model : undefined) : []), [tl, mapMarkers, map, looks["3d"]]);
   const nowValue = tl ? readValue(blobs, tl.read) : undefined;
   const nowIdx = stops.length && nowValue !== undefined ? (stopAt(stops, nowValue) ?? 0) : undefined;
   const storyMax = !spoilers && nowIdx !== undefined ? nowIdx : stops.length - 1;
@@ -1207,6 +1222,7 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
         onFail={flatFail}
         src={own ? own.src(map) : packUrl(gameId, map.image)}
         loadScene={own?.scene?.(map)}
+        stage={storyValue ?? tl?.stops[tl.stops.length - 1].value}
         gameId={gameId}
         points={points}
         marks={mapMarkers}

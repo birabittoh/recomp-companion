@@ -119,6 +119,10 @@ export interface SceneDrawing {
   draw: (c: Camera, shape: Shape, box: Size, g: GlobeBox) => void;
   /** Something in it moves: it is to be drawn again and again. */
   moves?: boolean;
+  /** Says how far the story is, for what is there only for a part of it; undefined: all of it is there. */
+  stage?: (value?: number) => void;
+  /** Where a part of the model was last drawn, as in partsAt; null while it is not there. */
+  part?: (n: number) => ArrayLike<number> | null;
   free: () => void;
 }
 

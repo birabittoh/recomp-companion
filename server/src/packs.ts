@@ -232,9 +232,10 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
   if (m.model !== undefined) {
     const d = m.model;
     const nums = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
-    if (!isObj(d) || !safeRel(d.src) || !safeRel(d.tiles) || !nums([d.tile, d.layers], 2) || !(nums(d.count, 3) || nums(d.count, 4)) || !nums(d.box, 4)) errors.push(`${at}: model needs src, tiles, tile, layers, count, box`);
+    if (!isObj(d) || !safeRel(d.src) || !safeRel(d.tiles) || !nums([d.tile, d.layers], 2) || ![3, 4, 5].some((n) => nums(d.count, n)) || !nums(d.box, 4)) errors.push(`${at}: model needs src, tiles, tile, layers, count, box`);
     else if (m.transform === undefined) errors.push(`${at}: model needs transform`);
     else if ((d.front !== undefined && typeof d.front !== "boolean") || (d.tilt !== undefined && !nums([d.tilt], 1))) errors.push(`${at}: model has a bad front or tilt`);
+    else if (d.during !== undefined && !(isObj(d.during) && Object.entries(d.during).every(([n, v]) => Number(n) >= 1 && Number(n) <= ((d.count as number[])[4] ?? 0) && duringOk(v)))) errors.push(`${at}: model has a bad during`);
   }
   if (m.alt !== undefined) {
     const a = m.alt;
@@ -257,6 +258,7 @@ function validateMap(m: Record<string, unknown>, i: number, errors: string[]): v
       if (k.dest !== undefined && typeof k.dest !== "string") errors.push(`${at}.markers[${j}]: bad dest`);
       if (k.flag !== undefined && typeof k.flag !== "number") errors.push(`${at}.markers[${j}]: bad flag`);
       if (k.height !== undefined && !Number.isFinite(k.height)) errors.push(`${at}.markers[${j}]: bad height`);
+      if (k.part !== undefined && !(Number.isInteger(k.part) && (k.part as number) >= 1)) errors.push(`${at}.markers[${j}]: bad part`);
       if (k.beyond !== undefined && !(Array.isArray(k.beyond) && k.beyond.length === 2 && k.beyond.every(Number.isFinite))) errors.push(`${at}.markers[${j}]: bad beyond`);
       if (k.flags !== undefined && (!Array.isArray(k.flags) || !k.flags.length || k.flags.some((f) => !isFlag(f)))) errors.push(`${at}.markers[${j}]: bad flags`);
       if (k.read !== undefined && !readOk(k.read)) errors.push(`${at}.markers[${j}]: bad read`);

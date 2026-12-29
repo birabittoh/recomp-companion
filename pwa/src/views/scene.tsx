@@ -108,19 +108,28 @@ export function useScene(gameId: string, shape: Shape | null, model: SceneModel 
     else if (near !== undefined) p.near = h;
     return k * h;
   };
-  return { canvas, gl, ready, height, animate };
+  /** Where something is now, if a part of the model takes it along. */
+  const ride = (p: Stand): { x: number; y: number } => {
+    const m = p.part === undefined ? null : gl.current?.part?.(p.part);
+    if (!m || !model) return p;
+    const [k, ox, oy] = model.at;
+    const [x, y, z] = [(p.x - ox) / k, p.height ?? 0, (p.y - oy) / k];
+    return { x: k * (m[0] * x + m[1] * y + m[2] * z + m[3]) + ox, y: k * (m[8] * x + m[9] * y + m[10] * z + m[11]) + oy };
+  };
+  return { canvas, gl, ready, height, animate, ride };
 }
 
 /** Something that stands on the ground, at a place of the map; `angle`: the way it faces, degrees clockwise from north.
  * Which ground, where there are several floors: `height` is its own, `near` about where it should be (the model's units). */
-export interface Stand { el: HTMLElement; x: number; y: number; angle?: number | null; moving?: boolean; height?: number; near?: number }
+export interface Stand { el: HTMLElement; x: number; y: number; angle?: number | null; moving?: boolean; height?: number; near?: number; part?: number }
 
 /** Moves all of them to where the camera sees their places; those on the far side are hidden (labels are the caller's). */
-export function putStands(stands: Map<string, Stand>, c: Camera, shape: Shape, g: GlobeBox, box: Size, height: (p: Stand) => number) {
+export function putStands(stands: Map<string, Stand>, c: Camera, shape: Shape, g: GlobeBox, box: Size, height: (p: Stand) => number, ride: (p: Stand) => { x: number; y: number } = (p) => p) {
   const at = new Map<string, { x: number; y: number; seen: boolean }>();
   for (const [key, p] of stands) {
     const h = height(p);
-    const q = project(c, shape, box, place(shape, g, p.x, p.y, h));
+    const to = ride(p);
+    const q = project(c, shape, box, place(shape, g, to.x, to.y, h));
     at.set(key, q);
     p.el.style.translate = `${q.x}px ${q.y}px`;
     if (p.el.classList.contains("ov-label")) continue;

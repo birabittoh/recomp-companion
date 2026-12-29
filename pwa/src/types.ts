@@ -70,6 +70,8 @@ export interface Marker {
   variants?: string[];
   /** On the map only while the pack's timeline value is in one of these [from, to] ranges (to included). */
   during?: [number, number][];
+  /** In 3D it goes about with that part of the map's model. */
+  part?: number;
   /** When it is there, as text ("Only at night"): in its card, spoilers or not. */
   when?: string;
   /** Shown only while the viewer scrubs the timeline: another place it stands for part of the game. */
@@ -270,8 +272,10 @@ export interface ModelFiles {
   v?: string;
   tile: number;
   layers: number;
-  /** Vertices, corners of opaque triangles, corners of see-through ones, billboards. */
-  count: [number, number, number, number?];
+  /** Vertices, corners of opaque triangles, corners of see-through ones, billboards, parts that go about by themselves. */
+  count: [number, number, number, number?, number?];
+  /** The parts that are there only while the pack's timeline value is in one of these ranges, by number. */
+  during?: Record<string, [number, number][]>;
   /** What moves on it: a vertex whose texture number is `layers` + i has the texture of moves[i]. */
   moves?: Moving[];
   /** Triangles show from their front only: a room is seen into through its near walls. */

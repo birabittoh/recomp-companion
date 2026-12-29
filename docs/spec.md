@@ -469,7 +469,7 @@ around the world: the PWA then offers the overview as a globe, in Mercator's pro
 An optional `model: { src, tiles, v, tile, layers, count, at, sea }` is the world in 3D: the PWA offers it as a 3D map, flat or, with
 `globe`, around the globe. `src` is a little endian file of `count: [vertices, solid, glass]`: per vertex i16 x, y (up), z
 (1/100 of a unit), i16 u, v (1/512 of a repeat), u8 texture, u8 opacity, u8 red, green, blue (the texture is multiplied by
-them), u8 unused; then u16 vertex numbers, three a triangle, `solid`
+them), u8 part (below; 0 for most); then u16 vertex numbers, three a triangle, `solid`
 of the opaque (or cut out) ones and `glass` of the blended ones. `tiles` is a picture of the `layers` textures, `tile` pixels
 square (a power of two), row by row. `at: [k, ox, oy]`: place (x, z) is at overview `(k*x + ox, k*z + oy)`. `sea: [{ tile, y,
 size, alpha? }]`, lowest first, are level sheets of water: texture, height, size of a repeat.
@@ -485,6 +485,14 @@ A fourth number in `count` (optional) is how many billboards the map has, parts 
 triangles: u16 first vertex, u16 how many, i16 x, y, z (1/100 of a unit) of the point it turns around, i8 x, y, z (1/127) of the axis
 it stays upright on (0, 0, 0: it turns every way), u8 unused. Their vertices are as seen from the front: around that point, x to the right, y up
 the axis, z to the viewer.
+A fifth number in `count` (optional, the fourth is then there too) is how many parts go about by themselves: smoke, leaves in
+the wind, a wheel. A vertex whose part is n goes with the nth, 0 stays; `sea` and what is seen around the globe do not go. They
+come last in the file: f32 seconds after which it starts again, u32 how many keys, and each key f32 second, then 12 f32, the first
+three rows of the matrix from its place at rest, in the file, to where it is; evenly from one key to the next. Of a billboard's
+vertices the matrix's 3 x 3 is applied to them around the point it turns around, and its last column is added to that point.
+A `model`'s `during` (optional), `{ part: [[from, to], ...] }`, keeps those parts out of sight unless the timeline's value is in one of
+the ranges (`to` included), as a marker's does; with no value known, it is as at the last stop. One that only comes and goes
+has a single key. A marker's `part` (optional) is the part of its map's model it goes about with, in 3D.
 A `model`'s `moves` (optional) are textures that change by themselves: a vertex, or a sheet of `sea`, whose texture is `layers` + i
 has moves[i], `{ texture, uv?, alpha?, picture?, hold? }`. The first three are tracks, `{ every, at: [[second, ...value]] }`, that
 start again after `every` seconds: `uv` is added to the texture's place, in repeats (u, v, then two factors the place is

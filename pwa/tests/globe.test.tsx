@@ -4,7 +4,7 @@ import { MAX_LAT, camera, clampScene, fromGlobe, moveScene, place, project, scen
 import type { GlobeBox, SceneView, Shape } from "../src/globe";
 import { parseOverview } from "../src/overview";
 import { MapsTab } from "../src/views/maps";
-import { heightAt, matrix, readMesh, split, texturesAt, trackAt } from "../src/worldmodel";
+import { heightAt, matrix, partThere, partsAt, readMesh, split, texturesAt, trackAt } from "../src/worldmodel";
 
 const g: GlobeBox = [-80, -80, 1536, 1152];
 const box = { w: 800, h: 560 };
@@ -297,5 +297,33 @@ describe("what moves on a model", () => {
     expect(out.slice(0, 16)).toEqual([0, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0.5, 1, 0]);
     expect(out.slice(16, 24)).toEqual([1, 1, 0, 0, 1, 1, 0, 0]);
     expect(out[27]).toBeCloseTo(-0.5);
+  });
+  it("reads the parts that go about, and where they are", () => {
+    // Three vertices, a triangle, one part that goes 4 up in 2 seconds and stays there for 2.
+    const b = new ArrayBuffer(3 * 16 + 6 + 8 + 2 * 52);
+    const d = new DataView(b);
+    [0, 1, 2].forEach((i) => d.setUint16(48 + 2 * i, i, true));
+    d.setUint8(2 * 16 + 15, 1);
+    d.setFloat32(54, 4, true);
+    d.setUint32(58, 2, true);
+    const still = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+    [[0, ...still], [2, ...still.map((v, k) => (k === 7 ? 4 : v))]].forEach((key, k) => key.forEach((v, n) => d.setFloat32(62 + 52 * k + 4 * n, v, true)));
+    const m = readMesh(b, [3, 3, 0, 0, 1])!;
+    expect([...m.part!]).toEqual([0, 0, 1]);
+    expect([...partsAt(m.parts!, 1)]).toEqual([...still, ...still.map((v, k) => (k === 7 ? 2 : v))]);
+    expect(partsAt(m.parts!, 3)[12 + 7]).toBe(4);
+    expect(readMesh(b, [3, 3, 0])).toBeNull();
+    expect(readMesh(b.slice(0, -4), [3, 3, 0, 0, 1])).toBeNull();
+    d.setUint8(15, 2);
+    expect(readMesh(b, [3, 3, 0, 0, 1])).toBeNull();
+  });
+  it("keeps parts out of sight outside their part of the story", () => {
+    const model = { src: "m", tiles: "t", tile: 1, layers: 1, count: [3, 3, 0, 0, 2] as [number, number, number, number, number], during: { "1": [[0, 4], [7, 9]] as [number, number][] } };
+    expect([0, 4, 5, 7, 10].map((v) => partThere(model, 1, v))).toEqual([true, true, false, true, false]);
+    expect([partThere(model, 2, 5), partThere(model, 1)]).toEqual([true, true]);
+    const one = { every: 1, at: [[0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]] };
+    const at = partsAt([one, one], 0, (n) => partThere(model, n, 5));
+    expect([...at.slice(12, 24)].every((v) => v === 0)).toBe(true);
+    expect(at[24]).toBe(1);
   });
 });
