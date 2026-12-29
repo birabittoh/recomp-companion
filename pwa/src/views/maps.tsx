@@ -82,8 +82,6 @@ interface Pin {
   label?: string;
 }
 
-/** Between two pictures of flowing water, 30 a second at most. */
-const FLOW_MS = 25;
 const KIND_IDS = ["chest", "npc", "save", "shop", "interact", "passage", "enemy"];
 const kindClass = (k: string) => (KIND_IDS.includes(k) ? k : "other");
 
@@ -395,34 +393,22 @@ function MapCanvas(props: {
   const whole = (s: Size): View => (g ? centerOn(g[0] + g[2] / 2, g[1] + g[3] / 2, fitOf(s), s) : fitView(content, s));
   const drawing = useRef(0);
   const draw = useRef(() => {});
-  const flowing = useRef(0);
   draw.current = () => {
     drawing.current = 0;
-    clearTimeout(flowing.current);
     const s = sizeRef.current;
     if (!g || !s.w || !scene.gl.current) return;
     const c = camera(seenAt(viewRef.current, s), "plane", g, s);
-    const picture = scene.gl.current;
-    const paint = () => {
-      picture.draw(c, "plane", s, g);
-      // Water flows on, as smoothly as the game's; what stands on the map stays where it is.
-      if (picture.flows && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
-        flowing.current = window.setTimeout(() => (drawing.current ||= requestAnimationFrame(() => { drawing.current = 0; paint(); })), FLOW_MS);
-    };
+    const paint = () => scene.gl.current?.draw(c, "plane", s, g);
     paint();
+    scene.animate(paint);
     putStands(stands.current, c, "plane", g, s, scene.height);
     const { turn, tilt } = look.current;
     setTurned(turn || tilt !== first ? turn : null);
   };
   const redraw = () => {
-    if (!g) return;
-    cancelAnimationFrame(drawing.current);
-    drawing.current = requestAnimationFrame(() => draw.current());
+    if (g) drawing.current ||= requestAnimationFrame(() => draw.current());
   };
-  useEffect(() => () => {
-    clearTimeout(flowing.current);
-    cancelAnimationFrame(drawing.current);
-  }, []);
+  useEffect(() => () => cancelAnimationFrame(drawing.current), []);
   const apply = (v: View) => {
     viewRef.current = v;
     if (g) return redraw();

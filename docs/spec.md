@@ -485,8 +485,12 @@ A fourth number in `count` (optional) is how many billboards the map has, parts 
 triangles: u16 first vertex, u16 how many, i16 x, y, z (1/100 of a unit) of the point it turns around, i8 x, y, z (1/127) of the axis
 it stays upright on (0, 0, 0: it turns every way), u8 unused. Their vertices are as seen from the front: around that point, x to the right, y up
 the axis, z to the viewer.
-A `model`'s `flow: [[texture, u, v]]` (optional, a map's own only) are textures that slide along, as water does: u, v repeats a
-second, added to the vertices' own. Whoever asks for less motion sees them still.
+A `model`'s `moves` (optional) are textures that change by themselves: a vertex, or a sheet of `sea`, whose texture is `layers` + i
+has moves[i], `{ texture, uv?, alpha?, picture?, hold? }`. The first three are tracks, `{ every, at: [[second, ...value]] }`, that
+start again after `every` seconds: `uv` is added to the texture's place, in repeats (u, v, then two factors the place is
+multiplied by before, if they are not 1), `alpha` multiplies the vertices' opacity, `picture` is another texture in its stead. The
+first two go evenly from one value to the next. `hold: [across, down]`: 1 where the texture does not repeat and its edge goes on.
+Whoever asks for less motion sees the first moment, still.
 A marker's `beyond: [x, y]` (optional, map pixels) is its place in 3D when that is past the picture, and `x`, `y` are on the edge.
 Ids missing from the variant's `maps` are skipped, titles and
 region labels (the `group`s) come from `maps`.

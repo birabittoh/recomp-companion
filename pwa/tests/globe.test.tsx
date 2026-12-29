@@ -4,7 +4,7 @@ import { MAX_LAT, camera, clampScene, fromGlobe, moveScene, place, project, scen
 import type { GlobeBox, SceneView, Shape } from "../src/globe";
 import { parseOverview } from "../src/overview";
 import { MapsTab } from "../src/views/maps";
-import { flowOf, heightAt, matrix, readMesh, split } from "../src/worldmodel";
+import { heightAt, matrix, readMesh, split, texturesAt, trackAt } from "../src/worldmodel";
 
 const g: GlobeBox = [-80, -80, 1536, 1152];
 const box = { w: 800, h: 560 };
@@ -282,7 +282,20 @@ describe("globe view", () => {
   });
 });
 
-it("slides only the textures that flow", () => {
-  // Three vertices: texture 0, 2 and 1; the second number is the opacity, which may equal a texture.
-  expect([...flowOf({ look: Uint8Array.from([0, 2, 2, 255, 1, 0]) }, [[2, 0.5, -0.25]])]).toEqual([0, 0, 0.5, -0.25, 0, 0]);
+describe("what moves on a model", () => {
+  it("goes evenly from value to value, or by steps, and begins again", () => {
+    const track = { every: 4, at: [[0, 0], [2, 1]] };
+    expect([0, 1, 2, 3, 5].map((t) => trackAt(track, t, true)[0])).toEqual([0, 0.5, 1, 1, 0.5]);
+    expect([0, 1, 2, 3, 5].map((t) => trackAt(track, t, false)[0])).toEqual([0, 0, 1, 1, 0]);
+  });
+  it("leaves the textures that do not move alone", () => {
+    const moves = [
+      { texture: 1, uv: { every: 10, at: [[0, 0, 0], [10, 0, -4]] } },
+      { texture: 0, alpha: { every: 1, at: [[0, 0.5]] }, picture: { every: 2, at: [[0, 0], [1, 1]] }, hold: [1, 0] as [number, number] },
+    ];
+    const out = [...texturesAt(2, moves, 1.25)];
+    expect(out.slice(0, 16)).toEqual([0, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0.5, 1, 0]);
+    expect(out.slice(16, 24)).toEqual([1, 1, 0, 0, 1, 1, 0, 0]);
+    expect(out[27]).toBeCloseTo(-0.5);
+  });
 });

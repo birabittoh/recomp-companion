@@ -1,6 +1,6 @@
 import { aroundTexture, ballPass, program, resize, sharpen } from "./globe";
 import type { Camera, SceneDrawing, Shape } from "./globe";
-import type { SceneModel } from "./types";
+import type { Moving, SceneModel, Track } from "./types";
 
 /** The 3D model of a map or of the world (spec 4, `model`), read. Places are in its own units. */
 export interface WorldMesh {
@@ -121,11 +121,35 @@ export function heightAt(m: WorldMesh, x: number, z: number, to: { near?: number
   return top === Infinity ? near! : top;
 }
 
-/** How the texture of each vertex slides, repeats a second. */
-export function flowOf(m: Pick<WorldMesh, "look">, flow: [number, number, number][]): Float32Array {
-  const by = new Map(flow.map(([tile, u, v]) => [tile, [u, v]]));
-  return Float32Array.from({ length: m.look.length }, (_, i) => by.get(m.look[i & ~1])?.[i & 1] ?? 0);
+/** The value of a track at a time: `even`, on its way to the next one. */
+export function trackAt({ every, at }: Track, seconds: number, even: boolean): number[] {
+  const t = seconds % every;
+  let i = at.length - 1;
+  while (i > 0 && at[i][0] > t) i--;
+  const [from, to] = [at[i], at[i + 1]];
+  if (!even || !to) return from.slice(1);
+  const part = Math.max(0, t - from[0]) / (to[0] - from[0]);
+  return from.slice(1).map((v, k) => v + (to[k + 1] - v) * part);
 }
+
+/** What each texture number stands for at a time, 8 numbers each: its texture, opacity, 1 or 0 for each way it does not
+ * repeat; then, in the second half, what its place is multiplied by and what is added. */
+export function texturesAt(layers: number, moves: Moving[], seconds: number): Float32Array {
+  const n = layers + moves.length;
+  const out = new Float32Array(n * 8);
+  for (let i = 0; i < n; i++) {
+    const m = moves[i - layers];
+    const [u, v, w = 1, h = 1] = m?.uv ? trackAt(m.uv, seconds, true) : [0, 0];
+    out.set([m ? (m.picture ? trackAt(m.picture, seconds, false)[0] : m.texture) : i, m?.alpha ? trackAt(m.alpha, seconds, true)[0] : 1, ...(m?.hold ?? [0, 0])], i * 4);
+    // Whole repeats are nothing to see, but cost precision.
+    const near = (x: number, by: number, hold?: number) => (by === 1 && !hold ? x % 1 : x);
+    out.set([w, h, near(u, w, m?.hold?.[0]), near(v, h, m?.hold?.[1])], (n + i) * 4);
+  }
+  return out;
+}
+
+/** Whether the viewer asked for less motion. */
+export const still = (): boolean => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 // A place of the model, on the plane or bent around the globe as globe.ts `place` does.
 const PLACE = `
@@ -133,9 +157,19 @@ uniform mat4 view;
 uniform vec4 rect;      // what goes once around, in the overview's units
 uniform vec3 fit;       // the model in those units
 uniform bool globe;
+uniform highp sampler2D textures;    // what texturesAt gives
+out vec3 tile;
+out float alpha;
+flat out vec2 held;
 out vec2 around;
 out vec3 world;
 out vec3 up;
+void paint(vec2 uv, float number, float opacity) {
+  vec4 is = texelFetch(textures, ivec2(int(number + 0.5), 0), 0), moved = texelFetch(textures, ivec2(int(number + 0.5), 1), 0);
+  tile = vec3(uv * moved.xy + moved.zw, is.x);
+  alpha = opacity * is.y;
+  held = is.zw;
+}
 void put(vec3 at) {
   vec2 o = at.xz * fit.x + fit.yz;
   around = (o - rect.xy) / rect.zw;
@@ -159,16 +193,11 @@ layout(location = 2) in vec2 look;
 layout(location = 3) in vec3 tint;
 layout(location = 4) in vec3 pivot;
 layout(location = 5) in vec4 axis;     // w: part of a billboard
-layout(location = 6) in vec2 flow;     // repeats a second
-uniform float time;     // seconds
 uniform mat3 facing;    // the camera's right, up and back
-out vec3 tile;
 out vec3 shade;
-out float alpha;
 ${PLACE}
 void main() {
-  tile = vec3(uv + fract(flow * time), look.x);
-  alpha = look.y / 255.0;
+  paint(uv, look.x, look.y / 255.0);
   shade = tint;
   vec3 p = at;
   if (axis.w > 0.0) {
@@ -188,9 +217,7 @@ void main() {
 const SEA_GRID = [128, 128];
 export const WATER = `#version 300 es
 uniform vec4 water;     // texture, height, size of a repeat, opacity
-out vec3 tile;
 out vec3 shade;
-out float alpha;
 ${PLACE}
 void main() {
   int cell = gl_VertexID / 6, corner = gl_VertexID % 6;
@@ -198,8 +225,7 @@ void main() {
   vec2 far = globe ? vec2(rect.z * 0.5, rect.z) : rect.zw;
   vec2 o = rect.xy + rect.zw * 0.5 + (q / vec2(${SEA_GRID.join(", ")}) * 2.0 - 1.0) * far;
   vec2 xz = (o - fit.yz) / fit.x;
-  tile = vec3(xz / water.z, water.x);
-  alpha = water.w;
+  paint(xz / water.z, water.x, water.w);
   shade = vec3(1.0);
   put(vec3(xz.x, water.y, xz.y));
 }`;
@@ -216,12 +242,13 @@ uniform bool lone;      // nothing goes on past the rectangle's sides
 in vec3 tile;
 in vec3 shade;
 in float alpha;
+flat in vec2 held;
 in vec2 around;
 in vec3 world;
 in vec3 up;
 out vec4 color;
 void main() {
-  vec4 t = texture(tiles, tile);
+  vec4 t = texture(tiles, vec3(mix(tile.xy, clamp(tile.xy, 0.01, 0.99), held), tile.z));
   bool whole = cut > 0.0;
   if (whole ? t.a * alpha < cut : t.a < 0.01) discard;
   vec3 c = t.rgb / t.a * shade;
@@ -283,7 +310,6 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
     buffer(4, fine.pivot as BufferSource, 3, gl.FLOAT);
     buffer(5, fine.axis as BufferSource, 4, gl.FLOAT);
   } else gl.vertexAttrib4f(5, 0, 0, 0, 0);
-  if (model.flow?.length) buffer(6, flowOf(fine, model.flow) as BufferSource, 2, gl.FLOAT);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, fine.index as BufferSource, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
@@ -307,7 +333,20 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   sharpen(gl, gl.TEXTURE_2D_ARRAY);
-  gl.activeTexture(gl.TEXTURE0);
+  const moves = model.moves ?? [];
+  const states = (seconds: number) => {
+    gl.activeTexture(gl.TEXTURE2);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, model.layers + moves.length, 2, gl.RGBA, gl.FLOAT, texturesAt(model.layers, moves, seconds));
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.activeTexture(gl.TEXTURE0);
+  };
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, model.layers + moves.length, 2);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  states(0);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   aroundTexture(gl);
 
@@ -317,13 +356,14 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
   gl.clearColor(0, 0, 0, 0);
   return {
     limit: gl.getParameter(gl.MAX_TEXTURE_SIZE),
-    flows: !!model.flow?.length,
+    moves: moves.length > 0,
     picture(c) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
       gl.generateMipmap(gl.TEXTURE_2D);
     },
     draw(c, _, box, g) {
       resize(gl, box);
+      if (moves.length && !still()) states(performance.now() / 1000);
       gl.depthMask(true);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);
@@ -339,8 +379,8 @@ export function modelDrawing(canvas: HTMLCanvasElement, model: SceneModel, mesh:
         gl.uniformMatrix3fv(u("facing"), false, [...c.right, ...c.up, ...c.back]);
         gl.uniform1i(u("globe"), shape === "globe" ? 1 : 0);
         gl.uniform1i(u("lone"), model.sea.length ? 0 : 1);
-        gl.uniform1f(u("time"), performance.now() / 1000);
         gl.uniform1i(u("tiles"), 1);
+        gl.uniform1i(u("textures"), 2);
         gl.uniform1i(u("over"), 0);
       }
       // What is opaque, then what shows it through: the sea's surface, and the soft edges of the ground. A cloth with

@@ -118,7 +118,7 @@ export interface SceneDrawing {
   picture: (c: HTMLCanvasElement) => void;
   draw: (c: Camera, shape: Shape, box: Size, g: GlobeBox) => void;
   /** Something in it moves: it is to be drawn again and again. */
-  flows?: boolean;
+  moves?: boolean;
   free: () => void;
 }
 

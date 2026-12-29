@@ -246,6 +246,21 @@ export interface OverviewLink {
   y2: number;
 }
 
+/** Values over time: [second, ...value], again from the first after `every` seconds. */
+export interface Track { every: number; at: number[][] }
+/** A texture that changes; what a track does not say stays as it is. */
+export interface Moving {
+  texture: number;
+  /** Added to its place, in repeats: u, v; then what the place is multiplied by first, if anything. Goes evenly from one to the next. */
+  uv?: Track;
+  /** Its opacity, 0 to 1. Goes evenly from one to the next. */
+  alpha?: Track;
+  /** Another texture in its stead, from that second on. */
+  picture?: Track;
+  /** Across, down: 1 where it does not repeat, its edge goes on. */
+  hold?: [number, number];
+}
+
 /** A 3D model of a map or of the world, as its file holds it (spec 4). */
 export interface ModelFiles {
   /** Pack relative: the triangles, and the sheet of their textures, `tile` pixels each, `layers` of them. */
@@ -257,8 +272,8 @@ export interface ModelFiles {
   layers: number;
   /** Vertices, corners of opaque triangles, corners of see-through ones, billboards. */
   count: [number, number, number, number?];
-  /** Textures that slide along, as water does: which, and by how many repeats a second. */
-  flow?: [number, number, number][];
+  /** What moves on it: a vertex whose texture number is `layers` + i has the texture of moves[i]. */
+  moves?: Moving[];
   /** Triangles show from their front only: a room is seen into through its near walls. */
   front?: boolean;
 }

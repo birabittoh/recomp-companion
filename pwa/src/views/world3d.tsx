@@ -55,7 +55,7 @@ export function World3d(props: OverviewProps & { onFail: () => void; spot: { cur
   const { ov, drawn } = useMemo(() => drawOneAlt(props.ov, props.maps, props.loc?.map_id ?? null), [props.ov, props.maps, props.loc?.map_id]);
   const currentId = drawn(props.currentId);
   const box = useRef<HTMLDivElement>(null);
-  const { canvas, gl, ready, height } = useScene(props.gameId, shape, model, props.onFail);
+  const { canvas, gl, ready, height, animate } = useScene(props.gameId, shape, model, props.onFail);
   const [size, setSize] = useState<Size>({ w: 0, h: 0 });
   const sizeRef = useRef(size);
   sizeRef.current = size;
@@ -103,7 +103,9 @@ export function World3d(props: OverviewProps & { onFail: () => void; spot: { cur
     if (!s.w || !gl.current) return;
     const v = seen();
     const c = camera(v, shape, g, s);
-    gl.current.draw(c, shape, s, g);
+    const paint = () => gl.current?.draw(c, shape, s, g);
+    paint();
+    animate(paint);
     props.spot.current = { x: v.x, y: v.y, zoom: v.scale / fit() };
     const at = putStands(spots.current, c, shape, g, s, height);
     // Seen as at first: nothing for the compass to do.

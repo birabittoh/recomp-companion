@@ -8,13 +8,15 @@ import { t } from "../i18n";
 import { track } from "../progress";
 import type { ModelFiles, SceneModel } from "../types";
 import type { Size } from "../viewport";
-import { heightAt, modelDrawing, readMesh } from "../worldmodel";
+import { heightAt, modelDrawing, readMesh, still } from "../worldmodel";
 import type { WorldMesh } from "../worldmodel";
 
 /** Texture pixels per unit of what is painted over the ground, where the graphics card allows it. */
 export const DETAIL = 2;
 /** How a model is first seen: this far off straight down. */
 export const TILT = 0.85;
+/** Milliseconds between two pictures of what moves by itself, besides the wait for the screen: about 30 a second. */
+const PAUSE = 25;
 /** Radians of tilt a pixel. */
 export const TILT_RATE = 0.006;
 
@@ -52,6 +54,20 @@ export function useScene(gameId: string, shape: Shape | null, model: SceneModel 
   const mesh = useRef<WorldMesh | null>(null);
   const heights = useRef(new Map<string, number>());
   const [ready, setReady] = useState(false);
+  const next = useRef({ timer: 0, frame: 0 });
+  const rest = () => {
+    clearTimeout(next.current.timer);
+    cancelAnimationFrame(next.current.frame);
+  };
+  /** After each picture: `paint` it again from time to time, if something in the model moves by itself. */
+  const animate = (paint: () => void) => {
+    rest();
+    if (!gl.current?.moves || still()) return;
+    next.current.timer = window.setTimeout(() => (next.current.frame = requestAnimationFrame(() => {
+      paint();
+      animate(paint);
+    })), PAUSE);
+  };
   useEffect(() => {
     const c = canvas.current;
     if (!shape || !c) return;
@@ -74,6 +90,7 @@ export function useScene(gameId: string, shape: Shape | null, model: SceneModel 
     });
     return () => {
       live = false;
+      rest();
       c.removeEventListener("webglcontextlost", lost);
       gl.current?.free();
       gl.current = null;
@@ -91,7 +108,7 @@ export function useScene(gameId: string, shape: Shape | null, model: SceneModel 
     else if (near !== undefined) p.near = h;
     return k * h;
   };
-  return { canvas, gl, ready, height };
+  return { canvas, gl, ready, height, animate };
 }
 
 /** Something that stands on the ground, at a place of the map; `angle`: the way it faces, degrees clockwise from north.
