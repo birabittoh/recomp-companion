@@ -11,6 +11,11 @@
 #include <sys/system_properties.h>
 #endif
 
+#ifdef __SWITCH__
+#include <switch/types.h>
+#include <switch/kernel/random.h>
+#endif
+
 #ifdef _WIN32
 #include <bcrypt.h>
 #ifdef _MSC_VER
@@ -246,6 +251,12 @@ int64_t rc_mono_ms(void) {
 }
 int64_t rc_unix_time(void) { return (int64_t)time(NULL); }
 
+#ifdef __SWITCH__
+int rc_random(void* buf, size_t n) {
+  randomGet(buf, n);
+  return 0;
+}
+#else
 int rc_random(void* buf, size_t n) {
   int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
   if (fd < 0) return -1;
@@ -261,9 +272,15 @@ int rc_random(void* buf, size_t n) {
   close(fd);
   return got == n ? 0 : -1;
 }
+#endif
 
 void rc_hostname(char* out, size_t n) {
   out[0] = 0;
+#ifdef __SWITCH__
+  /* gethostname is the console's address. */
+  snprintf(out, n, "Nintendo Switch");
+  return;
+#endif
 #ifdef __ANDROID__
   /* gethostname is "localhost" on every phone: the name is the maker and model. */
   char maker[PROP_VALUE_MAX] = "", model[PROP_VALUE_MAX] = "";
@@ -342,6 +359,14 @@ int rc_file_read(const char* path, uint8_t** data, size_t* len) {
 
 int rc_file_remove(const char* path) { return unlink(path); }
 
+#ifdef __SWITCH__
+/* One program runs at a time, and the card has no locks. */
+intptr_t rc_file_lock(const char* path) {
+  (void)path;
+  return 0;
+}
+void rc_file_unlock(intptr_t lock) { (void)lock; }
+#else
 intptr_t rc_file_lock(const char* path) {
   int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
   if (fd < 0) return -1;
@@ -354,6 +379,7 @@ intptr_t rc_file_lock(const char* path) {
 void rc_file_unlock(intptr_t lock) {
   if (lock != -1) close((int)lock);
 }
+#endif
 
 int rc_dir_foreach(const char* dir, void (*cb)(void*, const char*), void* user) {
   DIR* d = opendir(dir);
