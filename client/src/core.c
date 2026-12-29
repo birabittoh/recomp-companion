@@ -150,12 +150,15 @@ typedef struct {
 } qitem;
 
 /* A named binary document (spec 4.4). set: 0 unset, 1 value, 2 cleared (sends null).
-   The acked copy is only a hash: a restart begins with a full sync anyway. */
+   A restart begins with a full sync, so what was acked is not kept on disk. ack_data is
+   what the server has, to send only what changed in it; NULL when not known. */
 typedef struct {
   char name[33];
   uint8_t* data;
   size_t n;
   uint64_t hash, ack_hash;
+  uint8_t* ack_data;
+  size_t ack_n;
   int set, ack_valid, ack_null;
   /* In state.relay (spec 4.4a) by its SHA-256; the bytes only when a reply asks for them. */
   int relay, relay_send, relay_refused;
@@ -247,6 +250,7 @@ static struct G {
   int alb_set, alb_ack_valid;
   blob_st blobs[RC_MAX_BLOBS];
   int nblobs;
+  int blob_patch; /* the server takes patches */
   char akeys[RC_MAX_AKEYS][65]; /* keys the server holds an image for */
   int nakeys;
   aitem aq[RC_MAXA];
@@ -313,7 +317,10 @@ static void free_state(void) {
   free(G.inv_ack);
   free(G.alb);
   free(G.alb_ack);
-  for (int i = 0; i < G.nblobs; i++) free(G.blobs[i].data);
+  for (int i = 0; i < G.nblobs; i++) {
+    free(G.blobs[i].data);
+    free(G.blobs[i].ack_data);
+  }
   for (int i = 0; i < G.naq; i++) {
     free(G.aq[i].rgb);
     free(G.aq[i].jpg);
@@ -440,6 +447,51 @@ static void member_key(rc_buf* g, const char* id) {
 }
 
 enum { GRP_MS = 1, GRP_ST = 2, GRP_AC = 4, GRP_ALL = 7 };
+
+/* What changed in a blob since the server got it (spec 4.4):
+   {"from":"<hash of what it has>","patch":[offset,"<base64>",...]}. 0 when the whole is as good. */
+static int emit_blob_patch(rc_buf* out, const blob_st* e) {
+  enum { GAP = 16 }; /* unchanged bytes cheaper to send than a new piece */
+  size_t used = 0, n = e->n;
+  int first = 1;
+  char sha[65];
+  rc_buf b;
+  if (!G.blob_patch || !e->ack_valid || e->ack_null || !e->ack_data || e->ack_n != n) return 0;
+  rc_sha256_hex(e->ack_data, n, sha);
+  rc_buf_init(&b);
+  rc_buf_printf(&b, "{\"from\":\"%.16s\",\"patch\":[", sha);
+  for (size_t i = 0; i < n;) {
+    size_t end, stop;
+    char* tmp;
+    if (e->data[i] == e->ack_data[i]) {
+      i++;
+      continue;
+    }
+    end = i + 1;
+    for (stop = end; stop < n && stop - end < GAP; stop++)
+      if (e->data[stop] != e->ack_data[stop]) end = stop + 1;
+    used += end - i + GAP;
+    if (used > n / 2 || !(tmp = (char*)malloc(rc_b64_encoded_len(end - i) + 1))) {
+      rc_buf_free(&b);
+      return 0;
+    }
+    rc_b64_encode(e->data + i, end - i, tmp); /* no NUL */
+    rc_buf_printf(&b, "%s%zu,\"", first ? "" : ",", i);
+    rc_buf_append(&b, tmp, rc_b64_encoded_len(end - i));
+    rc_buf_putc(&b, '"');
+    free(tmp);
+    first = 0;
+    i = end;
+  }
+  rc_buf_puts(&b, "]}");
+  if (b.oom || first) {
+    rc_buf_free(&b);
+    return 0;
+  }
+  rc_buf_append(out, b.p, b.len);
+  rc_buf_free(&b);
+  return 1;
+}
 
 static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
   int first = 1;
@@ -618,8 +670,14 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
       int same = e->ack_valid && (e->set == 2 ? e->ack_null : !e->ack_null && e->ack_hash == e->hash);
       char* tmp = NULL;
       size_t n = 0;
+      rc_buf patch;
+      int patched;
       if (e->relay != relay || !e->set || (mode == M_DELTA && same)) continue;
-      if (e->set == 1 && relay) {
+      rc_buf_init(&patch);
+      patched = !relay && e->set == 1 && mode == M_DELTA && emit_blob_patch(&patch, e);
+      if (patched) {
+        /* below */
+      } else if (e->set == 1 && relay) {
         n = 64;
         if (!(tmp = dupstr(e->sha))) {
           b->oom = 1;
@@ -643,13 +701,22 @@ static void emit_state_ex(rc_buf* b, int mode, int commit, int groups) {
       any = 1;
       rc_buf_json_str(b, e->name);
       rc_buf_putc(b, ':');
-      if (tmp) {
+      if (patched) {
+        rc_buf_append(b, patch.p, patch.len);
+      } else if (tmp) {
         rc_buf_putc(b, '"');
         rc_buf_append(b, tmp, n);
         rc_buf_putc(b, '"');
         free(tmp);
       } else {
         rc_buf_puts(b, "null");
+      }
+      rc_buf_free(&patch);
+      free(e->ack_data);
+      e->ack_data = NULL;
+      if (!relay && e->set == 1 && (e->ack_data = (uint8_t*)malloc(e->n ? e->n : 1)) != NULL) {
+        memcpy(e->ack_data, e->data, e->n);
+        e->ack_n = e->n;
       }
       e->ack_valid = 1;
       e->ack_null = e->set == 2;
@@ -1446,9 +1513,11 @@ static void relay_refused(blob_st* e) {
 }
 
 /* `relay` in a reply has what becomes of each relayed document. One the server does
-   not know of (it restarted, or did not hear from us for long) is named again. */
+   not know of (it restarted, or did not hear from us for long) is named again. `blob_patch`: it
+   takes a blob as what changed in it. */
 static void relay_check(const rj* json) {
   const rj* all = rj_get(json, "relay");
+  G.blob_patch = rj_bool(json, "blob_patch", 0);
   if (!all || all->t != RJ_OBJ) return; /* a server without them */
   for (int i = 0; i < G.nblobs; i++) {
     blob_st* e = &G.blobs[i];

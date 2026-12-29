@@ -142,7 +142,7 @@ export async function pollHint(c: Ctx, d: DeviceRow): Promise<{ live: boolean; w
 }
 
 export async function pendingFor(c: Ctx, d: DeviceRow) {
-  return { requests: await takeRequests(c, d), ...(await pollHint(c, d)), catalogue_version: c.packs.get(d.game_id)?.catalogue_version ?? "", relay: relayStatus(c, d) };
+  return { blob_patch: true, requests: await takeRequests(c, d), ...(await pollHint(c, d)), catalogue_version: c.packs.get(d.game_id)?.catalogue_version ?? "", relay: relayStatus(c, d) };
 }
 
 export function registerLive(app: Hono, c: Ctx): void {

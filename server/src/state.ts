@@ -32,6 +32,21 @@ export function blobBytes(v: unknown): Buffer {
   if (typeof v !== "string" || v.length % 4 !== 0 || !B64_RE.test(v)) throw new HttpError(400, "bad_request");
   return Buffer.from(v, "base64");
 }
+/** A blob as its last bytes with some pieces changed: { from: their hash, patch: [offset, base64, ...] } (spec 4.4). */
+export function patchBlob(was: Blob | undefined, d: Record<string, unknown>): Buffer {
+  const p = d.patch;
+  if (typeof d.from !== "string" || !Array.isArray(p) || !p.length || p.length % 2) throw new HttpError(400, "bad_request");
+  // The device sends it whole next.
+  if (!was || was.h !== d.from) throw new HttpError(409, "blob_changed");
+  const out = Buffer.from(was.data, "base64");
+  for (let i = 0; i < p.length; i += 2) {
+    const at: unknown = p[i];
+    const bytes = blobBytes(p[i + 1]);
+    if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at + bytes.length > out.length) throw new HttpError(400, "bad_request");
+    bytes.copy(out, at);
+  }
+  return out;
+}
 export interface Sess { playing: boolean; label?: string; variant?: string; t: number }
 
 /** Internal per-device (or archived) state; stats carry a timestamp for last-writer-wins. */
@@ -103,8 +118,21 @@ export function mergeStates(docs: StateDoc[]): StateDoc {
   return out;
 }
 
+/** Goals that say `lowers` are what the newest blob says, whatever other devices or the past had (spec 4.4b). */
+export function lowered(state: StateDoc, pack: Pack | undefined): StateDoc {
+  const goals = pack?.milestones.filter((m) => m.lowers && m.read && state.milestones[m.id]);
+  if (!goals?.length || !state.blobs) return state;
+  const names = new Set(goals.map((m) => m.read!.blob));
+  const bytes = Object.fromEntries(Object.entries(state.blobs).filter(([k]) => names.has(k)).map(([k, b]) => [k, new Uint8Array(Buffer.from(b.data, "base64"))]));
+  for (const m of goals) {
+    const r = readMilestone(bytes, m);
+    if (r) state.milestones[m.id] = { ...r, at: r.done ? state.milestones[m.id].at : 0 };
+  }
+  return state;
+}
+
 /**
- * Milestones never go down and merge over all devices, but a page draws the newest blob alone. For
+ * Milestones never go down (but `lowers`) and merge over all devices, but a page draws the newest blob alone. For
  * those read from a blob, `now` is what that blob says, where it differs (spec 3.6).
  */
 export function withNow(milestones: StateDoc["milestones"], blobs: StateDoc["blobs"], pack: Pack | undefined): PublicState["milestones"] {

@@ -37,6 +37,8 @@ export interface Entry {
   steps?: number[];
   /** Milestones: reported by the game on each day played (its progress the local day number); each day is an event. */
   per_day?: boolean;
+  /** Milestones with a `read`: what it counts can be taken back, so its state goes down with the newest blob. */
+  lowers?: boolean;
   /** Milestones: the progress everybody begins with; up to it nothing is new. */
   start?: number;
   /** Roster character id the stat is about (hidden with them, spoilers). */
@@ -345,6 +347,7 @@ function validateExtras(raw: Record<string, unknown>, errors: string[]): void {
         if (typeof m.per_day !== "boolean") errors.push(`milestones[${i}]: per_day must be a boolean`);
         else if (m.per_day && (m.steps !== undefined || m.read !== undefined || m.total !== undefined)) errors.push(`milestones[${i}]: a per_day goal has no steps, read or total`);
       }
+      if (m.lowers !== undefined && (typeof m.lowers !== "boolean" || (m.lowers && m.read === undefined))) errors.push(`milestones[${i}]: lowers must be a boolean, on a goal with a read`);
       if (m.start !== undefined && (!Number.isInteger(m.start) || (m.start as number) < 1)) errors.push(`milestones[${i}]: start must be a positive integer`);
       if (m.image !== undefined && !safeRel(m.image)) errors.push(`milestones[${i}]: bad image`);
       if (m.link !== undefined) {

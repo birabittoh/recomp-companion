@@ -371,6 +371,42 @@ static void test_state_diff(void) {
     CHECK(rc__build_sync(1, &b) == RCOMP_OK);
     CHECK(strstr(b.p, "\"save\":\"aGVsbG8=\"") != NULL && strstr(b.p, "\"mac\":\"aGVs\"") != NULL);
     rc_buf_free(&b);
+    /* Only what changed, for a server that says it takes that; a full sync has it whole. */
+    {
+      static uint8_t part[1000];
+      const char* whole = "\"part\":\"";
+      const char* hash = "\"part\":{\"from\":\"541b3e9daa09b20b\",\"patch\":[10,\"BwAACQ==\",999,\"AQ==\"]}";
+      CHECK(rcomp_set_blob("part", part, sizeof part) == RCOMP_OK);
+      rc_buf_init(&b);
+      CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+      CHECK(strstr(b.p, whole) != NULL);
+      rc_buf_free(&b);
+      for (int i = 0; i < 4; i++) {
+        /* 0: the server has not said so; 1: a patch; 2: most of it changed; 3: a full sync */
+        if (i == 1) rc__relay_reply("{\"blob_patch\":true}");
+        memset(part, i == 2 ? 5 : 0, sizeof part);
+        if (i != 1) part[0] = (uint8_t)(i == 0 ? 1 : 2);
+        if (i == 1) {
+          CHECK(rcomp_set_blob("part", part, sizeof part) == RCOMP_OK);
+          rc_buf_init(&b);
+          CHECK(rc__build_sync(1, &b) == RCOMP_OK); /* zeros again: what `from` names */
+          rc_buf_free(&b);
+          part[10] = 7;
+          part[13] = 9;
+          part[999] = 1;
+        }
+        CHECK(rcomp_set_blob("part", part, sizeof part) == RCOMP_OK);
+        rc_buf_init(&b);
+        CHECK(rc__build_sync(i == 3, &b) == RCOMP_OK);
+        CHECK(strstr(b.p, i == 1 ? hash : whole) != NULL);
+        rc_buf_free(&b);
+      }
+      CHECK(rcomp_clear_blob("part") == RCOMP_OK);
+      rc_buf_init(&b);
+      CHECK(rc__build_sync(0, &b) == RCOMP_OK);
+      rc_buf_free(&b);
+      rc__relay_reply("{\"relay\":{}}");
+    }
     CHECK(rcomp_set_blob("other", big, sizeof big) == RCOMP_ERR_LIMIT); /* 128 KiB together */
     CHECK(rcomp_clear_blob("mac") == RCOMP_OK);
     rc_buf_init(&b);

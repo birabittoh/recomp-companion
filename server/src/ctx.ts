@@ -10,7 +10,7 @@ import type { BlobStore } from "./blob.js";
 import type { PackRegistry } from "./packs.js";
 import { tx } from "./db.js";
 import { type Gate, HttpError, RateLimiter, randomB64u, randomHex, rateLimited, sha256Hex } from "./util.js";
-import { emptyDefs, emptyState, mergeStates, type Defs, type StateDoc } from "./state.js";
+import { emptyDefs, emptyState, lowered, mergeStates, type Defs, type StateDoc } from "./state.js";
 
 export const SESSION_COOKIE = "rcomp_sid";
 
@@ -228,7 +228,7 @@ export async function mergedState(c: Ctx, userId: string, gameId: string): Promi
   const rows = await c.db
     .prepare("SELECT state FROM devices WHERE user_id = ? AND game_id = ? AND token_hash IS NOT NULL")
     .all(userId, gameId) as { state: string }[];
-  return mergeStates([(await loadBase(c, userId, gameId)).state, ...rows.map((r) => JSON.parse(r.state) as StateDoc)]);
+  return lowered(mergeStates([(await loadBase(c, userId, gameId)).state, ...rows.map((r) => JSON.parse(r.state) as StateDoc)]), c.packs.get(gameId));
 }
 
 /** Deletes a device but keeps its progress by folding it into the archived base. */

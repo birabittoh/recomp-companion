@@ -202,7 +202,7 @@ RCOMP_API int rcomp_submit_album_image_rgba(const char* key, const uint8_t* rgba
    reads. name is [a-z0-9_-]{1,32}; at most 8 blobs, 128 KiB together
    (RCOMP_ERR_LIMIT). The bytes are copied and hashed: an unchanged blob is no
    change, so it may be set on every poll. Never blocks, no I/O. A changed blob
-   goes out whole in the next sync. rcomp_clear_blob sends null (the server
+   goes out in the next sync, only the bytes that changed where the server takes that. rcomp_clear_blob sends null (the server
    drops it); a blob never set is left as the server has it. */
 RCOMP_API int rcomp_set_blob(const char* name, const void* data, size_t len);
 RCOMP_API int rcomp_clear_blob(const char* name);

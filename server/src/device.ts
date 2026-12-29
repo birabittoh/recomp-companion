@@ -6,7 +6,7 @@ import {
 } from "./ctx.js";
 import { GAME_RE, HttpError, ID_RE, newPairCode, normalizePairCode, randomB64u, randomHex, safeEqual, sha256Hex } from "./util.js";
 import {
-  BLOB_RE, MAX_BLOBS, blobBytes, emptyState, flagReader, mergeCatalogue, publicState, splitKey, type Actor, type AlbumEntry, type AS, type Defs, type Flags, type Inventory, type Loc, type MS, type StateDoc,
+  BLOB_RE, MAX_BLOBS, blobBytes, emptyState, patchBlob, flagReader, mergeCatalogue, publicState, splitKey, type Actor, type AlbumEntry, type AS, type Defs, type Flags, type Inventory, type Loc, type MS, type StateDoc,
 } from "./state.js";
 import { shotQuota, storeShot } from "./shots.js";
 import { albumMissing, storeAlbumImage } from "./album.js";
@@ -215,8 +215,9 @@ function parseBlobs(v: unknown, cur: StateDoc["blobs"], t: number): StateDoc["bl
       delete out[name];
       continue;
     }
-    const bytes = blobBytes(d);
-    out[name] = { data: d as string, h: sha256Hex(bytes).slice(0, 16), size: bytes.length, t };
+    const patched = isObj(d);
+    const bytes = patched ? patchBlob(cur?.[name], d) : blobBytes(d);
+    out[name] = { data: patched ? bytes.toString("base64") : d as string, h: sha256Hex(bytes).slice(0, 16), size: bytes.length, t };
   }
   const all = Object.values(out);
   if (all.length > MAX_BLOBS.n) throw new HttpError(413, "too_many");
@@ -260,7 +261,7 @@ function daysPlayed(out: StateDoc, cur: StateDoc, pack: Pack | undefined, touche
 
 /**
  * Milestones, stats and flags the pack reads out of the blobs (spec 4.4). Milestones are sticky
- * across saves. What the first blobs of a device already hold is its baseline, not news.
+ * across saves, but those that say `lowers`. What the first blobs of a device already hold is its baseline, not news.
  */
 function derive(out: StateDoc, cur: StateDoc, t: number, pack: Pack | undefined, touched: Touched): void {
   if (!pack || !out.blobs) return;
@@ -270,8 +271,8 @@ function derive(out: StateDoc, cur: StateDoc, t: number, pack: Pack | undefined,
     const r = m.read && readMilestone(bytes, m);
     if (!r) continue;
     const was = cur.milestones?.[m.id];
-    const done = r.done || !!was?.done;
-    out.milestones[m.id] = { done, progress: Math.max(r.progress, was?.progress ?? 0), at: was?.done ? was.at : done && !first ? t : 0 };
+    const done = r.done || (!m.lowers && !!was?.done);
+    out.milestones[m.id] = { done, progress: m.lowers ? r.progress : Math.max(r.progress, was?.progress ?? 0), at: !done ? 0 : was?.done ? was.at : !first ? t : 0 };
     if (done && !was?.done && !first) touched.milestones.push(m.id);
   }
   for (const s of pack.stats) {

@@ -239,7 +239,7 @@ per device (429). The key does not have to be in the synced album yet.
 * `GET  /api/v1/games/:game_id` → `{ pack (theme, maps), catalogue (merged
   categories/milestones/stats/achievements, secrets redacted unless done),
   state, summary }`. A milestone read from a blob (`read`) keeps its highest
-  progress over all saves and devices; where the newest blob, the one the pages
+  progress over all saves and devices (but `lowers`, 4.4b); where the newest blob, the one the pages
   draw, says otherwise its state carries `now: { done, progress }`. A signed-in player with no device and no stored state for
   the game gets the guest browsing reply instead (below): the pack with
   `guest: true`, `presence: null` and an empty state, built with their spoiler
@@ -823,7 +823,12 @@ A game whose save or memory already holds everything can report it as it is:
 `state.blobs: { "save": "<base64>" }` in a sync. At most 8 blobs, 128 KiB together
 (413), names `[a-z0-9_-]{1,32}`. Each is replaced on its own, `null` removes it, the
 newest device wins, and a full sync without `blobs` keeps the last ones (no save is
-loaded yet). Replies carry `state.blobs.<name>: {hash, size, updated_at}`; the bytes
+loaded yet). A blob that did not change is not sent. One that changed goes as what changed in
+it, once a `sync` or `ping` reply has said `blob_patch: true`: `{ "from": "<hash>", "patch":
+[132, "<base64>", 11200, "<base64>"] }`, offsets and the bytes there now, over the bytes this
+device sent last, of the same size, whose hash (below) is `from`. 409 `blob_changed` when the
+server has others: like after any failed sync, the next one is full, with the blobs whole.
+Replies carry `state.blobs.<name>: {hash, size, updated_at}`; the bytes
 are at `GET /api/v1/games/:game_id/blobs/:name?v=<hash>`.
 
 #### 4.4a Relayed documents
@@ -875,7 +880,9 @@ A milestone or stat with a `read` takes its value from a blob, on the server:
   used) are combined by `agg`: `count` those within `min` (default 1) to `max`, `max`
   or `sum`.
 * `scale` multiplies, `plus` adds up to 8 more reads.
-* A milestone is done once the value reaches `total` (1 without one) and stays done.
+* A milestone is done once the value reaches `total` (1 without one) and stays done. With
+  `"lowers": true` it is what the newest blob says instead, over all devices, and goes down
+  with it; what the history (8.3) recorded stays, and a step reached again is not news twice.
   What the first blob of a device already holds is a baseline: no timeline events.
 * `flags_read: { "blob", "at", "bytes", "first" }` (pack level) takes `state.flags`
   out of a blob.

@@ -181,6 +181,65 @@ test("steps: one goal, an event per step passed, titled with the step", async ()
   }
 });
 
+test("a blob can be sent as what changed in it", async () => {
+  const t = mk();
+  try {
+    const ck = await t.login();
+    const { token } = await t.pair(ck, "auth");
+    const sync = (save: unknown) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "auth", state: { blobs: { save } } } });
+    const now = async () => (await t.call("GET", "/api/v1/games/auth", { cookie: ck })).json.state.blobs.save;
+    const b64 = (...x: number[]) => Buffer.from(x).toString("base64");
+    const first = await sync(b64(1, 2, 3, 4, 5));
+    assert.equal(first.json.blob_patch, true);
+    const from = (await now()).hash;
+    assert.equal((await sync({ from, patch: [1, b64(9), 3, b64(7, 8)] })).status, 200);
+    const after = await now();
+    await sync(b64(1, 9, 3, 7, 8));
+    assert.equal((await now()).hash, after.hash);
+    assert.deepEqual([after.size, after.hash === from], [5, false]);
+    assert.equal((await sync({ from, patch: [0, b64(1)] })).status, 409);
+    for (const patch of [[4, b64(1, 2)], [-1, b64(1)], [0], [], ["0", b64(1)], [0, "?"]]) assert.equal((await sync({ from: after.hash, patch })).status, 400);
+    assert.equal((await now()).hash, after.hash);
+  } finally {
+    await t.close();
+  }
+});
+
+test("lowers: a goal goes down with the newest blob, on any device; its history stays", async () => {
+  const t = mk();
+  try {
+    const pack = t.ctx.packs.get("auth")!;
+    pack.milestones.push({ id: "titles", title: "Titles", total: 10, steps: [2, 5, 10], lowers: true, read: { blob: "save", at: 0 } });
+    pack.milestones.push({ id: "kills", title: "Kills", total: 10, read: { blob: "save", at: 0 } });
+    const ck = await t.login();
+    const one = (await t.pair(ck, "auth")).token;
+    const two = (await t.pair(ck, "auth")).token;
+    const sync = (token: string, n: number) => t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "auth", state: { blobs: { save: Buffer.from([n]).toString("base64") } } } });
+    const goals = async () => (await t.call("GET", "/api/v1/games/auth", { cookie: ck })).json.state.milestones;
+    const events = async () => (await t.call("GET", "/api/v1/games/auth/timeline", { cookie: ck })).json.events.map((e: { id: string }) => e.id).filter((id: string) => id.startsWith("titles"));
+    await sync(one, 1);
+    await sync(one, 10);
+    assert.equal((await goals()).titles.done, true);
+    const steps = await events();
+    assert.equal(steps.length, 3);
+    await sync(one, 3);
+    assert.deepEqual((await goals()).titles, { done: false, progress: 3, at: 0 });
+    assert.equal((await goals()).kills.done, true);
+    await sync(one, 6);
+    assert.equal((await goals()).titles.progress, 6);
+    assert.deepEqual(await events(), steps);
+    // Another device, with the newest save, has fewer.
+    t.clock.t += 5000;
+    await sync(two, 4);
+    assert.equal((await goals()).titles.progress, 4);
+    const errs = (x: object) => validatePack({ schema: 1, id: "g", title: "G", milestones: [{ id: "m", title: "m", ...x }] }, "g").errors;
+    assert.deepEqual(errs({ lowers: true, read: { blob: "s", at: 0 } }), []);
+    assert.equal(errs({ lowers: true }).length, 1);
+  } finally {
+    await t.close();
+  }
+});
+
 test("per_day: each day the game reports the goal is one event and a picture; its progress counts the days", async () => {
   const t = mk();
   try {
