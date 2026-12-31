@@ -738,8 +738,8 @@ function MapCanvas(props: {
                   </>
                 );
                 return l.page
-                  ? <a key={`${l.page}:${l.id}`} class="chip" href={linkHref(props.data, props.gameId, l)}>{body}</a>
-                  : <span key={`plain:${i}`} class="chip plain">{body}</span>;
+                  ? <a key={`${l.page}:${l.id}`} class={`chip${l.current ? " current" : ""}`} aria-current={l.current || undefined} href={linkHref(props.data, props.gameId, l)}>{body}</a>
+                  : <span key={`plain:${i}`} class={`chip plain${l.current ? " current" : ""}`} aria-current={l.current || undefined}>{body}</span>;
               })}
             </div>
           )}

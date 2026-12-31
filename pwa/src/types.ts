@@ -62,8 +62,9 @@ export interface Marker {
   /** A sign after the title (a chest's gold). */
   unit?: Sign;
   /** Page entries the card links to (what lives here, what a chest holds); without page and id a chip that links
-   * nowhere. `amount` (a price) and `unit` follow the title, then `note` (a chance), small. */
-  links?: ((PageLink | { page?: undefined; id?: undefined }) & { title: string; icon?: string; amount?: number; unit?: Sign; note?: string })[];
+   * nowhere. `amount` (a price) and `unit` follow the title, then `note` (a chance), small. `current`: the one of them
+   * that is so now, which stands out. */
+  links?: ((PageLink | { page?: undefined; id?: undefined }) & { title: string; icon?: string; amount?: number; unit?: Sign; note?: string; current?: boolean })[];
   /** Enemy markers: the game's object id, matches a live actor id. */
   object_id?: number;
   /** Shown only for these game variants. */

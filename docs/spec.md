@@ -902,7 +902,8 @@ map `"pixelated": true`, which enlarges low resolution art with hard edges. A ma
 `image` is a pack relative picture used as a mask (its opaque pixels take the colour), `text` stands for it
 where no picture fits (tooltips, labels). A title of digits only, with a unit, is an amount: shown with
 the thousands separator of the reader's language. A chip's `amount` (a number, a price) is written so between title and unit; its
-`note` (plain text, a chance) comes last, small. A map's
+`note` (plain text, a chance) comes last, small. `current: true` makes the chip that is so now stand out
+(what a chest holds at this moment, of all it can). A map's
 `aliases: ["20043"]` are other ids the game reports for the same map. A map's
 `parent: "100"` is the map it is inside of: zooming out goes there, not to the overview.
 A map's `world: { "k", "ox", "oy" }` says it is the whole world (a game's sailing map): the

@@ -115,6 +115,15 @@ describe("Maps an extension makes", () => {
     expect(herb.textContent).toBe("Herb 2,000");
   });
 
+  it("make the link that is so now stand out", () => {
+    const chest = [{ ...maps[0], markers: [{ id: "x", x: 5, y: 5, title: "Box", kind: "chest", links: [{ title: "Herb" }, { title: "Sword", current: true }] }] }];
+    const d = data();
+    const { container } = render(<MapsTab data={{ ...d, pack: { ...d.pack!, maps: chest } }} gameId="g" params={new URLSearchParams("floor=1")} spoilers online own={own} />);
+    fireEvent.click(screen.getByTitle("Box"));
+    expect([...container.querySelectorAll(".map-links .chip.current")].map((e) => e.textContent)).toEqual(["Sword"]);
+    expect(container.querySelector('.map-links [aria-current="true"]')!.textContent).toBe("Sword");
+  });
+
   it("let Find me lead elsewhere when the player is on none of them", () => {
     const onFindElsewhere = vi.fn();
     render(tab("floor=1", { onFindElsewhere }));
