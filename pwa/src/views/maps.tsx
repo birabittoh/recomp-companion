@@ -15,6 +15,7 @@ import { effectiveVariant, matchesVariant } from "../variant";
 import { extension } from "../ext";
 import type { MapArea } from "../ext";
 import { MapAreas } from "./mapareas";
+import { MarkerFinder } from "./markerlist";
 import { findMap } from "../mapalias";
 import { ActorAnimator, PinAnimator, pinAngle } from "../pin";
 import { flagReader } from "../flags";
@@ -36,7 +37,8 @@ import { altMembers, altView, collapseAlts, locOnSibling, rememberAlt, sameAltGr
 import { MAX_SCALE, centerOn, clampView, fitScale, fitView, parseAt, zoomAt } from "../viewport";
 import type { Size, View } from "../viewport";
 
-interface Pt {
+/** A marker as the map shows it. */
+export interface Pt {
   key: string;
   x: number;
   y: number;
@@ -226,7 +228,9 @@ function redact(p: Pt): Pt {
 
 // One fetch per file for the life of the page; failures are not cached so a retry works.
 const srcCache = new Map<string, Promise<Marker[]>>();
-export function loadMarkers(gameId: string, map: GameMap, variant: string | null): Promise<Marker[]> {
+export const loadMarkers = (gameId: string, map: GameMap, variant: string | null): Promise<Marker[]> => fetchMarkers(gameId, map, variant).catch(() => []);
+/** The same, but fails when the file cannot be had. */
+function fetchMarkers(gameId: string, map: GameMap, variant: string | null): Promise<Marker[]> {
   if (!map.markers_src) return Promise.resolve([]);
   const url = packUrl(gameId, map.markers_src);
   let p = srcCache.get(url);
@@ -234,9 +238,9 @@ export function loadMarkers(gameId: string, map: GameMap, variant: string | null
     p = track(fetch(url))
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j) => (Array.isArray(j) ? (j as Marker[]) : Array.isArray(j?.markers) ? (j.markers as Marker[]) : []))
-      .catch(() => {
+      .catch((e) => {
         srcCache.delete(url);
-        return [] as Marker[];
+        throw e;
       });
     srcCache.set(url, p);
   }
@@ -302,6 +306,10 @@ function packPoints(map: GameMap, fetched: Marker[], flag: (n: number) => boolea
     }));
 }
 
+/** With spoilers off, only what may be shown, and no more of it than that. */
+const unspoilt = (points: Pt[], spoilers: boolean): Pt[] =>
+  spoilers ? points : points.filter((p) => !p.kind || kindInfo(p.kind).spoiler !== "hide" || p.opened).map(redact);
+
 function MapCanvas(props: {
   data: GameData;
   map: GameMap;
@@ -315,6 +323,8 @@ function MapCanvas(props: {
   actors: ActorPin[];
   focusId: string | null;
   focusKey: string | null;
+  /** Counts the requests for `focusKey`, so the same one can be asked for again. */
+  focusTurn: number;
   /** Pack pixels to frame (a link from the equipment list); the marker there opens its card. */
   focusAt: { x: number; y: number } | null;
   locate: boolean;
@@ -535,7 +545,7 @@ function MapCanvas(props: {
     const at = props.focusAt;
     const atPt = at ? points.find((p) => Math.abs(p.x - at.x) <= 2 && Math.abs(p.y - at.y) <= 2) : undefined;
     const focusPt = props.focusId ? points.find((p) => p.focusId === props.focusId) : undefined;
-    const id = `${map.id}|${props.focusId}|${focusPt?.key ?? ""}|${props.locate}|${wanted ? props.focusKey : ""}|${at ? `${at.x},${at.y},${atPt?.key ?? ""}` : ""}`;
+    const id = `${map.id}|${props.focusId}|${focusPt?.key ?? ""}|${props.locate}|${wanted ? `${props.focusKey}:${props.focusTurn}` : ""}|${at ? `${at.x},${at.y},${atPt?.key ?? ""}` : ""}`;
     if (framed.current === id) {
       set(viewRef.current);
       return;
@@ -558,7 +568,7 @@ function MapCanvas(props: {
       commit(keep(centerOn(to.x, to.y, Math.max(fit * 3, 0.5), size), size));
       if ("title" in target) setSel(target as Pt);
     } else commit(keep(whole(size), size));
-  }, [size.w, size.h, map.id, props.focusId, props.locate, props.focusKey, props.focusAt?.x, props.focusAt?.y, points]);
+  }, [size.w, size.h, map.id, props.focusId, props.locate, props.focusKey, props.focusTurn, props.focusAt?.x, props.focusAt?.y, points]);
 
   // Follow mode: the frame loop keeps the player centred. Entering, resizing and
   // leaving resync the loop and the committed view state.
@@ -863,6 +873,7 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
   const requested = askedWorld ? null : (findMap(maps, asked)?.id ?? asked);
   const [mapId, setMapId] = useState(() => requested ?? (lastLoc && maps.some((m) => m.id === lastLoc.map_id) ? lastLoc.map_id : maps[0]?.id));
   const [arrive, setArrive] = useState<string | null>(null);
+  const [arriveTurn, setArriveTurn] = useState(0);
   // Set once Find me jumps maps, so a ?focus= marker does not out-rank the player framing.
   const [dropFocus, setDropFocus] = useState(false);
   const [shaded, setShaded] = useState<{ id: string; areas: MapArea[] } | null>(null);
@@ -1003,8 +1014,16 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
           out.push({ key: `ms:${m.id}:${n}`, x: k.x, y: k.y, title: milestoneTitle(m), detail: pt(k.detail), done: m.done, focusId: m.id });
       });
     }
-    return spoilers ? out : out.filter((p) => !p.kind || kindInfo(p.kind).spoiler !== "hide" || p.opened).map(redact);
+    return unspoilt(out, spoilers);
   }, [map, data.catalogue, data.state.milestones, fetched, flag, blobs, liveHere, spoilers, storyAt]);
+
+  // The list of a kind's markers goes by the save's own point of the game, wherever the slider is.
+  const loadAll = useCallback((m: GameMap) => fetchMarkers(gameId, m, variant), [gameId, variant]);
+  const pointsOf = useCallback(
+    (m: GameMap, list: Marker[], read: Blobs) =>
+      unspoilt(packPoints(m, list, flag, read, tl && nowValue !== undefined ? { value: nowValue, read: tl.read, away: false } : undefined), spoilers),
+    [flag, tl, nowValue, spoilers],
+  );
 
   const tf = map?.transform;
   const actors = useMemo<ActorPin[]>(() => {
@@ -1153,6 +1172,16 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
     setMapId(id);
   };
 
+  // One picked from the list: its map with its card open, whatever hides it here.
+  const showMarker = (m: GameMap, p: Pt) => {
+    if (p.kind && hidden.includes(p.kind)) setHidden(hidden.filter((k) => k !== p.kind));
+    setStoryPick(null);
+    if (nowValue === undefined) setStoryOn(false);
+    pick(m.id);
+    setArrive(p.key);
+    setArriveTurn(arriveTurn + 1);
+  };
+
   const info = ovOpen ? world : map;
   const infoId = info?.id;
   const shade = useCallback((areas: MapArea[]) => infoId && setShaded({ id: infoId, areas }), [infoId]);
@@ -1180,6 +1209,7 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
         {(own || rows.length >= PICKER_MIN) && <MapPicker maps={rows} current={map} hereId={hereRow} onPick={pick} />}
         {openOverview && !ovOpen && <button class="chip" onClick={() => openOverview(null)}><Icon name="globe" /> {t("World")}</button>}
         {stops.length > 0 && !ovOpen && <button class="chip" aria-pressed={storyOn} onClick={toggleStory}><Icon name="timeline" /> {t("Timeline")}</button>}
+        {!own && <MarkerFinder data={data} gameId={gameId} maps={maps} load={loadAll} points={pointsOf} onPick={showMarker} />}
       </div>
       {stops.length > 0 && storyOn && !ovOpen && (
         <TimelineBar stops={stops} idx={storyIdx} max={storyMax} now={nowIdx} details={spoilers || nowIdx !== undefined} onPick={(i) => setStoryPick(stops[i].value)} />
@@ -1249,6 +1279,7 @@ export function MapsTab({ data, gameId, params, spoilers, online, own }: { data:
         actors={shownActors}
         focusId={dropFocus ? null : params.get("focus")}
         focusKey={arrive}
+        focusTurn={arriveTurn}
         focusAt={dropFocus ? null : parseAt(params.get("at"))}
         // An extension's maps may be small, where going near would fill the view with a few tiles: they are followed whole.
         locate={!own && params.get("locate") === "1"}

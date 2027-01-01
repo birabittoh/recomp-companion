@@ -280,6 +280,13 @@ the mock player walks a circle in Harbor Town with a heading.
 The address follows what is on screen without adding history entries: `?map=<id>`
 (an alias works too) or `?world=1` for the overview, so any map can be linked.
 
+"Find markers" above the map (`src/views/markerlist.tsx`) lists every marker of one
+kind over all the maps, by map group, as the maps would show them now (the save's
+point of the timeline, spoiler rules, done ticks); the search also looks at what
+they hold. It loads every map's `markers_src` when first opened. Picking one opens
+its map with its card, and turns its kind on for the visit. Overview-only markers
+and those without a kind are not listed, and an extension's own maps have no list.
+
 A link may carry `at=<x>,<y>` (pack pixels, parsed by `parseAt` in
 `src/viewport.ts`): the map frames those exact pixels and opens the card of the
 marker within 2 px, when there is one. Items page sources use it, since a

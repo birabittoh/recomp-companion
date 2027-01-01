@@ -261,6 +261,15 @@ a.equip-link { color: inherit; text-decoration: none; }
 .sheet-group { position: sticky; top: 0; background: var(--surface); padding: 10px 4px 4px; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .sheet-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 8px; border: 0; border-radius: calc(var(--radius) * 0.71); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .sheet-item[aria-current="true"] { background: color-mix(in srgb, var(--primary) 22%, transparent); }
+.marker-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.marker-head svg, .marker-row svg { width: 18px; height: 18px; flex: none; color: var(--kc); }
+.marker-search { flex: none; margin-bottom: 8px; }
+.marker-row { display: inline-flex; align-items: center; gap: 10px; }
+.marker-text { display: grid; gap: 2px; min-width: 0; padding: 6px 0; }
+.marker-done { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ok); color: #fff; }
+.marker-done svg { width: 13px; height: 13px; stroke-width: 3.2; }
+.marker-failed { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 8px; }
+@media (max-width: 560px) { .marker-find span { display: none; } }
 .legend { display: flex; gap: 16px; font-size: 0.82rem; color: var(--muted); margin: 8px 4px 0; flex-wrap: wrap; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: var(--accent); }
 .legend i.ok { background: var(--ok); }
