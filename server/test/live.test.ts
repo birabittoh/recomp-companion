@@ -2,6 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { jpeg, mk, shotBody } from "./helpers.js";
 
+test("the server's time, for a game and its viewers to count by", async () => {
+  const t = mk();
+  const { token } = await t.pair(await t.login());
+  const { now } = (await t.call("GET", "/api/v1/time")).json;
+  assert.ok(Number.isInteger(now) && now > 1e12);
+  const p = (await t.call("POST", "/api/v1/device/ping", { body: { device_token: token } })).json;
+  const s = (await t.call("POST", "/api/v1/device/sync", { body: { device_token: token, game_id: "example", full: false } })).json;
+  for (const r of [p, s]) assert.ok(r.now >= now && r.now < now + 60_000);
+});
+
 test("presence, request/response round trip, and fast polling while watched", async () => {
   const t = mk();
   const cookie = await t.login();

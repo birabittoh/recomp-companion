@@ -208,7 +208,7 @@ archive needs a fixed order and no times), as they are what tells saves apart. W
 
 ### Presence, requests and screenshot variants (ABI 1.1)
 
-`RCOMP_ABI_MINOR` is 14 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
+`RCOMP_ABI_MINOR` is 15 (`rcomp_abi_minor()`); `RCOMP_ABI_VERSION` stays 1
 because every addition is a new function. The worker pings
 `/api/v1/device/ping` every `next_ping_in` seconds from the last ping or sync
 reply (30 by default, 3 while `live`); a sync reply counts as a heartbeat, so a
@@ -220,6 +220,9 @@ waiting out `next_sync_in`. Ping failures back off like sync (15 s doubling to
 * `rcomp_set_playing(int)`: tell the library when the game is in gameplay (1,
   the default) or in menus and loading (0). It rides on the next ping and
   triggers one immediately, and keeps the synced `session.playing` in step.
+* `rcomp_server_time_ms(int64_t* ms)`: the server's time now, from the `now` of the
+  replies (ABI 1.15). Use it for a moment the app counts from; the app gets the same
+  time from `useServerOffset` (`pwa/src/clock.ts`).
 * `rcomp_get_live(int* live, int* playing)`: `rcomp_status` has no size field,
   so its layout stays frozen and the new values come from here.
 * Requests arrive as `{id, type, params}` and run on the worker thread. Built in:

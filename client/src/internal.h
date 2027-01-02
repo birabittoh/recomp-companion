@@ -129,5 +129,6 @@ void rc_sha256_hex(const uint8_t* p, size_t n, char out[65]);
    marks it acknowledged. Requires rcomp_init. */
 int rc__build_sync(int full, rc_buf* out);
 void rc__relay_reply(const char* json); /* a reply's `relay` */
+void rc__clock_reply(const char* json, int64_t sent, int64_t rtt); /* a reply's `now` */
 
 #endif

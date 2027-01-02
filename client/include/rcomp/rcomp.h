@@ -16,8 +16,9 @@ extern "C" {
 /* Additive revisions within ABI 1 (new functions only). 1: presence, requests, variants.
    2: breakdown stats, catalogue and server state fetch, ignored counts. 5: actors and flags. 6: game variant.
    7: screenshot UI layer. 8: inventory. 9: album. 10: blobs. 11: cloud save.
-   12: relayed documents. 13: cloud save slots. 14: keeping this save. */
-#define RCOMP_ABI_MINOR 14
+   12: relayed documents. 13: cloud save slots. 14: keeping this save.
+   15: the server's time. */
+#define RCOMP_ABI_MINOR 15
 #define RCOMP_VERSION_STRING "1.0.0"
 
 #if defined(RCOMP_EXPORT_SYMBOLS)
@@ -110,6 +111,10 @@ typedef struct rcomp_pair_info {
 RCOMP_API int rcomp_pair_get(rcomp_pair_info* out);
 RCOMP_API int rcomp_unpair(void);
 RCOMP_API int rcomp_is_paired(void);
+/* The server's time now in Unix ms (ABI minor 15), whatever this machine's clock says: for a
+   moment the app is to count from, as it can ask the server for the time too. Good to half of
+   what the quickest ping took. RCOMP_ERR_STATE until a reply has told it. */
+RCOMP_API int rcomp_server_time_ms(int64_t* ms);
 
 /* definitions (runtime catalogue). ids match ^[a-z0-9_.:-]{1,64}$ */
 RCOMP_API int rcomp_define_category(const char* id, const char* title, int order);

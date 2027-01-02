@@ -342,6 +342,10 @@ Rules:
   `live`, and 1 while someone is `watching` and a blob of at most 4 KiB changed in
   the last minute, 3.8), unless a sync already carried the same data. `sync` accepts
   `responses` and returns `requests`, `live` and `next_ping_in` too.
+* Both replies have `now`, the server's time in Unix ms, and `GET /api/v1/time` (no session)
+  → `{ ok, now }` gives it to the app. A moment the game sends for the app to count from goes
+  in the server's time (`rcomp_server_time_ms`; `useServerOffset` in the PWA): the two
+  machines' own clocks may be minutes apart.
 * `responses` is `[{ id, ok, data }]`, at most 10 per call, `data` any JSON
   value with the serialised `{ok, data}` at most 4 KiB (the client limits `data`
   to 4000 bytes and answers `{"error":"too_large"}` with `ok:false` otherwise).

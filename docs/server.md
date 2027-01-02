@@ -265,7 +265,8 @@ snapshot callbacks.
   heartbeat. It returns `{ok, requests, live, next_ping_in}`: `next_ping_in` is
   30 s normally and 3 s while a PWA is viewing the game or a request is waiting
   (`live: true`), so an unwatched game costs almost nothing. `sync` also accepts
-  `responses` and returns `requests`, `live` and `next_ping_in`.
+  `responses` and returns `requests`, `live` and `next_ping_in`. Both replies, and
+  `GET /api/v1/time`, have the server's time as `now` (Unix ms).
 * Live location: `POST /api/v1/device/live` and the WebSocket
   `GET /api/v1/games/:id/live` (spec 3.8). The upgrade is handled in `src/ws.ts`
   (`attachLive(server, ctx)`, called from `main.ts`, built on the `ws` package in

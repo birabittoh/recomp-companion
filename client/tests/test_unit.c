@@ -414,6 +414,27 @@ static void test_state_diff(void) {
     CHECK(strstr(b.p, "\"blobs\":{\"mac\":null}") != NULL);
     rc_buf_free(&b);
 
+    /* The server's time: the quickest call's, until one cannot agree with it. */
+    {
+      const struct { const char* json; int rtt; int64_t is; } calls[] = {
+        {"{\"now\":1800000000300}", 400, 1800000000100}, /* the first */
+        {"{\"now\":1800000000050}", 100, 1800000000000}, /* quicker */
+        {"{\"now\":1800000000600}", 800, 1800000000000}, /* slower, and may be as the last */
+        {"{\"now\":1800000060100}", 200, 1800000060000}, /* a minute on: a clock moved */
+      };
+      int64_t t = 0, at = rc_mono_ms();
+      CHECK(rcomp_server_time_ms(&t) == RCOMP_ERR_STATE);
+      rc__clock_reply("{}", at, 100);
+      rc__clock_reply("{\"now\":1800000000000}", at, 9000);
+      CHECK(rcomp_server_time_ms(&t) == RCOMP_ERR_STATE);
+      for (int i = 0; i < 4; i++) {
+        rc__clock_reply(calls[i].json, at, calls[i].rtt);
+        CHECK(rcomp_server_time_ms(&t) == RCOMP_OK);
+        t -= rc_mono_ms() - at;
+        CHECK(t >= calls[i].is - 20 && t <= calls[i].is + 20);
+      }
+    }
+
     /* Relayed: apart from the blobs, sharing their names and limits, and sent
        again once a reply shows the server no longer has it. */
     CHECK(rcomp_set_relay("save", save, 5) == RCOMP_ERR_ARG);

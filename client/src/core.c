@@ -267,6 +267,9 @@ static struct G {
   int playing, live, ping_now, pfail, resp_inflight;
   int64_t next_ping_at;
   int next_ping_ms;
+  /* The server's time less rc_mono_ms(), right to within half of clock_rtt. */
+  int64_t clock_off, clock_rtt;
+  int clock_set;
   resp_t resp[RC_MAX_RESP];
   int nresp;
   sreq_t sreq[RC_MAXQ];
@@ -1079,13 +1082,16 @@ typedef struct {
   size_t len;
   rj* json;
   int ok;
+  int64_t sent, rtt; /* rc_mono_ms() at the call, and the ms it took */
 } reply;
 
 static void do_post(const char* path, const char* body, size_t len, reply* r) {
   char url[400];
   memset(r, 0, sizeof(*r));
   snprintf(url, sizeof(url), "%s%s", G.server_url, path);
+  r->sent = rc_mono_ms();
   r->status = G.tp.post_json(G.tp.user, url, body, len, &r->body, &r->len);
+  r->rtt = rc_mono_ms() - r->sent;
   if (r->status < 0) r->status = 0;
   if (r->body && r->len) r->json = rj_parse(r->body, r->len);
   r->ok = r->status >= 200 && r->status < 300 && rj_bool(r->json, "ok", 1);
@@ -1577,6 +1583,29 @@ void rc__relay_reply(const char* json) {
   rj* j = rj_parse(json, strlen(json));
   rc_lock(&MU);
   relay_check(j);
+  rc_unlock(&MU);
+  rj_free(j);
+}
+
+/* `now` in a reply is the server's time in Unix ms, taken at some moment of the call: the quickest
+   call tells it best. One that cannot agree with it means a clock has moved (sleep): it starts over. */
+#define RC_CLOCK_RTT_MS 2000 /* a slower call does not tell the time */
+static void clock_take(const rj* json, int64_t sent, int64_t rtt) {
+  int64_t server = rj_int(json, "now", 0), off, apart;
+  if (server <= 0 || rtt < 0 || rtt > RC_CLOCK_RTT_MS) return;
+  off = server - (sent + rtt / 2);
+  apart = off > G.clock_off ? off - G.clock_off : G.clock_off - off;
+  /* 50: the steps of the clocks themselves. */
+  if (G.clock_set && rtt > G.clock_rtt && apart <= (rtt + G.clock_rtt) / 2 + 50) return;
+  G.clock_off = off;
+  G.clock_rtt = rtt;
+  G.clock_set = 1;
+}
+
+void rc__clock_reply(const char* json, int64_t sent, int64_t rtt) {
+  rj* j = rj_parse(json, strlen(json));
+  rc_lock(&MU);
+  clock_take(j, sent, rtt);
   rc_unlock(&MU);
   rj_free(j);
 }
@@ -2091,6 +2120,7 @@ static void do_sync(int final) {
     G.last_sync = rc_unix_time();
     G.last_sync_mono = now;
     resp_ack();
+    clock_take(r.json, r.sent, r.rtt);
     process_live(r.json);
     note_catalogue_version(r.json);
     {
@@ -2153,6 +2183,7 @@ static void do_ping(void) {
   } else if (r.ok) {
     G.pfail = 0;
     resp_ack();
+    clock_take(r.json, r.sent, r.rtt);
     process_live(r.json);
     note_catalogue_version(r.json);
   } else {
@@ -3089,6 +3120,15 @@ int rcomp_is_paired(void) {
   int r = G.token[0] != 0;
   rc_unlock(&MU);
   return r;
+}
+
+int rcomp_server_time_ms(int64_t* ms) {
+  if (!ms) return RCOMP_ERR_ARG;
+  ENTER(RCOMP_ERR_STATE)
+  int known = G.clock_set;
+  if (known) *ms = rc_mono_ms() + G.clock_off;
+  rc_unlock(&MU);
+  return known ? RCOMP_OK : RCOMP_ERR_STATE;
 }
 
 /* definitions */

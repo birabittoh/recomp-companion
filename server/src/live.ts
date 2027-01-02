@@ -142,10 +142,14 @@ export async function pollHint(c: Ctx, d: DeviceRow): Promise<{ live: boolean; w
 }
 
 export async function pendingFor(c: Ctx, d: DeviceRow) {
-  return { blob_patch: true, requests: await takeRequests(c, d), ...(await pollHint(c, d)), catalogue_version: c.packs.get(d.game_id)?.catalogue_version ?? "", relay: relayStatus(c, d) };
+  const r = { blob_patch: true, requests: await takeRequests(c, d), ...(await pollHint(c, d)), catalogue_version: c.packs.get(d.game_id)?.catalogue_version ?? "", relay: relayStatus(c, d) };
+  return { ...r, now: c.now() };
 }
 
 export function registerLive(app: Hono, c: Ctx): void {
+  // The one clock a game and its viewers can both count by: theirs may be minutes apart.
+  app.get("/api/v1/time", (h) => h.json({ ok: true, now: c.now() }));
+
   // Lightweight heartbeat from the client's worker thread: presence, requests in, responses out.
   app.post("/api/v1/device/ping", async (h: Context) => {
     const b = await readJson(h);
